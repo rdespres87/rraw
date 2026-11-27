@@ -25,6 +25,11 @@ enum WriterCmd {
         updated_at: i64,
         ack: Sender<Result<(), StorageError>>,
     },
+    DeleteFolderTree {
+        folder_key: String,
+        prefix: String,
+        ack: Sender<Result<usize, StorageError>>,
+    },
     CheckpointAndQuit(Sender<Result<(), StorageError>>),
 }
 
@@ -134,6 +139,19 @@ fn writer_loop(
                         ],
                     )
                     .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::DeleteFolderTree {
+                folder_key,
+                prefix,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "DELETE FROM photos WHERE folder_key = ?1 OR folder_key LIKE ?2",
+                        params![folder_key, prefix],
+                    )
                     .map_err(db_err);
                 let _ = ack.send(res);
             }
@@ -319,6 +337,24 @@ impl GlobalLibraryDb {
             out.push(row.map_err(db_err)?);
         }
         Ok(out)
+    }
+
+    /// Removes all indexed photos belonging to `folder` or any of its subdirectories.
+    pub fn delete_folder_tree(&self, folder: &Path) -> Result<usize, StorageError> {
+        let folder_key = normalize_path_key(folder);
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        let prefix = format!("{folder_key}{sep}%");
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::DeleteFolderTree {
+                folder_key,
+                prefix,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
     }
 
     /// Flushes WAL (`TRUNCATE`) and cleanly shuts down the single-writer thread.
