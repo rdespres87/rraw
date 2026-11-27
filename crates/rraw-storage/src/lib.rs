@@ -2,12 +2,23 @@
 
 //! Catalog-free DAM index contracts and non-destructive `.rraw.json` sidecar paths.
 
+pub mod cleanup;
 pub mod dam;
 pub mod error;
+pub mod library_db;
+pub mod paths;
 pub mod thumbnail;
 
+pub use cleanup::{
+    execute_cleanup_plan, is_sidecar_unmodified, scan_cleanup_targets, CleanupPlan, CleanupScope,
+};
 pub use dam::{DamFilter, DamPhotoRecord, SqliteDamIndex, SyncAction};
 pub use error::StorageError;
+pub use library_db::GlobalLibraryDb;
+pub use paths::{
+    default_ignored_folder_patterns, default_library_db_path, default_thumbnail_cache_dir,
+    is_folder_ignored, is_path_read_only, normalize_path_key,
+};
 pub use thumbnail::{DiskThumbnailCache, ThumbnailSize};
 
 use std::path::{Path, PathBuf};
