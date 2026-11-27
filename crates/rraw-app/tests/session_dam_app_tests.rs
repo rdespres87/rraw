@@ -220,3 +220,53 @@ fn test_switching_unmodified_exif_rated_photo_does_not_create_rraw(
     );
     Ok(())
 }
+
+#[test]
+fn test_w2_decoupled_browse_preserves_loaded_photo() -> Result<(), Box<dyn std::error::Error>> {
+    let root = std::env::temp_dir().join(format!("rraw_w2_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir_a = root.join("a");
+    let dir_b = root.join("b");
+    std::fs::create_dir_all(&dir_a)?;
+    std::fs::create_dir_all(&dir_b)?;
+    let mut app = RrawApp::new_headless();
+    assert!(!app.layout_config.auto_open_first_photo_on_folder_change);
+    assert!(!app.layout_config.left_panel_collapsed);
+    app.workers.thumbnail_pending.insert(dir_a.join("p.dng"));
+    app.open_directory(&dir_b);
+    assert_eq!(app.library.current_directory, Some(dir_b.clone()));
+    assert_eq!(app.layout_config.recent_folders.first(), Some(&dir_b));
+    assert!(!app.workers.thumbnail_pending.contains(&dir_a.join("p.dng")));
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn test_reset_cleaned_folder_state_clears_ratings_gradings_and_db(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("rraw_test_reset_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let photo = dir.join("photo.dng");
+    std::fs::write(&photo, b"")?;
+    let mut app = RrawApp::new_headless();
+    app.open_directory(&dir);
+    app.set_photo_rating_for_path(&photo, 5);
+    assert_eq!(app.library.photo_ratings.get(&photo), Some(&5));
+    app.library.photo_gradings.insert(
+        photo.clone(),
+        rraw_app::state::DarkroomGradingState::default(),
+    );
+    app.reset_cleaned_folder_state(&dir);
+    assert!(app.library.photo_ratings.is_empty());
+    assert!(app.library.photo_gradings.is_empty());
+    assert!(!app.session.sidecar_dirty);
+    let ratings = app
+        .library
+        .global_library
+        .as_ref()
+        .and_then(|db| db.query_folder_ratings(&dir).ok());
+    assert!(ratings.is_none_or(|r| r.is_empty()));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

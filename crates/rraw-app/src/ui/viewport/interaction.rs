@@ -192,7 +192,7 @@ pub fn resolve_show_original(
     let is_holding_shortcut_key = !ui.ctx().egui_wants_keyboard_input()
         && ui.input(|i| {
             i.key_down(egui::Key::P)
-                || i.key_down(egui::Key::Backslash)
+                || (i.key_down(egui::Key::Backslash) && !i.modifiers.command && !i.modifiers.ctrl)
                 || (i.key_down(egui::Key::D) && !i.modifiers.command && !i.modifiers.ctrl)
         });
 

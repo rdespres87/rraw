@@ -3,6 +3,7 @@
 //! Specialized domain controllers decomposing application state into cohesive, modular components.
 
 pub mod export;
+pub mod folder_tree;
 pub mod library;
 pub mod session;
 pub mod viewport;

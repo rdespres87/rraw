@@ -117,6 +117,18 @@ impl RrawApp {
         library.raw_only_filter = raw_only_filter;
         library.refresh_subdirectories();
         library.filter_ignored_subdirectories(&layout_config.ignored_folder_patterns);
+        library.folder_tree.tree_root = layout_config
+            .explorer_tree_root
+            .clone()
+            .filter(|p| p.is_dir());
+        for expanded_dir in &layout_config.explorer_expanded_folders {
+            if expanded_dir.is_dir() {
+                library
+                    .folder_tree
+                    .ensure_children_loaded(expanded_dir, &layout_config.ignored_folder_patterns);
+                library.folder_tree.expanded.insert(expanded_dir.clone());
+            }
+        }
         let left_panel_tab = layout_config.left_panel_tab;
 
         let mut app = Self {
@@ -146,7 +158,11 @@ impl RrawApp {
             .layout_config
             .last_open_photo
             .as_ref()
-            .filter(|p| p.is_file() && app.matches_active_filter(p))
+            .filter(|p| {
+                p.is_file()
+                    && p.parent() == Some(initial_dir.as_path())
+                    && app.matches_active_filter(p)
+            })
             .cloned()
             .or_else(|| app.first_filtered_entry())
             .or_else(|| app.library.directory_entries.first().cloned());

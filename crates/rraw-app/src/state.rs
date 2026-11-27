@@ -414,10 +414,35 @@ pub struct AppLayoutConfig {
     /// User-enforced read-only session mode (prevents writing `.rraw.json` or mutating `library.db`).
     #[serde(default)]
     pub session_read_only: bool,
+    /// Persisted left sidebar width in logical pixels (clamped to `240..=480`).
+    #[serde(default = "default_left_panel_width")]
+    pub left_panel_width: u16,
+    /// Whether the left sidebar panel is collapsed (`Cmd+\`).
+    #[serde(default)]
+    pub left_panel_collapsed: bool,
+    /// Whether clicking a folder in the explorer automatically opens its first photo (decoupled by default).
+    #[serde(default)]
+    pub auto_open_first_photo_on_folder_change: bool,
+    /// User-pinned favorite folders in the left sidebar Quick Access.
+    #[serde(default)]
+    pub pinned_folders: Vec<PathBuf>,
+    /// Recently visited folders in the left sidebar (MRU, capped at 8).
+    #[serde(default)]
+    pub recent_folders: Vec<PathBuf>,
+    /// Persisted root directory of the left-panel folder tree.
+    #[serde(default)]
+    pub explorer_tree_root: Option<PathBuf>,
+    /// Persisted expanded folders in the left-panel folder tree.
+    #[serde(default)]
+    pub explorer_expanded_folders: Vec<PathBuf>,
 }
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_left_panel_width() -> u16 {
+    320
 }
 
 impl Default for AppLayoutConfig {
@@ -436,6 +461,13 @@ impl Default for AppLayoutConfig {
             gpu_preview_enabled: true,
             ignored_folder_patterns: rraw_storage::default_ignored_folder_patterns(),
             session_read_only: false,
+            left_panel_width: default_left_panel_width(),
+            left_panel_collapsed: false,
+            auto_open_first_photo_on_folder_change: false,
+            pinned_folders: Vec::new(),
+            recent_folders: Vec::new(),
+            explorer_tree_root: None,
+            explorer_expanded_folders: Vec::new(),
         }
     }
 }
@@ -489,6 +521,13 @@ impl AppLayoutConfig {
             gpu_preview_enabled: loaded.gpu_preview_enabled,
             ignored_folder_patterns: loaded.ignored_folder_patterns,
             session_read_only: loaded.session_read_only,
+            left_panel_width: loaded.left_panel_width.clamp(240, 480),
+            left_panel_collapsed: loaded.left_panel_collapsed,
+            auto_open_first_photo_on_folder_change: loaded.auto_open_first_photo_on_folder_change,
+            pinned_folders: loaded.pinned_folders,
+            recent_folders: loaded.recent_folders,
+            explorer_tree_root: loaded.explorer_tree_root,
+            explorer_expanded_folders: loaded.explorer_expanded_folders,
         }
     }
 

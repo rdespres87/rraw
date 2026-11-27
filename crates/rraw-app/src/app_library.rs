@@ -117,15 +117,16 @@ impl RrawApp {
             self.session.preview_texture = None;
             self.session.original_texture = None;
             self.session.needs_preview_update = false;
+            self.layout_config.last_open_photo = None;
         }
-
-        // Evict GPU textures of thumbnails belonging to previously opened folders
         self.workers
-            .thumbnail_textures
-            .prune_not_in(&self.library.directory_entries);
-        self.workers
-            .thumbnail_pending
-            .retain(|p| self.library.directory_entries.contains(p));
+            .prune_thumbnails(&self.library.directory_entries);
+        self.library.scroll_filmstrip_to_active = true;
+        crate::controllers::folder_tree::push_recent_folder(
+            &mut self.layout_config.recent_folders,
+            &abs_dir,
+            8,
+        );
 
         let raw_count = self
             .library

@@ -180,6 +180,7 @@ impl RrawApp {
     }
 
     fn handle_selection_and_compare_shortcuts(&mut self, ui: &mut egui::Ui) {
+        let wants_kb = ui.ctx().egui_wants_keyboard_input();
         ui.input(|i| {
             if (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::A) {
                 for entry in &self.library.directory_entries {
@@ -196,8 +197,16 @@ impl RrawApp {
                 self.status_message =
                     crate::i18n::batch_selection_count_message(self.lang(), sel_count);
             }
-            if i.key_pressed(egui::Key::Backslash) {
+            let cmd = i.modifiers.command || i.modifiers.ctrl;
+            if cmd && i.key_pressed(egui::Key::Backslash) {
+                self.layout_config.left_panel_collapsed = !self.layout_config.left_panel_collapsed;
+                self.layout_config.save();
+            } else if !cmd && i.key_pressed(egui::Key::Backslash) {
                 self.session.is_comparing_original = !self.session.is_comparing_original;
+            }
+            if !wants_kb && i.key_pressed(egui::Key::Tab) {
+                self.layout_config.left_panel_collapsed = !self.layout_config.left_panel_collapsed;
+                self.layout_config.save();
             }
             if (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::D) {
                 let prev = self.library.selected_photos.len();

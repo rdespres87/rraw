@@ -65,6 +65,8 @@ pub struct LibraryController {
     pub cleanup_tx: mpsc::Sender<CleanupWorkerMsg>,
     /// Receiver for background cleanup worker results.
     pub cleanup_rx: Arc<Mutex<mpsc::Receiver<CleanupWorkerMsg>>>,
+    /// Lazy-loaded hierarchical folder tree state for the left sidebar.
+    pub folder_tree: crate::controllers::folder_tree::FolderTreeState,
 }
 
 impl Default for LibraryController {
@@ -102,6 +104,7 @@ impl LibraryController {
             is_cleanup_busy: false,
             cleanup_tx,
             cleanup_rx: Arc::new(Mutex::new(cleanup_rx)),
+            folder_tree: crate::controllers::folder_tree::FolderTreeState::default(),
         }
     }
 
