@@ -339,6 +339,34 @@ impl GlobalLibraryDb {
         Ok(out)
     }
 
+    /// Queries indexed `(raw_path, rating, pick_status, color_label)` for all photos inside `folder`.
+    pub fn query_folder_flags(&self, folder: &Path) -> Result<Vec<FolderPhotoFlags>, StorageError> {
+        let folder_key = normalize_path_key(folder);
+        let conn = self.open_reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT raw_path, rating, pick_status, color_label FROM photos WHERE folder_key = ?1",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map(params![folder_key], |r| {
+                let pick = r.get::<_, String>(2)?;
+                let label = r.get::<_, String>(3)?;
+                Ok(FolderPhotoFlags {
+                    raw_path: r.get::<_, String>(0)?,
+                    rating: r.get::<_, i64>(1)?.clamp(0, 5) as u8,
+                    pick_status: str_to_pick(&pick),
+                    color_label: str_to_label(&label),
+                })
+            })
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_err)?);
+        }
+        Ok(out)
+    }
+
     /// Removes all indexed photos belonging to `folder` or any of its subdirectories.
     pub fn delete_folder_tree(&self, folder: &Path) -> Result<usize, StorageError> {
         let folder_key = normalize_path_key(folder);
@@ -380,6 +408,34 @@ const fn pick_to_str(pick: PickStatus) -> &'static str {
         PickStatus::Unflagged => "unflagged",
         PickStatus::Pick => "pick",
         PickStatus::Reject => "reject",
+    }
+}
+
+/// Indexed rating, pick status, and color label for a photo inside a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderPhotoFlags {
+    pub raw_path: String,
+    pub rating: u8,
+    pub pick_status: PickStatus,
+    pub color_label: ColorLabel,
+}
+
+const fn str_to_pick(s: &str) -> PickStatus {
+    match s.as_bytes() {
+        b"pick" => PickStatus::Pick,
+        b"reject" => PickStatus::Reject,
+        _ => PickStatus::Unflagged,
+    }
+}
+
+const fn str_to_label(s: &str) -> ColorLabel {
+    match s.as_bytes() {
+        b"red" => ColorLabel::Red,
+        b"yellow" => ColorLabel::Yellow,
+        b"green" => ColorLabel::Green,
+        b"blue" => ColorLabel::Blue,
+        b"purple" => ColorLabel::Purple,
+        _ => ColorLabel::None,
     }
 }
 
@@ -440,6 +496,25 @@ mod tests {
             return Err(format!("expected 1 imported row, got {count}"));
         }
         global.checkpoint_and_close().map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn query_folder_flags_roundtrip() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("rraw_flags_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let db = GlobalLibraryDb::open(dir.join("library.db")).map_err(|e| e.to_string())?;
+        let photo = dir.join("IMG_0042.ARW");
+        db.upsert_rating(&photo, 3, Some(PickStatus::Pick), Some(ColorLabel::Blue))
+            .map_err(|e| e.to_string())?;
+        let flags = db.query_folder_flags(&dir).map_err(|e| e.to_string())?;
+        assert_eq!(flags.len(), 1);
+        assert_eq!(flags[0].rating, 3);
+        assert_eq!(flags[0].pick_status, PickStatus::Pick);
+        assert_eq!(flags[0].color_label, ColorLabel::Blue);
+        db.checkpoint_and_close().map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

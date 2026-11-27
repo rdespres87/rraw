@@ -268,16 +268,22 @@ pub enum QualityTier {
 }
 
 /// Culling pick status stored in DAM index and sidecars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum PickStatus {
+    #[default]
     Unflagged,
     Pick,
     Reject,
 }
 
 /// Color label tag compatible with XMP `xmp:Label`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum ColorLabel {
+    #[default]
     None,
     Red,
     Yellow,
