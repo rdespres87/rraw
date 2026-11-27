@@ -408,6 +408,12 @@ pub struct AppLayoutConfig {
     /// Whether live WGPU compute preview acceleration is enabled (automatically falls back to CPU/Rayon when unavailable or for CPU-only modes).
     #[serde(default = "default_true")]
     pub gpu_preview_enabled: bool,
+    /// Folder names or `.rrawignore` patterns excluded from directory browsing.
+    #[serde(default = "rraw_storage::default_ignored_folder_patterns")]
+    pub ignored_folder_patterns: Vec<String>,
+    /// User-enforced read-only session mode (prevents writing `.rraw.json` or mutating `library.db`).
+    #[serde(default)]
+    pub session_read_only: bool,
 }
 
 const fn default_true() -> bool {
@@ -428,6 +434,8 @@ impl Default for AppLayoutConfig {
             raw_only_filter: None,
             left_panel_tab: LeftPanelTab::Explorer,
             gpu_preview_enabled: true,
+            ignored_folder_patterns: rraw_storage::default_ignored_folder_patterns(),
+            session_read_only: false,
         }
     }
 }
@@ -479,6 +487,8 @@ impl AppLayoutConfig {
             raw_only_filter: loaded.raw_only_filter,
             left_panel_tab: loaded.left_panel_tab,
             gpu_preview_enabled: loaded.gpu_preview_enabled,
+            ignored_folder_patterns: loaded.ignored_folder_patterns,
+            session_read_only: loaded.session_read_only,
         }
     }
 

@@ -3,9 +3,18 @@
 //! Dedicated domain controller managing the local image library, navigation, selection and ratings.
 
 use crate::state::{DarkroomGradingState, GradingRecipeClipboard, RatingFilter};
-use rraw_storage::SqliteDamIndex;
+use rraw_storage::{CleanupPlan, CleanupScope, GlobalLibraryDb, SqliteDamIndex};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{mpsc, Arc, Mutex};
+
+/// Result message sent back from background `.rraw` cleanup worker threads.
+#[derive(Debug)]
+pub enum CleanupWorkerMsg {
+    ScanDone(Result<(CleanupScope, CleanupPlan), String>),
+    ExecDone(Result<usize, String>),
+}
 
 /// Image library navigation, ratings and multi-selection controller.
 #[derive(Debug, Clone)]
@@ -38,6 +47,24 @@ pub struct LibraryController {
     pub last_dir_poll: std::time::Instant,
     /// Whether to scroll the bottom filmstrip so the active thumbnail card is brought into view.
     pub scroll_filmstrip_to_active: bool,
+    /// Centralized rebuildable SQLite library index (`library.db`).
+    pub global_library: Option<GlobalLibraryDb>,
+    /// Optional override path for `library.db` (used by headless tests to avoid touching user data).
+    pub custom_library_db_path: Option<PathBuf>,
+    /// True when the active folder is read-only or `session_read_only` is user-enforced.
+    pub session_read_only: bool,
+    /// Cooperative cancellation flag for background `.rraw` cleanup tasks.
+    pub cleanup_cancel: Arc<AtomicBool>,
+    /// Last dry-run cleanup plan awaiting user confirmation in the UI.
+    pub pending_cleanup_plan: Option<(CleanupScope, CleanupPlan)>,
+    /// Human-readable status from the latest cleanup scan or execution.
+    pub last_cleanup_status: Option<String>,
+    /// Whether a background cleanup scan or execution is currently running.
+    pub is_cleanup_busy: bool,
+    /// Sender for background cleanup worker results.
+    pub cleanup_tx: mpsc::Sender<CleanupWorkerMsg>,
+    /// Receiver for background cleanup worker results.
+    pub cleanup_rx: Arc<Mutex<mpsc::Receiver<CleanupWorkerMsg>>>,
 }
 
 impl Default for LibraryController {
@@ -50,6 +77,7 @@ impl LibraryController {
     /// Creates an empty initial library controller.
     #[must_use]
     pub fn new() -> Self {
+        let (cleanup_tx, cleanup_rx) = mpsc::channel();
         Self {
             current_directory: None,
             session_dam: None,
@@ -65,7 +93,22 @@ impl LibraryController {
             exif_search_query: String::new(),
             last_dir_poll: std::time::Instant::now(),
             scroll_filmstrip_to_active: false,
+            global_library: None,
+            custom_library_db_path: None,
+            session_read_only: false,
+            cleanup_cancel: Arc::new(AtomicBool::new(false)),
+            pending_cleanup_plan: None,
+            last_cleanup_status: None,
+            is_cleanup_busy: false,
+            cleanup_tx,
+            cleanup_rx: Arc::new(Mutex::new(cleanup_rx)),
         }
+    }
+
+    /// Removes subdirectories matching `ignored_patterns` or containing `.rrawignore`.
+    pub fn filter_ignored_subdirectories(&mut self, ignored_patterns: &[String]) {
+        self.cached_subdirectories
+            .retain(|p| !rraw_storage::is_folder_ignored(p, ignored_patterns));
     }
 
     /// Refreshes and alphabetically sorts `cached_subdirectories` from `current_directory`.

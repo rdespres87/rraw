@@ -153,6 +153,11 @@ pub fn atomic_write_str(target: &Path, content: &str) -> std::io::Result<()> {
 }
 
 pub fn save_photo_sidecars(photo_path: &Path, grading: &DarkroomGradingState, rating: u8) {
+    if let Some(parent) = photo_path.parent() {
+        if rraw_storage::is_path_read_only(parent) {
+            return;
+        }
+    }
     let sidecars = SidecarPaths::from_raw_path(photo_path);
 
     // 1. Ensure canonical .rraw directory exists
@@ -170,6 +175,28 @@ pub fn save_photo_sidecars(photo_path: &Path, grading: &DarkroomGradingState, ra
             );
         }
     }
+}
+
+/// Persists `.rraw/<photo>.rraw.json` only when `session_read_only` is `false` AND
+/// either the photo has edits/rating > 0 or a sidecar already exists on disk.
+pub fn save_photo_sidecars_lazy(
+    photo_path: &Path,
+    grading: &DarkroomGradingState,
+    rating: u8,
+    session_read_only: bool,
+) {
+    if session_read_only {
+        return;
+    }
+    let sidecars = SidecarPaths::from_raw_path(photo_path);
+    if !sidecars.recipe_json.exists()
+        && rating == 0
+        && (*grading == DarkroomGradingState::default()
+            || *grading == DarkroomGradingState::untouched_raw())
+    {
+        return;
+    }
+    save_photo_sidecars(photo_path, grading, rating);
 }
 
 /// Attempts to load non-destructive settings from canonical `.rraw/<photo>.rraw.json`.

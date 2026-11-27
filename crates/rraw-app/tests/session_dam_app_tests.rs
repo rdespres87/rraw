@@ -23,23 +23,27 @@ fn create_temp_dir(prefix: &str) -> Result<(TempDirGuard, PathBuf), std::io::Err
 }
 
 #[test]
-fn test_open_directory_creates_rraw_cache_db() -> Result<(), Box<dyn std::error::Error>> {
-    let (_guard, session_dir) = create_temp_dir("open_creates_dam")?;
+fn test_open_directory_does_not_pollute_folder() -> Result<(), Box<dyn std::error::Error>> {
+    let (_guard, session_dir) = create_temp_dir("open_no_pollution")?;
     let dummy_photo = session_dir.join("SAMPLE_01.DNG");
     fs::write(&dummy_photo, b"dummy dng content")?;
 
     let mut app = RrawApp::new_headless();
     app.open_directory(&session_dir);
 
-    // Assert that .rraw/cache.db exists in the opened directory
-    let cache_db = session_dir.join(".rraw").join("cache.db");
+    // Option A: browsing a folder must NEVER create .rraw/ or cache.db
+    let rraw_dir = session_dir.join(".rraw");
     assert!(
-        cache_db.exists(),
-        ".rraw/cache.db must be automatically created when opening a directory"
+        !rraw_dir.exists(),
+        ".rraw/ must NOT be created when browsing a directory"
     );
     assert!(
-        app.library.session_dam.is_some(),
-        "LibraryController.session_dam must be populated"
+        app.library.session_dam.is_none(),
+        "LibraryController.session_dam must remain None under Option A"
+    );
+    assert!(
+        app.library.global_library.is_some(),
+        "LibraryController.global_library must be initialized"
     );
 
     Ok(())
@@ -51,24 +55,19 @@ fn test_open_directory_preloads_ratings_from_sqlite() -> Result<(), Box<dyn std:
     let photo_path = session_dir.join("PHOTO_01.DNG");
     fs::write(&photo_path, b"dummy dng content")?;
 
-    // Pre-populate .rraw/cache.db with rating 4
+    // Pre-populate legacy .rraw/cache.db with rating 4
     let dam = SqliteDamIndex::open_session_database(&session_dir)?;
     dam.update_ratings(&photo_path, 4, ColorLabel::Green, PickStatus::Pick)?;
+    drop(dam);
 
     let mut app = RrawApp::new_headless();
     app.open_directory(&session_dir);
 
-    // Preload directly or drain background indexer
-    if let Some(dam) = &app.library.session_dam {
-        let ratings = dam.load_all_ratings()?;
-        app.library.photo_ratings.extend(ratings);
-    }
-
-    // Verify rating was loaded from cache.db into photo_ratings in < 1 ms
+    // Verify rating was imported read-only from legacy cache.db into global library & photo_ratings
     assert_eq!(
         app.library.photo_ratings.get(&photo_path),
         Some(&4),
-        "Rating must be preloaded directly from SQLite session DAM"
+        "Rating must be preloaded from legacy SQLite cache into global library"
     );
 
     Ok(())
@@ -83,45 +82,46 @@ fn test_set_rating_bidirectional_sync() -> Result<(), Box<dyn std::error::Error>
     let mut app = RrawApp::new_headless();
     app.open_directory(&session_dir);
 
-    // Rate photo via app (non-blocking enqueue to background DAM writer)
+    // Rate photo via app
     app.set_photo_rating_for_path(&photo_path, 5);
-    app.workers.flush_dam_writes();
 
     // 1. Verify in-memory rating
     assert_eq!(app.library.photo_ratings.get(&photo_path), Some(&5));
 
-    // 2. Verify .rraw.json sidecar was created with rating 5 in .rraw/
+    // 2. Verify lazy .rraw.json sidecar was created with rating 5 in .rraw/
     let sidecars = rraw_storage::SidecarPaths::from_raw_path(&photo_path);
     assert!(
         sidecars.recipe_json.exists(),
         "Sidecar .rraw.json must be written in .rraw/"
     );
 
-    // 3. Verify SQLite DAM database was updated asynchronously
-    let dam = app
+    // 3. Verify global library.db was updated
+    let global = app
         .library
-        .session_dam
+        .global_library
         .as_ref()
-        .ok_or("session_dam missing")?;
-    let record = dam.get_photo(&photo_path)?;
-    assert!(
-        record.is_some(),
-        "Photo record must exist in SQLite cache.db"
+        .ok_or("global_library missing")?;
+    let norm = rraw_storage::normalize_path_key(&photo_path);
+    let rows = global.query_folder_ratings(&session_dir)?;
+    assert_eq!(
+        rows.iter().find(|(p, _)| *p == norm).map(|(_, r)| *r),
+        Some(5)
     );
-    assert_eq!(record.map(|r| r.rating), Some(5));
 
-    // 4. Rapid burst ratings coalesce deterministically in order on the background DAM worker
+    // 4. Rapid burst ratings coalesce deterministically in order
     for r in 1..=4_u8 {
         app.set_photo_rating_for_path(&photo_path, r);
     }
-    app.workers.flush_dam_writes();
-    let dam = app
+    let global = app
         .library
-        .session_dam
+        .global_library
         .as_ref()
-        .ok_or("session_dam missing")?;
-    let updated = dam.get_photo(&photo_path)?;
-    assert_eq!(updated.map(|r| r.rating), Some(4));
+        .ok_or("global_library missing")?;
+    let rows = global.query_folder_ratings(&session_dir)?;
+    assert_eq!(
+        rows.iter().find(|(p, _)| *p == norm).map(|(_, r)| *r),
+        Some(4)
+    );
 
     Ok(())
 }
@@ -163,5 +163,60 @@ fn test_directory_indexer_survives_decode_epoch_and_populates_unselected_stars(
         "Unselected photo_b must display its 5-star rating even after decode_coordinator epoch increments"
     );
 
+    Ok(())
+}
+
+#[test]
+fn test_lazy_sidecar_skips_unmodified_default_grading() -> Result<(), Box<dyn std::error::Error>> {
+    let (_guard, session_dir) = create_temp_dir("lazy_unmodified")?;
+    let photo = session_dir.join("UNMODIFIED.DNG");
+    fs::write(&photo, b"dummy dng")?;
+
+    let default_grading = rraw_app::state::DarkroomGradingState::default();
+    rraw_app::state::save_photo_sidecars_lazy(&photo, &default_grading, 0, false);
+
+    assert!(
+        !session_dir.join(".rraw").exists(),
+        "Opening/closing an unmodified photo must NOT create .rraw/ or .rraw.json"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_switching_unmodified_exif_rated_photo_does_not_create_rraw(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (_guard, session_dir) = create_temp_dir("unmodified_exif_rated")?;
+    let photo_a = session_dir.join("EXIF_RATED.DNG");
+    let photo_b = session_dir.join("SECOND.DNG");
+    fs::write(&photo_a, b"dummy dng a")?;
+    fs::write(&photo_b, b"dummy dng b")?;
+
+    let mut app = RrawApp::new_headless();
+    app.open_directory(&session_dir);
+    // Simulate a loaded photo that had an embedded EXIF rating of 4, untouched by user
+    app.session.loaded_photo = Some(rraw_app::preview::LoadedPhotoView {
+        path: photo_a.clone(),
+        camera_make: "Ricoh".to_owned(),
+        camera_model: "GR III".to_owned(),
+        lens_model: String::new(),
+        dimensions: (100, 100),
+        iso: 100,
+        shutter_str: String::new(),
+        aperture_str: String::new(),
+        focal_length_str: String::new(),
+        date_time: String::new(),
+        exposure_bias: String::new(),
+        rating: 4,
+        exif_tags: Vec::new(),
+    });
+    app.session.sidecar_dirty = false;
+
+    // Switching to another photo must NOT write .rraw/ for photo_a since user never edited it
+    app.open_raw_file(&photo_b);
+
+    assert!(
+        !session_dir.join(".rraw").exists(),
+        "Switching away from an untouched EXIF-rated photo must NOT create .rraw/"
+    );
     Ok(())
 }

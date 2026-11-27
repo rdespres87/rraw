@@ -10,24 +10,72 @@ use crate::preview::*;
 use crate::state::*;
 
 impl RrawApp {
-    /// Opens (or creates) `.rraw/cache.db` for `abs_dir`, preloads all cached star ratings
-    /// synchronously for Frame-0 filmstrip rendering, and spawns the background sidecar indexer.
+    /// Initializes the global `library.db` (Option A) without creating per-folder `.rraw/cache.db`,
+    /// preloads indexed ratings for `abs_dir`, and imports legacy `.rraw/cache.db` read-only if present.
     pub fn initialize_session_dam(&mut self, abs_dir: &Path) {
-        match rraw_storage::SqliteDamIndex::open_session_database(abs_dir) {
-            Ok(dam) => {
-                if let Ok(ratings) = dam.load_all_ratings() {
-                    for (path, rating) in ratings {
-                        self.library.photo_ratings.insert(path, rating);
+        self.library.session_dam = None;
+        self.library.session_read_only =
+            self.layout_config.session_read_only || rraw_storage::is_path_read_only(abs_dir);
+
+        if self.library.global_library.is_none() {
+            let db_path_opt = self
+                .library
+                .custom_library_db_path
+                .clone()
+                .or_else(rraw_storage::default_library_db_path);
+            if let Some(db_path) = db_path_opt {
+                match rraw_storage::GlobalLibraryDb::open(&db_path) {
+                    Ok(db) => self.library.global_library = Some(db),
+                    Err(err) => eprintln!("Failed to open global library.db: {err}"),
+                }
+            }
+        }
+
+        if let Some(global) = &self.library.global_library {
+            let legacy_db = abs_dir.join(".rraw").join("cache.db");
+            if legacy_db.exists() && !self.layout_config.session_read_only {
+                let _ = global.import_legacy_cache_db(&legacy_db);
+            }
+
+            if let Ok(rows) = global.query_folder_ratings(abs_dir) {
+                for (norm_path, rating) in rows {
+                    if let Some(entry) = self
+                        .library
+                        .directory_entries
+                        .iter()
+                        .find(|p| rraw_storage::normalize_path_key(p) == norm_path)
+                    {
+                        self.library.photo_ratings.insert(entry.clone(), rating);
                     }
                 }
-                self.workers
-                    .spawn_directory_indexer(dam.clone(), self.library.directory_entries.clone());
-                self.library.session_dam = Some(dam);
             }
-            Err(err) => {
-                eprintln!("Failed to open session database: {err}");
-                self.library.session_dam = None;
-            }
+
+            // Background sidecar scanner: streams `.rraw.json` ratings to filmstrip & global library.db
+            let entries = self.library.directory_entries.clone();
+            let tx = self.workers.dam_index_sender.clone();
+            let epoch_handle = std::sync::Arc::clone(&self.workers.dam_index_epoch);
+            let current_epoch = epoch_handle
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                .wrapping_add(1);
+            let global_clone = global.clone();
+            let read_only = self.layout_config.session_read_only;
+            std::thread::spawn(move || {
+                for path in entries {
+                    if epoch_handle.load(std::sync::atomic::Ordering::Acquire) != current_epoch {
+                        break;
+                    }
+                    let sidecars = rraw_storage::SidecarPaths::from_raw_path(&path);
+                    if sidecars.recipe_json.exists() {
+                        let (_, rating_opt) = load_photo_sidecars(&path);
+                        if let Some(rating) = rating_opt {
+                            let _ = tx.send((path.clone(), rating));
+                            if !read_only {
+                                let _ = global_clone.upsert_rating(&path, rating, None, None);
+                            }
+                        }
+                    }
+                }
+            });
         }
     }
 
@@ -53,8 +101,12 @@ impl RrawApp {
         };
 
         self.library.current_directory = Some(abs_dir.clone());
+        self.library.pending_cleanup_plan = None;
+        self.library.last_cleanup_status = None;
         self.library.directory_entries = scan_directory_for_images(&abs_dir);
         self.library.refresh_subdirectories();
+        self.library
+            .filter_ignored_subdirectories(&self.layout_config.ignored_folder_patterns);
 
         if self.library.directory_entries.is_empty() {
             self.workers.is_decoding = false;
@@ -297,16 +349,21 @@ impl RrawApp {
             entry.photo_view.rating = rating;
         }
 
-        // Save immediately to adjacent .rraw/<photo>.rraw.json
+        // Save lazily to adjacent .rraw/<photo>.rraw.json (respecting SessionReadOnly)
         let grading = self
             .library
             .photo_gradings
             .get(photo_path)
             .cloned()
             .unwrap_or_else(|| self.session.grading.clone());
-        save_photo_sidecars(photo_path, &grading, rating);
+        save_photo_sidecars_lazy(photo_path, &grading, rating, self.library.session_read_only);
 
-        // Non-blocking enqueue to background SQLite DAM writer (zero UI-thread Mutex/sleep stalls)
+        // Upsert to global library.db via single-writer channel (unless user-enforced read-only)
+        if !self.layout_config.session_read_only {
+            if let Some(global) = &self.library.global_library {
+                let _ = global.upsert_rating(photo_path, rating, None, None);
+            }
+        }
         if let Some(dam) = &self.library.session_dam {
             self.workers
                 .enqueue_dam_rating_update(dam.clone(), photo_path.to_path_buf(), rating);
@@ -512,8 +569,10 @@ impl RrawApp {
         }
         self.layout_config.save();
 
-        // Flush current photo's grading and sidecars cleanly before switching photos
-        self.save_current_photo_sidecar();
+        // Flush current photo's grading only if the user actually modified it
+        if self.session.sidecar_dirty {
+            self.save_current_photo_sidecar();
+        }
         self.session.clear_history();
 
         // Reset zoom & pan and active canvas tools on new photo open

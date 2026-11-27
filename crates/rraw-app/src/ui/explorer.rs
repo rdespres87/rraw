@@ -107,6 +107,125 @@ impl RrawApp {
                         }
                     }
                 }
+
+                ui.add_space(8.0);
+                ui.separator();
+                if let Ok(rx) = self.library.cleanup_rx.lock() {
+                    while let Ok(msg) = rx.try_recv() {
+                        self.library.is_cleanup_busy = false;
+                        match msg {
+                            crate::controllers::library::CleanupWorkerMsg::ScanDone(Ok((
+                                scope,
+                                plan,
+                            ))) => {
+                                self.library.pending_cleanup_plan = Some((scope, plan));
+                            }
+                            crate::controllers::library::CleanupWorkerMsg::ScanDone(Err(err)) => {
+                                self.library.last_cleanup_status = Some(format!("Erreur : {err}"));
+                            }
+                            crate::controllers::library::CleanupWorkerMsg::ExecDone(Ok(
+                                removed,
+                            )) => {
+                                self.library.last_cleanup_status = if removed > 0 {
+                                    Some("Dossier nettoyé.".to_owned())
+                                } else {
+                                    Some("Rien à nettoyer.".to_owned())
+                                };
+                            }
+                            crate::controllers::library::CleanupWorkerMsg::ExecDone(Err(err)) => {
+                                self.library.last_cleanup_status = Some(format!("Erreur : {err}"));
+                            }
+                        }
+                    }
+                }
+                ui.horizontal(|ui| {
+                    let busy = self.library.is_cleanup_busy;
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("🧹 Nettoyer .rraw").small())
+                        .on_hover_text(
+                            "Supprime les dossiers .rraw de ce dossier et ses sous-dossiers",
+                        )
+                        .clicked()
+                    {
+                        self.library.is_cleanup_busy = true;
+                        self.library.last_cleanup_status = None;
+                        let scan_dir = dir.clone();
+                        let tx = self.library.cleanup_tx.clone();
+                        let ctx = ui.ctx().clone();
+                        std::thread::spawn(move || {
+                            let res = rraw_storage::scan_cleanup_targets(
+                                &scan_dir,
+                                rraw_storage::CleanupScope::FullPurge,
+                                true,
+                            )
+                            .map(|p| (rraw_storage::CleanupScope::FullPurge, p))
+                            .map_err(|e| e.to_string());
+                            let _ = tx
+                                .send(crate::controllers::library::CleanupWorkerMsg::ScanDone(res));
+                            ctx.request_repaint();
+                        });
+                    }
+                });
+                if self.library.is_cleanup_busy {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Analyse en cours…").small());
+                        if ui.small_button("Annuler").clicked() {
+                            self.library
+                                .cleanup_cancel
+                                .store(true, std::sync::atomic::Ordering::Release);
+                        }
+                    });
+                } else if let Some((_, plan)) = &self.library.pending_cleanup_plan {
+                    let files = plan.cache_files.len() + plan.sidecar_files.len();
+                    let dirs = plan.rraw_dirs.len();
+                    if dirs == 0 && files == 0 {
+                        ui.label(
+                            egui::RichText::new("Ce dossier est déjà propre.")
+                                .small()
+                                .color(Color32::GRAY),
+                        );
+                    } else {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{dirs} dossier(s) .rraw trouvé(s) ({:.1} KB)",
+                                plan.total_bytes as f64 / 1024.0
+                            ))
+                            .small(),
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Confirmer le nettoyage").clicked() {
+                                self.workers.flush_dam_writes();
+                                if let Some(dam) = self.library.session_dam.take() {
+                                    let _ = dam.query_pragma_string("wal_checkpoint(TRUNCATE)");
+                                }
+                                if let Some((_, p)) = self.library.pending_cleanup_plan.take() {
+                                    self.library.is_cleanup_busy = true;
+                                    let cancel =
+                                        std::sync::Arc::clone(&self.library.cleanup_cancel);
+                                    cancel.store(false, std::sync::atomic::Ordering::Release);
+                                    let tx = self.library.cleanup_tx.clone();
+                                    let ctx = ui.ctx().clone();
+                                    std::thread::spawn(move || {
+                                        let res = rraw_storage::execute_cleanup_plan(&p, &cancel)
+                                            .map_err(|e| e.to_string());
+                                        let _ = tx.send(
+                                            crate::controllers::library::CleanupWorkerMsg::ExecDone(
+                                                res,
+                                            ),
+                                        );
+                                        ctx.request_repaint();
+                                    });
+                                }
+                            }
+                            if ui.small_button("Annuler").clicked() {
+                                self.library.pending_cleanup_plan = None;
+                            }
+                        });
+                    }
+                }
+                if let Some(msg) = &self.library.last_cleanup_status {
+                    ui.label(egui::RichText::new(msg).small().color(Color32::GRAY));
+                }
             } else {
                 let lang = self.lang();
                 ui.label(crate::i18n::explorer_no_folder_open(lang));

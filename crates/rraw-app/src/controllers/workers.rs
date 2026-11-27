@@ -62,7 +62,7 @@ pub struct BackgroundWorkers {
     /// Channel receiver for background DAM session indexing updates.
     pub dam_index_receiver: Receiver<(PathBuf, u8)>,
     /// Dedicated epoch counter cancelling only superseded directory indexers (independent of photo decoding).
-    dam_index_epoch: Arc<AtomicU64>,
+    pub dam_index_epoch: Arc<AtomicU64>,
     /// Bounded non-blocking channel sender for background SQLite DAM rating writes.
     pub dam_write_tx: SyncSender<DamWriteRequest>,
 }

@@ -117,8 +117,8 @@ pub fn render(
 
     if new_mode != cur_mode {
         smart_lighting.mode = new_mode;
-        if smart_lighting.intensity <= 1.0 {
-            smart_lighting.intensity = 100.0;
+        if smart_lighting.intensity <= 0.0 {
+            smart_lighting.intensity = 1.0;
         }
         if new_mode == SmartLightingMode::Custom
             && smart_lighting.custom_shadow_lift == 0.0
@@ -133,17 +133,20 @@ pub fn render(
     }
 
     if smart_lighting.is_active() {
-        if smart_lighting.intensity <= 1.0 {
-            smart_lighting.intensity = 100.0;
-        }
+        let mut intensity_pct = if smart_lighting.intensity <= 1.0 {
+            smart_lighting.intensity * 100.0
+        } else {
+            smart_lighting.intensity
+        };
         ui.add_space(2.0);
         ui.label(t(Key::InspectorSmartLightingIntensity));
         let r_int = ui.add(
-            egui::Slider::new(&mut smart_lighting.intensity, 0.0..=100.0)
+            egui::Slider::new(&mut intensity_pct, 0.0..=100.0)
                 .suffix(" %")
                 .show_value(true),
         );
         if r_int.changed() {
+            smart_lighting.intensity = intensity_pct / 100.0;
             out.mark_custom_preset = true;
             out.needs_preview_update = true;
             ui.ctx().request_repaint();
@@ -195,4 +198,33 @@ pub fn render(
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::DarkroomGradingState;
+
+    #[test]
+    fn initial_frame_render_does_not_mutate_default_smart_lighting() {
+        let mut grading = DarkroomGradingState::default();
+        let before = grading.clone();
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let out = render(
+                ui,
+                &mut grading.tone,
+                &mut grading.smart_lighting,
+                Language::Fr,
+            );
+            assert!(!out.needs_preview_update);
+            assert!(!out.mark_custom_preset);
+            assert!(!out.save_sidecar);
+        });
+        output.textures_delta.clear();
+        assert_eq!(
+            grading, before,
+            "Rendering Exposure/Tone section with default state must not mutate grading"
+        );
+    }
 }

@@ -116,6 +116,7 @@ impl RrawApp {
         library.directory_entries = initial_entries;
         library.raw_only_filter = raw_only_filter;
         library.refresh_subdirectories();
+        library.filter_ignored_subdirectories(&layout_config.ignored_folder_patterns);
         let left_panel_tab = layout_config.left_panel_tab;
 
         let mut app = Self {
@@ -168,6 +169,16 @@ impl RrawApp {
             Box::new(SdrFallbackHeadroomProvider);
         let layout_config = AppLayoutConfig::default();
 
+        let mut library = LibraryController::new();
+        let test_seq = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        library.custom_library_db_path = Some(std::env::temp_dir().join(format!(
+            "rraw_headless_lib_{}_{test_seq}.db",
+            std::process::id()
+        )));
+
         Self {
             headroom_provider,
             layout_config,
@@ -180,7 +191,7 @@ impl RrawApp {
             photo_cache: Vec::new(),
             session: PhotoSession::new(),
             viewport: ViewportController::new(),
-            library: LibraryController::new(),
+            library,
             export: ExportBatchController::new(),
             workers: BackgroundWorkers::new_headless(),
             gpu_engine: GpuPreviewEngine::new(),
@@ -400,7 +411,12 @@ impl RrawApp {
             self.library
                 .photo_gradings
                 .insert(photo.path.clone(), self.session.grading.clone());
-            save_photo_sidecars(&photo.path, &self.session.grading, rating);
+            save_photo_sidecars_lazy(
+                &photo.path,
+                &self.session.grading,
+                rating,
+                self.library.session_read_only,
+            );
             self.session.sidecar_dirty = false;
         }
     }
@@ -874,11 +890,21 @@ impl eframe::App for RrawApp {
     fn on_exit(&mut self) {
         if let Some(loaded) = &self.session.loaded_photo {
             self.layout_config.last_open_photo = Some(loaded.path.clone());
-            let rating = match self.library.photo_ratings.get(&loaded.path).copied() {
-                Some(r) => r,
-                None => loaded.rating,
-            };
-            save_photo_sidecars(&loaded.path, &self.session.grading, rating);
+            if self.session.sidecar_dirty {
+                let rating = match self.library.photo_ratings.get(&loaded.path).copied() {
+                    Some(r) => r,
+                    None => loaded.rating,
+                };
+                save_photo_sidecars_lazy(
+                    &loaded.path,
+                    &self.session.grading,
+                    rating,
+                    self.library.session_read_only,
+                );
+            }
+        }
+        if let Some(global) = self.library.global_library.take() {
+            let _ = global.checkpoint_and_close();
         }
         if let Some(dir) = &self.library.current_directory {
             self.layout_config.last_open_directory = Some(dir.clone());

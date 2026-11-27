@@ -16,10 +16,11 @@ use super::pipeline::render_preview_from_base;
 use super::types::{BackgroundDecodePayload, BaseRgbPreview, LoadedPhotoView};
 use crate::state::{load_photo_sidecars, DarkroomGradingState};
 
-/// Returns the on-disk thumbnail cache directory.
+/// Returns the centralized on-disk thumbnail cache directory.
 #[must_use]
 pub fn thumbnail_cache_dir() -> PathBuf {
-    std::env::temp_dir().join("rraw_thumbnails")
+    rraw_storage::default_thumbnail_cache_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join("rraw_thumbnails"))
 }
 
 /// Computes a fast, content-addressed 64-character hex hash for thumbnail disk caching.
