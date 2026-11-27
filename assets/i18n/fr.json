@@ -598,7 +598,7 @@
   "TopBarGamutOk": "✓ Gamut OK",
   "TopBarGamutTooltip": "Afficher / Masquer l'alerte de dépassement de gamut (Zébrures Magenta/Cyan)",
   "TopBarOpenFolder": "📁 Ouvrir dossier...",
-  "TopBarOpenImage": "📂 Ouvrir image...",
+  "TopBarOpenImage": "📂 Ouvrir photo...",
   "TopBarPaperInk": "Papier/Encre",
   "TopBarPaperInkTooltip": "Simuler le blanc chaud du papier (Dmin) et la densité de l'encre noire (Dmax)",
   "TopBarSdrHeadroom": "SDR",
@@ -617,7 +617,7 @@
   "Export.CancellingStatus": "Annulation de l'export...",
   "Viewport.DecodingStatus": "Décodage du fichier RAW en arrière-plan...",
   "Viewport.DefaultMaskName": "Masque",
-  "Viewport.EmptyStatus": "Aucune image RAW chargée.\nCliquez sur « Ouvrir image... » ou choisissez un fichier dans l'explorateur.",
+  "Viewport.EmptyStatus": "Aucune photo chargée.\nCliquez sur « Ouvrir photo... » ou choisissez un dossier à gauche.",
   "ViewportAfter": "Après",
   "ViewportBefore": "Avant",
   "ViewportOriginalBadge": "👁️ Original (Avant retouche)"

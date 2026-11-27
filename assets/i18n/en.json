@@ -598,7 +598,7 @@
   "TopBarGamutOk": "✓ Gamut OK",
   "TopBarGamutTooltip": "Show / Hide out-of-gamut alert (Magenta/Cyan zebra stripes)",
   "TopBarOpenFolder": "📁 Open folder...",
-  "TopBarOpenImage": "📂 Open image...",
+  "TopBarOpenImage": "📂 Open photo...",
   "TopBarPaperInk": "Paper/Ink",
   "TopBarPaperInkTooltip": "Simulate warm paper white (Dmin) and black ink density (Dmax)",
   "TopBarSdrHeadroom": "SDR",

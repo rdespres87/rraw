@@ -598,7 +598,7 @@
   "TopBarGamutOk": "✓ Gama OK",
   "TopBarGamutTooltip": "Mostrar / Ocultar alerta de desbordamiento de gama (Rayas Magenta/Cian)",
   "TopBarOpenFolder": "📁 Abrir carpeta...",
-  "TopBarOpenImage": "📂 Abrir imagen...",
+  "TopBarOpenImage": "📂 Abrir foto...",
   "TopBarPaperInk": "Papel/Tinta",
   "TopBarPaperInkTooltip": "Simular blanco cálido del papel (Dmin) y densidad de tinta negra (Dmax)",
   "TopBarSdrHeadroom": "SDR",

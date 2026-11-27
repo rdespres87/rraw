@@ -26,7 +26,7 @@ fn test_dynamic_external_catalog_loading_and_fallback() -> Result<(), Box<dyn st
 
     // Incomplete Spanish JSON catalog with only a few keys translated
     let es_json = r#"{
-        "TopBarOpenImage": "📂 Abrir imagen...",
+        "TopBarOpenImage": "📂 Abrir foto...",
         "TopBarExport": "💾 Exportar...",
         "TopBarZoom": "Zoom:"
     }"#;
@@ -40,7 +40,7 @@ fn test_dynamic_external_catalog_loading_and_fallback() -> Result<(), Box<dyn st
     // Verify translated keys
     assert_eq!(
         engine.translate(es_lang, Key::TopBarOpenImage),
-        "📂 Abrir imagen..."
+        "📂 Abrir foto..."
     );
     assert_eq!(
         engine.translate(es_lang, Key::TopBarExport),
@@ -109,7 +109,7 @@ fn test_directory_discovery_of_assets_i18n() -> Result<(), Box<dyn std::error::E
     let es_lang = Language::custom("es", "Español");
     assert_eq!(
         engine.translate(es_lang, Key::TopBarOpenImage),
-        "📂 Abrir imagen..."
+        "📂 Abrir foto..."
     );
     assert_eq!(engine.translate(es_lang, Key::DarkroomTitle), "🛠️ Revelado");
     assert_eq!(es_lang.name(), "Español");
