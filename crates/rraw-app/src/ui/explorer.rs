@@ -496,6 +496,10 @@ impl RrawApp {
         self.library
             .photo_ratings
             .retain(|p, _| !p.starts_with(dir));
+        self.library.photo_picks.retain(|p, _| !p.starts_with(dir));
+        self.library.photo_labels.retain(|p, _| !p.starts_with(dir));
+        self.library.photo_picks.retain(|p, _| !p.starts_with(dir));
+        self.library.photo_labels.retain(|p, _| !p.starts_with(dir));
         for entry in &mut self.photo_cache {
             if entry.path.starts_with(dir) {
                 entry.photo_view.rating = 0;

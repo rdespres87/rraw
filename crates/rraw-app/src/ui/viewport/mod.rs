@@ -27,6 +27,17 @@ pub struct ViewportToolContext<'a> {
 impl RrawApp {
     /// Renders the central viewport with interactive pan, zoom, and vector overlay tools.
     pub fn render_central_viewport(&mut self, ui: &mut egui::Ui) {
+        if self.library.view_mode == AppViewMode::Grid {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::central_panel(ui.style())
+                        .fill(egui::Color32::from_rgb(16, 17, 20)),
+                )
+                .show(ui, |ui| {
+                    self.render_lighttable_grid(ui);
+                });
+            return;
+        }
         if self.session.needs_preview_update {
             self.update_preview_textures(ui.ctx());
         }

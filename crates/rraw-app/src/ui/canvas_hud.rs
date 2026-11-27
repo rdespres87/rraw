@@ -18,48 +18,51 @@ const STAR_SPACING: f32 = 18.0;
 impl RrawApp {
     /// Compact viewport display toggles rendered in the top bar.
     pub fn render_view_toggles(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .selectable_label(self.viewport.split.active, self.t(Key::ToggleBeforeAfter))
-            .on_hover_text(self.t(Key::ToggleBeforeAfterTooltip))
-            .clicked()
-        {
-            self.viewport.split.active = !self.viewport.split.active;
-        }
+        let is_develop = self.library.view_mode == crate::state::AppViewMode::Develop;
+        ui.add_enabled_ui(is_develop, |ui| {
+            if ui
+                .selectable_label(self.viewport.split.active, self.t(Key::ToggleBeforeAfter))
+                .on_hover_text(self.t(Key::ToggleBeforeAfterTooltip))
+                .clicked()
+            {
+                self.viewport.split.active = !self.viewport.split.active;
+            }
 
-        if ui
-            .selectable_label(
-                self.viewport.clipping_overlay.is_active(),
-                self.t(Key::ToggleClipping),
-            )
-            .on_hover_text(self.t(Key::ToggleClippingTooltip))
-            .clicked()
-        {
-            self.toggle_clipping_overlay();
-        }
+            if ui
+                .selectable_label(
+                    self.viewport.clipping_overlay.is_active(),
+                    self.t(Key::ToggleClipping),
+                )
+                .on_hover_text(self.t(Key::ToggleClippingTooltip))
+                .clicked()
+            {
+                self.toggle_clipping_overlay();
+            }
 
-        if ui
-            .selectable_label(
-                self.layout_config.show_canvas_hud,
-                self.t(Key::ToggleInfoHud),
-            )
-            .on_hover_text(self.t(Key::ToggleInfoHudTooltip))
-            .clicked()
-        {
-            self.layout_config.show_canvas_hud = !self.layout_config.show_canvas_hud;
-            self.layout_config.save();
-        }
+            if ui
+                .selectable_label(
+                    self.layout_config.show_canvas_hud,
+                    self.t(Key::ToggleInfoHud),
+                )
+                .on_hover_text(self.t(Key::ToggleInfoHudTooltip))
+                .clicked()
+            {
+                self.layout_config.show_canvas_hud = !self.layout_config.show_canvas_hud;
+                self.layout_config.save();
+            }
 
-        if ui
-            .selectable_label(
-                self.layout_config.filmstrip_visible,
-                self.t(Key::ToggleFilmstrip),
-            )
-            .on_hover_text(self.t(Key::ToggleFilmstripTooltip))
-            .clicked()
-        {
-            self.layout_config.filmstrip_visible = !self.layout_config.filmstrip_visible;
-            self.layout_config.save();
-        }
+            if ui
+                .selectable_label(
+                    self.layout_config.filmstrip_visible,
+                    self.t(Key::ToggleFilmstrip),
+                )
+                .on_hover_text(self.t(Key::ToggleFilmstripTooltip))
+                .clicked()
+            {
+                self.layout_config.filmstrip_visible = !self.layout_config.filmstrip_visible;
+                self.layout_config.save();
+            }
+        });
 
         if ui
             .selectable_label(

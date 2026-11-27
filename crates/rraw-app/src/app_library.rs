@@ -37,15 +37,25 @@ impl RrawApp {
                 let _ = global.import_legacy_cache_db(&legacy_db);
             }
 
-            if let Ok(rows) = global.query_folder_ratings(abs_dir) {
-                for (norm_path, rating) in rows {
+            if let Ok(rows) = global.query_folder_flags(abs_dir) {
+                for row in rows {
                     if let Some(entry) = self
                         .library
                         .directory_entries
                         .iter()
-                        .find(|p| rraw_storage::normalize_path_key(p) == norm_path)
+                        .find(|p| rraw_storage::normalize_path_key(p) == row.raw_path)
                     {
-                        self.library.photo_ratings.insert(entry.clone(), rating);
+                        self.library.photo_ratings.insert(entry.clone(), row.rating);
+                        if row.pick_status != rraw_core::PickStatus::Unflagged {
+                            self.library
+                                .photo_picks
+                                .insert(entry.clone(), row.pick_status);
+                        }
+                        if row.color_label != rraw_core::ColorLabel::None {
+                            self.library
+                                .photo_labels
+                                .insert(entry.clone(), row.color_label);
+                        }
                     }
                 }
             }
@@ -357,7 +367,26 @@ impl RrawApp {
             .get(photo_path)
             .cloned()
             .unwrap_or_else(|| self.session.grading.clone());
-        save_photo_sidecars_lazy(photo_path, &grading, rating, self.library.session_read_only);
+        let pick = self
+            .library
+            .photo_picks
+            .get(photo_path)
+            .copied()
+            .unwrap_or_default();
+        let label = self
+            .library
+            .photo_labels
+            .get(photo_path)
+            .copied()
+            .unwrap_or_default();
+        save_photo_sidecars_lazy_with_flags(
+            photo_path,
+            &grading,
+            rating,
+            pick,
+            label,
+            self.library.session_read_only,
+        );
 
         // Upsert to global library.db via single-writer channel (unless user-enforced read-only)
         if !self.layout_config.session_read_only {
@@ -385,17 +414,181 @@ impl RrawApp {
         );
     }
 
-    /// Checks if a file path matches the currently active filmstrip filters (rating + raw-only).
+    /// Applies `pick` to all selected photos, or to the loaded photo if none selected.
+    pub fn set_current_photo_pick(&mut self, pick: rraw_core::PickStatus) {
+        if self.library.selected_photos.is_empty() {
+            if let Some(photo) = &self.session.loaded_photo {
+                let path = photo.path.clone();
+                self.set_photo_pick_for_path(&path, pick);
+            }
+        } else {
+            let paths: Vec<PathBuf> = self.library.selected_photos.iter().cloned().collect();
+            for p in paths {
+                self.set_photo_pick_for_path(&p, pick);
+            }
+        }
+    }
+
+    /// Sets pick status for `photo_path`, persisting lazily to `.rraw.json` and `library.db`.
+    pub fn set_photo_pick_for_path(&mut self, photo_path: &Path, pick: rraw_core::PickStatus) {
+        self.library
+            .photo_picks
+            .insert(photo_path.to_path_buf(), pick);
+        let rating = self
+            .library
+            .photo_ratings
+            .get(photo_path)
+            .copied()
+            .unwrap_or(0);
+        let label = self
+            .library
+            .photo_labels
+            .get(photo_path)
+            .copied()
+            .unwrap_or_default();
+        let grading = self
+            .library
+            .photo_gradings
+            .get(photo_path)
+            .cloned()
+            .unwrap_or_else(|| self.session.grading.clone());
+        save_photo_sidecars_lazy_with_flags(
+            photo_path,
+            &grading,
+            rating,
+            pick,
+            label,
+            self.library.session_read_only,
+        );
+        if !self.layout_config.session_read_only {
+            if let Some(global) = &self.library.global_library {
+                let _ = global.upsert_rating(photo_path, rating, Some(pick), None);
+            }
+        }
+        let name = photo_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("photo");
+        self.status_message = format!("{name}: {pick:?}");
+    }
+
+    /// Applies `label` to all selected photos, or to the loaded photo if none selected.
+    pub fn set_current_photo_label(&mut self, label: rraw_core::ColorLabel) {
+        if self.library.selected_photos.is_empty() {
+            if let Some(photo) = &self.session.loaded_photo {
+                let path = photo.path.clone();
+                self.set_photo_label_for_path(&path, label);
+            }
+        } else {
+            let paths: Vec<PathBuf> = self.library.selected_photos.iter().cloned().collect();
+            for p in paths {
+                self.set_photo_label_for_path(&p, label);
+            }
+        }
+    }
+
+    /// Sets color label for `photo_path`, persisting lazily to `.rraw.json` and `library.db`.
+    pub fn set_photo_label_for_path(&mut self, photo_path: &Path, label: rraw_core::ColorLabel) {
+        self.library
+            .photo_labels
+            .insert(photo_path.to_path_buf(), label);
+        let rating = self
+            .library
+            .photo_ratings
+            .get(photo_path)
+            .copied()
+            .unwrap_or(0);
+        let pick = self
+            .library
+            .photo_picks
+            .get(photo_path)
+            .copied()
+            .unwrap_or_default();
+        let grading = self
+            .library
+            .photo_gradings
+            .get(photo_path)
+            .cloned()
+            .unwrap_or_else(|| self.session.grading.clone());
+        save_photo_sidecars_lazy_with_flags(
+            photo_path,
+            &grading,
+            rating,
+            pick,
+            label,
+            self.library.session_read_only,
+        );
+        if !self.layout_config.session_read_only {
+            if let Some(global) = &self.library.global_library {
+                let _ = global.upsert_rating(photo_path, rating, None, Some(label));
+            }
+        }
+        let name = photo_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("photo");
+        self.status_message = format!("{name}: {label:?}");
+    }
+
+    /// Returns the number of photos in `directory_entries` matching `pick`.
+    #[must_use]
+    pub fn count_photos_by_pick(&self, pick: rraw_core::PickStatus) -> usize {
+        self.library
+            .directory_entries
+            .iter()
+            .filter(|p| {
+                self.library
+                    .photo_picks
+                    .get(*p)
+                    .copied()
+                    .unwrap_or_default()
+                    == pick
+            })
+            .count()
+    }
+
+    /// Returns the number of photos in `directory_entries` matching `label`.
+    #[must_use]
+    pub fn count_photos_by_label(&self, label: rraw_core::ColorLabel) -> usize {
+        self.library
+            .directory_entries
+            .iter()
+            .filter(|p| {
+                self.library
+                    .photo_labels
+                    .get(*p)
+                    .copied()
+                    .unwrap_or_default()
+                    == label
+            })
+            .count()
+    }
+
+    /// Checks if a file path matches the currently active filmstrip/grid filters.
     #[must_use]
     pub fn matches_active_filter(&self, path: &Path) -> bool {
         let rating = self.library.photo_ratings.get(path).copied().unwrap_or(0);
         let rating_match = self.library.rating_filter.matches(rating);
+        let pick = self
+            .library
+            .photo_picks
+            .get(path)
+            .copied()
+            .unwrap_or_default();
+        let pick_match = self.library.pick_filter.matches(pick);
+        let label = self
+            .library
+            .photo_labels
+            .get(path)
+            .copied()
+            .unwrap_or_default();
+        let label_match = color_label_matches(self.library.label_filter, label);
         let raw_match = !self.library.raw_only_filter
             || path
                 .extension()
                 .and_then(|s| s.to_str())
                 .is_some_and(crate::preview::is_raw_extension);
-        rating_match && raw_match
+        rating_match && pick_match && label_match && raw_match
     }
 
     /// Returns the first photo in `directory_entries` that satisfies active filmstrip filters.

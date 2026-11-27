@@ -164,6 +164,86 @@ pub fn paint_star_rating_row(
     new_rating
 }
 
+/// Saturated RGB for a color label; `None` for `ColorLabel::None`.
+#[must_use]
+pub const fn color_label_rgb(label: rraw_core::ColorLabel) -> Option<Color32> {
+    Some(match label {
+        rraw_core::ColorLabel::None => return None,
+        rraw_core::ColorLabel::Red => Color32::from_rgb(220, 40, 40),
+        rraw_core::ColorLabel::Yellow => Color32::from_rgb(230, 200, 30),
+        rraw_core::ColorLabel::Green => Color32::from_rgb(50, 200, 60),
+        rraw_core::ColorLabel::Blue => Color32::from_rgb(40, 110, 230),
+        rraw_core::ColorLabel::Purple => Color32::from_rgb(165, 70, 220),
+    })
+}
+
+/// Paints a small bottom-left pill indicating pick (green flag) or reject (red cross) status.
+///
+/// Shapes are drawn with vector primitives so they never depend on font glyph coverage.
+pub fn paint_pick_badge(
+    painter: &egui::Painter,
+    thumb_rect: egui::Rect,
+    pick: rraw_core::PickStatus,
+) {
+    if pick == rraw_core::PickStatus::Unflagged {
+        return;
+    }
+    let pill = egui::Rect::from_min_max(
+        egui::pos2(thumb_rect.min.x + 3.0, thumb_rect.max.y - 18.0),
+        egui::pos2(thumb_rect.min.x + 21.0, thumb_rect.max.y - 3.0),
+    );
+    painter.rect_filled(pill, 3.0, Color32::from_rgba_premultiplied(0, 0, 0, 200));
+    let c = pill.center();
+    match pick {
+        rraw_core::PickStatus::Pick => {
+            let col = Color32::from_rgb(70, 215, 110);
+            let pole_top = egui::pos2(c.x - 4.0, c.y - 5.0);
+            let pole_bottom = egui::pos2(c.x - 4.0, c.y + 5.5);
+            painter.line_segment([pole_top, pole_bottom], egui::Stroke::new(1.6, col));
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    pole_top,
+                    egui::pos2(c.x + 5.0, c.y - 2.5),
+                    egui::pos2(c.x - 4.0, c.y + 0.5),
+                ],
+                col,
+                egui::Stroke::NONE,
+            ));
+        }
+        rraw_core::PickStatus::Reject => {
+            let stroke = egui::Stroke::new(2.0, Color32::from_rgb(235, 80, 80));
+            let d = 4.0;
+            painter.line_segment(
+                [egui::pos2(c.x - d, c.y - d), egui::pos2(c.x + d, c.y + d)],
+                stroke,
+            );
+            painter.line_segment(
+                [egui::pos2(c.x - d, c.y + d), egui::pos2(c.x + d, c.y - d)],
+                stroke,
+            );
+        }
+        rraw_core::PickStatus::Unflagged => {}
+    }
+}
+
+/// Paints a filled circle at bottom-right of `thumb_rect` for a color label.
+pub fn paint_color_label_dot(
+    painter: &egui::Painter,
+    thumb_rect: egui::Rect,
+    label: rraw_core::ColorLabel,
+) {
+    let Some(col) = color_label_rgb(label) else {
+        return;
+    };
+    let center = egui::pos2(thumb_rect.max.x - 9.0, thumb_rect.max.y - 9.0);
+    painter.circle_filled(center, 5.5, col);
+    painter.circle_stroke(
+        center,
+        5.5,
+        egui::Stroke::new(1.2, Color32::from_rgb(20, 22, 26)),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::truncate_card_filename;

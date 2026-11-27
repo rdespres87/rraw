@@ -7,14 +7,18 @@ use std::path::PathBuf;
 use egui::Color32;
 
 use crate::app::RrawApp;
-use crate::i18n::{Key, Language};
-use crate::state::{ExportTargetMode, RatingFilter};
+use rraw_core::PickStatus;
+
+use super::badges;
+use super::context_menu::COLOR_LABEL_CHOICES;
+use crate::i18n::{tc, Key, Language};
+use crate::state::{ExportTargetMode, PickFilter, RatingFilter};
 
 impl RrawApp {
     /// Renders the filmstrip toolbar with rating filter chips, selection controls, clipboard, and nav buttons.
     pub(super) fn render_filmstrip_toolbar(&mut self, ui: &mut egui::Ui, lang: Language) {
         ui.horizontal(|ui| {
-            self.render_rating_filter_chips(ui, lang);
+            self.render_library_filters(ui, lang);
             ui.separator();
             let sel_count = self.render_selection_controls(ui, lang);
             ui.separator();
@@ -23,52 +27,49 @@ impl RrawApp {
         });
     }
 
-    fn render_rating_filter_chips(&mut self, ui: &mut egui::Ui, lang: Language) {
-        ui.label(
-            egui::RichText::new(crate::i18n::filmstrip_filter_label(lang))
-                .strong()
-                .size(12.0),
+    /// Returns the active base photo count (respecting `raw_only_filter` when enabled).
+    #[must_use]
+    pub(crate) fn active_base_total(&self) -> usize {
+        if self.library.raw_only_filter {
+            self.library
+                .directory_entries
+                .iter()
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(crate::preview::is_raw_extension)
+                })
+                .count()
+        } else {
+            self.library.directory_entries.len()
+        }
+    }
+
+    fn base_entries(&self) -> Vec<PathBuf> {
+        self.library
+            .directory_entries
+            .iter()
+            .filter(|p| {
+                !self.library.raw_only_filter
+                    || p.extension()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(crate::preview::is_raw_extension)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Renders simple clickable filter chips: stars, RAW toggle, pick/reject status,
+    /// painted color-label circles, and a quick clear-selection button.
+    pub(crate) fn render_library_filters(&mut self, ui: &mut egui::Ui, lang: Language) {
+        let before = (
+            self.library.rating_filter,
+            self.library.pick_filter,
+            self.library.label_filter,
+            self.library.raw_only_filter,
         );
 
-        let mut filter_changed = false;
-
-        let all_label =
-            crate::i18n::filmstrip_filter_all(lang, self.library.directory_entries.len());
-        if ui
-            .selectable_label(self.library.rating_filter == RatingFilter::All, all_label)
-            .clicked()
-        {
-            self.library.rating_filter = RatingFilter::All;
-            filter_changed = true;
-        }
-
-        for stars in 1..=5 {
-            let count = self.count_photos_with_min_rating(stars);
-            let label = format!("★ {stars}+ ({count})");
-            if ui
-                .selectable_label(
-                    self.library.rating_filter == RatingFilter::MinStars(stars),
-                    label,
-                )
-                .clicked()
-            {
-                self.library.rating_filter = RatingFilter::MinStars(stars);
-                filter_changed = true;
-            }
-        }
-
-        let unrated_count = self.count_photos_unrated();
-        if ui
-            .selectable_label(
-                self.library.rating_filter == RatingFilter::Unrated,
-                format!("0★ ({unrated_count})"),
-            )
-            .clicked()
-        {
-            self.library.rating_filter = RatingFilter::Unrated;
-            filter_changed = true;
-        }
-
+        let total = self.library.directory_entries.len();
         let raw_count = self
             .library
             .directory_entries
@@ -79,23 +80,145 @@ impl RrawApp {
                     .is_some_and(crate::preview::is_raw_extension)
             })
             .count();
-        if raw_count < self.library.directory_entries.len()
+        let base = self.base_entries();
+        let base_total = base.len();
+
+        let all_label = crate::i18n::filmstrip_filter_all(lang, base_total);
+        if ui
+            .selectable_label(self.library.rating_filter == RatingFilter::All, all_label)
+            .clicked()
+        {
+            self.library.rating_filter = RatingFilter::All;
+        }
+
+        for stars in 1..=5_u8 {
+            let count = base
+                .iter()
+                .filter(|p| self.library.photo_ratings.get(*p).copied().unwrap_or(0) >= stars)
+                .count();
+            if ui
+                .selectable_label(
+                    self.library.rating_filter == RatingFilter::MinStars(stars),
+                    format!("★ {stars}+ ({count})"),
+                )
+                .clicked()
+            {
+                self.library.rating_filter = RatingFilter::MinStars(stars);
+            }
+        }
+
+        let unrated_count = base
+            .iter()
+            .filter(|p| self.library.photo_ratings.get(*p).copied().unwrap_or(0) == 0)
+            .count();
+        if ui
+            .selectable_label(
+                self.library.rating_filter == RatingFilter::Unrated,
+                format!("0★ ({unrated_count})"),
+            )
+            .clicked()
+        {
+            self.library.rating_filter = RatingFilter::Unrated;
+        }
+
+        if raw_count < total
             && raw_count > 0
             && ui
-                .selectable_label(
-                    self.library.raw_only_filter,
-                    format!("📷 RAW ({raw_count})"),
-                )
+                .selectable_label(self.library.raw_only_filter, format!("RAW ({raw_count})"))
                 .on_hover_text(crate::i18n::filmstrip_raw_only_tooltip(lang))
                 .clicked()
         {
             self.library.raw_only_filter = !self.library.raw_only_filter;
             self.layout_config.raw_only_filter = Some(self.library.raw_only_filter);
             self.layout_config.save();
-            filter_changed = true;
         }
 
-        if filter_changed {
+        ui.separator();
+
+        let pick_count = base
+            .iter()
+            .filter(|p| {
+                self.library
+                    .photo_picks
+                    .get(*p)
+                    .copied()
+                    .unwrap_or_default()
+                    == PickStatus::Pick
+            })
+            .count();
+        let rej_count = base
+            .iter()
+            .filter(|p| {
+                self.library
+                    .photo_picks
+                    .get(*p)
+                    .copied()
+                    .unwrap_or_default()
+                    == PickStatus::Reject
+            })
+            .count();
+
+        let pick_opts = [
+            (PickFilter::All, tc(lang, "Filters.StatusAll").to_owned()),
+            (
+                PickFilter::PicksOnly,
+                format!("{} ({pick_count})", tc(lang, "Card.Pick")),
+            ),
+            (
+                PickFilter::HideRejected,
+                tc(lang, "Filters.HideRejected").to_owned(),
+            ),
+            (
+                PickFilter::RejectedOnly,
+                format!("{} ({rej_count})", tc(lang, "Card.Reject")),
+            ),
+        ];
+        for (filter, text) in pick_opts {
+            if ui
+                .selectable_label(self.library.pick_filter == filter, text)
+                .clicked()
+            {
+                self.library.pick_filter = filter;
+            }
+        }
+
+        ui.separator();
+
+        for (label, key, _) in COLOR_LABEL_CHOICES {
+            let active = self.library.label_filter == Some(label);
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+            let painter = ui.painter_at(rect);
+            let center = rect.center();
+            if let Some(col) = badges::color_label_rgb(label) {
+                painter.circle_filled(center, 6.0, col);
+            }
+            if active {
+                painter.circle_stroke(center, 7.0, egui::Stroke::new(1.5, Color32::WHITE));
+            }
+            if resp.on_hover_text(tc(lang, key)).clicked() {
+                self.library.label_filter = if active { None } else { Some(label) };
+            }
+        }
+
+        if !self.library.selected_photos.is_empty() {
+            ui.separator();
+            let clear_txt = format!(
+                "{} ({})",
+                tc(lang, "Filters.ClearSelection"),
+                self.library.selected_photos.len()
+            );
+            if ui.button(clear_txt).clicked() {
+                self.library.selected_photos.clear();
+            }
+        }
+
+        let after = (
+            self.library.rating_filter,
+            self.library.pick_filter,
+            self.library.label_filter,
+            self.library.raw_only_filter,
+        );
+        if before != after {
             self.prune_selection_to_active_filter();
         }
     }

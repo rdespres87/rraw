@@ -25,10 +25,12 @@ fn create_temp_dir(prefix: &str) -> Result<(TempDirGuard, PathBuf), std::io::Err
 #[test]
 fn test_open_directory_does_not_pollute_folder() -> Result<(), Box<dyn std::error::Error>> {
     let (_guard, session_dir) = create_temp_dir("open_no_pollution")?;
+    let (_db_guard, db_dir) = create_temp_dir("open_no_pollution_db")?;
     let dummy_photo = session_dir.join("SAMPLE_01.DNG");
     fs::write(&dummy_photo, b"dummy dng content")?;
 
     let mut app = RrawApp::new_headless();
+    app.library.custom_library_db_path = Some(db_dir.join("library.db"));
     app.open_directory(&session_dir);
 
     // Option A: browsing a folder must NEVER create .rraw/ or cache.db
@@ -267,6 +269,55 @@ fn test_reset_cleaned_folder_state_clears_ratings_gradings_and_db(
         .as_ref()
         .and_then(|db| db.query_folder_ratings(&dir).ok());
     assert!(ratings.is_none_or(|r| r.is_empty()));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn test_w3_pick_label_persistence_filtering_and_cleanup() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir().join(format!("rraw_test_w3_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let a = dir.join("a.arw");
+    let b = dir.join("b.arw");
+    std::fs::write(&a, b"")?;
+    std::fs::write(&b, b"")?;
+
+    let mut app = RrawApp::new_headless();
+    app.library.custom_library_db_path = Some(dir.join("library.db"));
+    app.open_directory(&dir);
+
+    app.set_photo_pick_for_path(&a, rraw_core::PickStatus::Pick);
+    app.set_photo_label_for_path(&a, rraw_core::ColorLabel::Green);
+    app.set_photo_pick_for_path(&b, rraw_core::PickStatus::Reject);
+    app.set_photo_label_for_path(&b, rraw_core::ColorLabel::Red);
+
+    let sc = rraw_app::state::load_photo_sidecars_full(&a);
+    assert_eq!(sc.pick_status, rraw_core::PickStatus::Pick);
+    assert_eq!(sc.color_label, rraw_core::ColorLabel::Green);
+
+    app.library.pick_filter = rraw_app::state::PickFilter::PicksOnly;
+    app.library.label_filter = None;
+    assert!(app.matches_active_filter(&a));
+    assert!(!app.matches_active_filter(&b));
+
+    app.library.pick_filter = rraw_app::state::PickFilter::HideRejected;
+    assert!(app.matches_active_filter(&a));
+    assert!(!app.matches_active_filter(&b));
+
+    app.library.pick_filter = rraw_app::state::PickFilter::RejectedOnly;
+    assert!(!app.matches_active_filter(&a));
+    assert!(app.matches_active_filter(&b));
+
+    app.library.pick_filter = rraw_app::state::PickFilter::All;
+    app.library.label_filter = Some(rraw_core::ColorLabel::Red);
+    assert!(!app.matches_active_filter(&a));
+    assert!(app.matches_active_filter(&b));
+
+    app.reset_cleaned_folder_state(&dir);
+    assert!(app.library.photo_picks.is_empty());
+    assert!(app.library.photo_labels.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

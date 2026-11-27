@@ -20,6 +20,10 @@ pub struct SidecarRecipe {
     pub preset: Option<String>,
     #[serde(default)]
     pub rating: u8,
+    #[serde(default)]
+    pub pick_status: rraw_core::PickStatus,
+    #[serde(default)]
+    pub color_label: rraw_core::ColorLabel,
     #[serde(flatten)]
     pub tone: ToneGradingParams,
     #[serde(flatten)]
@@ -50,10 +54,27 @@ pub struct SidecarRecipe {
 impl SidecarRecipe {
     #[must_use]
     pub fn from_state(grading: &DarkroomGradingState, rating: u8) -> Self {
+        Self::from_state_with_flags(
+            grading,
+            rating,
+            rraw_core::PickStatus::Unflagged,
+            rraw_core::ColorLabel::None,
+        )
+    }
+
+    #[must_use]
+    pub fn from_state_with_flags(
+        grading: &DarkroomGradingState,
+        rating: u8,
+        pick_status: rraw_core::PickStatus,
+        color_label: rraw_core::ColorLabel,
+    ) -> Self {
         Self {
             schema_version: 1,
             preset: Some(grading.preset.id_str().to_string()),
             rating,
+            pick_status,
+            color_label,
             tone: grading.tone.clone(),
             color: ColorRecipeParams::from(&grading.color),
             denoise_sharpen: grading.denoise_sharpen.clone(),
@@ -153,6 +174,23 @@ pub fn atomic_write_str(target: &Path, content: &str) -> std::io::Result<()> {
 }
 
 pub fn save_photo_sidecars(photo_path: &Path, grading: &DarkroomGradingState, rating: u8) {
+    save_photo_sidecars_with_flags(
+        photo_path,
+        grading,
+        rating,
+        rraw_core::PickStatus::Unflagged,
+        rraw_core::ColorLabel::None,
+    );
+}
+
+/// Persists `<photo>.rraw.json` including rating, pick status, and color label.
+pub fn save_photo_sidecars_with_flags(
+    photo_path: &Path,
+    grading: &DarkroomGradingState,
+    rating: u8,
+    pick_status: rraw_core::PickStatus,
+    color_label: rraw_core::ColorLabel,
+) {
     if let Some(parent) = photo_path.parent() {
         if rraw_storage::is_path_read_only(parent) {
             return;
@@ -166,7 +204,7 @@ pub fn save_photo_sidecars(photo_path: &Path, grading: &DarkroomGradingState, ra
     }
 
     // 2. Write canonical <photo>.rraw.json recipe atomically inside .rraw/
-    let recipe = SidecarRecipe::from_state(grading, rating);
+    let recipe = SidecarRecipe::from_state_with_flags(grading, rating, pick_status, color_label);
     if let Ok(json_str) = serde_json::to_string_pretty(&recipe) {
         if let Err(err) = atomic_write_str(&sidecars.recipe_json, &json_str) {
             eprintln!(
@@ -185,26 +223,62 @@ pub fn save_photo_sidecars_lazy(
     rating: u8,
     session_read_only: bool,
 ) {
+    save_photo_sidecars_lazy_with_flags(
+        photo_path,
+        grading,
+        rating,
+        rraw_core::PickStatus::Unflagged,
+        rraw_core::ColorLabel::None,
+        session_read_only,
+    );
+}
+
+/// Lazy sidecar persistence respecting pick status and color label alongside rating/grading.
+pub fn save_photo_sidecars_lazy_with_flags(
+    photo_path: &Path,
+    grading: &DarkroomGradingState,
+    rating: u8,
+    pick_status: rraw_core::PickStatus,
+    color_label: rraw_core::ColorLabel,
+    session_read_only: bool,
+) {
     if session_read_only {
         return;
     }
     let sidecars = SidecarPaths::from_raw_path(photo_path);
     if !sidecars.recipe_json.exists()
         && rating == 0
+        && pick_status == rraw_core::PickStatus::Unflagged
+        && color_label == rraw_core::ColorLabel::None
         && (*grading == DarkroomGradingState::default()
             || *grading == DarkroomGradingState::untouched_raw())
     {
         return;
     }
-    save_photo_sidecars(photo_path, grading, rating);
+    save_photo_sidecars_with_flags(photo_path, grading, rating, pick_status, color_label);
+}
+
+/// Complete non-destructive metadata loaded from `.rraw/<photo>.rraw.json`.
+#[derive(Debug, Clone, Default)]
+pub struct LoadedSidecar {
+    pub grading: Option<DarkroomGradingState>,
+    pub rating: Option<u8>,
+    pub pick_status: rraw_core::PickStatus,
+    pub color_label: rraw_core::ColorLabel,
 }
 
 /// Attempts to load non-destructive settings from canonical `.rraw/<photo>.rraw.json`.
 #[must_use]
 pub fn load_photo_sidecars(photo_path: &Path) -> (Option<DarkroomGradingState>, Option<u8>) {
+    let full = load_photo_sidecars_full(photo_path);
+    (full.grading, full.rating)
+}
+
+/// Loads grading, rating, pick status, and color label from `.rraw/<photo>.rraw.json`.
+#[must_use]
+pub fn load_photo_sidecars_full(photo_path: &Path) -> LoadedSidecar {
     let sidecars = SidecarPaths::from_raw_path(photo_path);
-    let mut grading = None;
-    let mut rating = None;
+    let mut out = LoadedSidecar::default();
 
     // Primary source of truth: canonical .rraw/<photo>.rraw.json
     if sidecars.recipe_json.exists() {
@@ -212,11 +286,13 @@ pub fn load_photo_sidecars(photo_path: &Path) -> (Option<DarkroomGradingState>, 
             if let Ok(recipe) = serde_json::from_str::<SidecarRecipe>(&content) {
                 let mut state = DarkroomGradingState::default();
                 recipe.apply_to(&mut state);
-                rating = Some(recipe.rating);
-                grading = Some(state);
+                out.rating = Some(recipe.rating);
+                out.pick_status = recipe.pick_status;
+                out.color_label = recipe.color_label;
+                out.grading = Some(state);
             }
         }
     }
 
-    (grading, rating)
+    out
 }

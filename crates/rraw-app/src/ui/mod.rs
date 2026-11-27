@@ -10,6 +10,7 @@ pub mod explorer;
 pub mod export;
 pub mod export_runner;
 pub mod filmstrip;
+pub mod grid;
 pub mod histogram;
 pub mod inspector;
 pub mod presets;

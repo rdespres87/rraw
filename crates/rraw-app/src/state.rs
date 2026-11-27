@@ -62,6 +62,47 @@ pub enum InspectorTab {
     Exif,
 }
 
+/// Top-level workspace mode (`Develop` single-photo darkroom vs `Grid` lighttable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AppViewMode {
+    #[default]
+    Develop,
+    Grid,
+}
+
+/// Culling pick filter applied to filmstrip and lighttable grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PickFilter {
+    #[default]
+    All,
+    PicksOnly,
+    HideRejected,
+    RejectedOnly,
+}
+
+impl PickFilter {
+    /// Returns `true` if `pick` passes this filter.
+    #[must_use]
+    pub fn matches(self, pick: rraw_core::PickStatus) -> bool {
+        use rraw_core::PickStatus::{Pick, Reject};
+        match self {
+            Self::All => true,
+            Self::PicksOnly => pick == Pick,
+            Self::HideRejected => pick != Reject,
+            Self::RejectedOnly => pick == Reject,
+        }
+    }
+}
+
+/// Returns `true` if `filter` is `None` or matches `label`.
+#[must_use]
+pub fn color_label_matches(
+    filter: Option<rraw_core::ColorLabel>,
+    label: rraw_core::ColorLabel,
+) -> bool {
+    filter.is_none_or(|f| f == label)
+}
+
 /// Rating filter applied to bottom filmstrip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RatingFilter {
@@ -376,7 +417,7 @@ impl DarkroomSection {
 }
 
 /// Persistent user layout preferences saved to disk across sessions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppLayoutConfig {
     pub section_order: Vec<DarkroomSection>,
     #[serde(default)]
@@ -435,6 +476,18 @@ pub struct AppLayoutConfig {
     /// Persisted expanded folders in the left-panel folder tree.
     #[serde(default)]
     pub explorer_expanded_folders: Vec<PathBuf>,
+    /// Persisted active workspace view mode (`Develop` vs `Grid`).
+    #[serde(default)]
+    pub view_mode: AppViewMode,
+    /// Persisted thumbnail card width in the Lighttable Grid.
+    #[serde(default)]
+    pub grid_thumb_size: Option<f32>,
+    /// Persisted main window inner width in logical points.
+    #[serde(default)]
+    pub window_width: Option<f32>,
+    /// Persisted main window inner height in logical points.
+    #[serde(default)]
+    pub window_height: Option<f32>,
 }
 
 const fn default_true() -> bool {
@@ -468,6 +521,10 @@ impl Default for AppLayoutConfig {
             recent_folders: Vec::new(),
             explorer_tree_root: None,
             explorer_expanded_folders: Vec::new(),
+            view_mode: AppViewMode::Develop,
+            grid_thumb_size: None,
+            window_width: None,
+            window_height: None,
         }
     }
 }
@@ -528,6 +585,10 @@ impl AppLayoutConfig {
             recent_folders: loaded.recent_folders,
             explorer_tree_root: loaded.explorer_tree_root,
             explorer_expanded_folders: loaded.explorer_expanded_folders,
+            view_mode: loaded.view_mode,
+            grid_thumb_size: loaded.grid_thumb_size,
+            window_width: loaded.window_width,
+            window_height: loaded.window_height,
         }
     }
 

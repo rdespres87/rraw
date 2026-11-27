@@ -31,10 +31,22 @@ pub struct LibraryController {
     pub raw_only_filter: bool,
     /// Active rating filter applied to bottom filmstrip.
     pub rating_filter: RatingFilter,
+    /// Active culling pick filter applied to filmstrip and lighttable grid.
+    pub pick_filter: crate::state::PickFilter,
+    /// Active color label filter (`None` shows all labels).
+    pub label_filter: Option<rraw_core::ColorLabel>,
+    /// Active workspace view mode (`Develop` darkroom vs `Grid` lighttable).
+    pub view_mode: crate::state::AppViewMode,
+    /// Card width in points for the Lighttable Grid view.
+    pub grid_thumb_size: f32,
     /// Per-photo darkroom grading state persisted by photo path.
     pub photo_gradings: HashMap<PathBuf, DarkroomGradingState>,
     /// Per-photo star ratings persisted by photo path (0 to 5).
     pub photo_ratings: HashMap<PathBuf, u8>,
+    /// Per-photo culling pick status persisted by photo path.
+    pub photo_picks: HashMap<PathBuf, rraw_core::PickStatus>,
+    /// Per-photo color label persisted by photo path.
+    pub photo_labels: HashMap<PathBuf, rraw_core::ColorLabel>,
     /// Set of photos selected for batch operations in the filmstrip.
     pub selected_photos: HashSet<PathBuf>,
     /// Last selected index in filmstrip for Shift-range selection.
@@ -87,8 +99,14 @@ impl LibraryController {
             cached_subdirectories: Vec::new(),
             raw_only_filter: false,
             rating_filter: RatingFilter::All,
+            pick_filter: crate::state::PickFilter::All,
+            label_filter: None,
+            view_mode: crate::state::AppViewMode::Develop,
+            grid_thumb_size: 180.0,
             photo_gradings: HashMap::new(),
             photo_ratings: HashMap::new(),
+            photo_picks: HashMap::new(),
+            photo_labels: HashMap::new(),
             selected_photos: HashSet::new(),
             last_selected_index: None,
             recipe_clipboard: None,

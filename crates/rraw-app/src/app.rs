@@ -115,12 +115,17 @@ impl RrawApp {
         library.current_directory = Some(initial_dir.clone());
         library.directory_entries = initial_entries;
         library.raw_only_filter = raw_only_filter;
+        library.view_mode = layout_config.view_mode;
+        if let Some(sz) = layout_config.grid_thumb_size {
+            library.grid_thumb_size = sz.clamp(130.0, 280.0);
+        }
         library.refresh_subdirectories();
         library.filter_ignored_subdirectories(&layout_config.ignored_folder_patterns);
         library.folder_tree.tree_root = layout_config
             .explorer_tree_root
             .clone()
-            .filter(|p| p.is_dir());
+            .filter(|p| p.is_dir())
+            .or_else(|| Some(initial_dir.clone()));
         for expanded_dir in &layout_config.explorer_expanded_folders {
             if expanded_dir.is_dir() {
                 library
@@ -875,8 +880,10 @@ impl eframe::App for RrawApp {
         self.render_top_bar(ui);
         self.render_status_bar(ui);
 
-        // 3. Bottom Filmstrip Panel
-        if self.layout_config.filmstrip_visible {
+        // 3. Bottom Filmstrip Panel (redundant with the Lighttable Grid, so hidden in Grid mode)
+        if self.layout_config.filmstrip_visible
+            && self.library.view_mode != crate::state::AppViewMode::Grid
+        {
             self.render_filmstrip_panel(ui);
         }
 
@@ -901,9 +908,20 @@ impl eframe::App for RrawApp {
         // 10. Coalesced sidecar flush once continuous slider/curve pointer drag ends
         let pointer_down = ui.input(|i| i.pointer.any_down());
         self.flush_dirty_sidecar_if_idle(pointer_down);
+
+        // 11. Track window inner size for session persistence
+        if let Some(rect) = ui.ctx().input(|i| i.viewport().inner_rect) {
+            let sz = rect.size();
+            if sz.x >= 960.0 && sz.y >= 600.0 {
+                self.layout_config.window_width = Some(sz.x);
+                self.layout_config.window_height = Some(sz.y);
+            }
+        }
     }
 
     fn on_exit(&mut self) {
+        self.layout_config.view_mode = self.library.view_mode;
+        self.layout_config.grid_thumb_size = Some(self.library.grid_thumb_size);
         if let Some(loaded) = &self.session.loaded_photo {
             self.layout_config.last_open_photo = Some(loaded.path.clone());
             if self.session.sidecar_dirty {

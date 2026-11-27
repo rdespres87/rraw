@@ -29,9 +29,18 @@ fn main() -> std::process::ExitCode {
         };
     }
 
+    let initial_layout = rraw_app::state::AppLayoutConfig::load();
+    let win_w = initial_layout
+        .window_width
+        .unwrap_or(1440.0)
+        .clamp(960.0, 4096.0);
+    let win_h = initial_layout
+        .window_height
+        .unwrap_or(900.0)
+        .clamp(600.0, 2560.0);
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1440.0, 900.0])
+            .with_inner_size([win_w, win_h])
             .with_min_inner_size([960.0, 600.0])
             .with_title("Rraw — 120 Hz EDR Darkroom"),
         ..Default::default()

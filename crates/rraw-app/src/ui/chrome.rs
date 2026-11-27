@@ -287,6 +287,47 @@ impl RrawApp {
                     self.set_current_photo_rating(digit);
                 }
             }
+
+            if ui.input(|i| i.key_pressed(egui::Key::G)) {
+                self.library.view_mode = match self.library.view_mode {
+                    AppViewMode::Grid => AppViewMode::Develop,
+                    AppViewMode::Develop => AppViewMode::Grid,
+                };
+                self.layout_config.view_mode = self.library.view_mode;
+                self.layout_config.save();
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F)) {
+                self.set_current_photo_pick(rraw_core::PickStatus::Pick);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::X)) {
+                self.set_current_photo_pick(rraw_core::PickStatus::Reject);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::U)) {
+                self.set_current_photo_pick(rraw_core::PickStatus::Unflagged);
+            }
+
+            let color_keys = [
+                (egui::Key::Num6, rraw_core::ColorLabel::Red),
+                (egui::Key::Num7, rraw_core::ColorLabel::Yellow),
+                (egui::Key::Num8, rraw_core::ColorLabel::Green),
+                (egui::Key::Num9, rraw_core::ColorLabel::Blue),
+            ];
+            for (key, target) in color_keys {
+                if ui.input(|i| i.key_pressed(key)) {
+                    let current = self
+                        .session
+                        .loaded_photo
+                        .as_ref()
+                        .and_then(|p| self.library.photo_labels.get(&p.path).copied())
+                        .unwrap_or_default();
+                    let next = if current == target {
+                        rraw_core::ColorLabel::None
+                    } else {
+                        target
+                    };
+                    self.set_current_photo_label(next);
+                }
+            }
         }
     }
 
@@ -323,9 +364,12 @@ impl RrawApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    let is_develop = self.library.view_mode == AppViewMode::Develop;
                     self.render_top_bar_file_and_history_controls(ui, headroom);
-                    self.render_top_bar_zoom_controls(ui);
-                    self.render_top_bar_soft_proof_controls(ui);
+                    ui.add_enabled_ui(is_develop, |ui| {
+                        self.render_top_bar_zoom_controls(ui);
+                        self.render_top_bar_soft_proof_controls(ui);
+                    });
                 });
             });
     }
@@ -359,9 +403,37 @@ impl RrawApp {
         }
 
         ui.separator();
+        let lang = self.lang();
+        if ui
+            .selectable_label(
+                self.library.view_mode == AppViewMode::Grid,
+                crate::i18n::tc(lang, "View.Grid"),
+            )
+            .on_hover_text(crate::i18n::tc(lang, "View.GridTooltip"))
+            .clicked()
+        {
+            self.library.view_mode = AppViewMode::Grid;
+            self.layout_config.view_mode = AppViewMode::Grid;
+            self.layout_config.save();
+        }
+        if ui
+            .selectable_label(
+                self.library.view_mode == AppViewMode::Develop,
+                crate::i18n::tc(lang, "View.Develop"),
+            )
+            .on_hover_text(crate::i18n::tc(lang, "View.DevelopTooltip"))
+            .clicked()
+        {
+            self.library.view_mode = AppViewMode::Develop;
+            self.layout_config.view_mode = AppViewMode::Develop;
+            self.layout_config.save();
+        }
 
-        let can_undo = self.session.can_undo();
-        let can_redo = self.session.can_redo();
+        ui.separator();
+
+        let is_develop = self.library.view_mode == AppViewMode::Develop;
+        let can_undo = is_develop && self.session.can_undo();
+        let can_redo = is_develop && self.session.can_redo();
         let undo_tip = crate::i18n::tc(self.lang(), "TopBar.UndoTooltip");
         let redo_tip = crate::i18n::tc(self.lang(), "TopBar.RedoTooltip");
         if ui

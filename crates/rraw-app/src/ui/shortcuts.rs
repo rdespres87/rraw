@@ -80,6 +80,25 @@ impl RrawApp {
                                 tc(lang, "Shortcuts.Nav.ToggleBatch"),
                             ),
                         ];
+                        let sec_culling = [
+                            ("G", tc(lang, "Shortcuts.Cull.Grid")),
+                            ("F", tc(lang, "Shortcuts.Cull.Pick")),
+                            ("X", tc(lang, "Shortcuts.Cull.Reject")),
+                            ("U", tc(lang, "Shortcuts.Cull.Unflag")),
+                            ("6 / 7 / 8 / 9", tc(lang, "Shortcuts.Cull.Labels")),
+                            (
+                                tc(lang, "Shortcuts.Key.RatingRange"),
+                                tc(lang, "Shortcuts.Nav.Rate"),
+                            ),
+                            (
+                                tc(lang, "Shortcuts.Key.RightClick"),
+                                tc(lang, "Shortcuts.Cull.ContextMenu"),
+                            ),
+                            (
+                                tc(lang, "Shortcuts.Key.DoubleClick"),
+                                tc(lang, "Shortcuts.Cull.OpenDevelop"),
+                            ),
+                        ];
                         let sec_batch = [
                             ("Cmd + Z", tc(lang, "Shortcuts.Batch.Undo")),
                             ("Cmd + Y", tc(lang, "Shortcuts.Batch.Redo")),
@@ -120,6 +139,13 @@ impl RrawApp {
                             ),
                         ];
 
+                        render_section(
+                            ui,
+                            "sec_culling",
+                            tc(lang, "Shortcuts.SectionCulling"),
+                            &sec_culling,
+                        );
+                        ui.add_space(10.0);
                         render_section(
                             ui,
                             "sec_view",

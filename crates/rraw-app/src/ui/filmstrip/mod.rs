@@ -234,6 +234,18 @@ impl RrawApp {
         actions: &mut FilmstripFrameActions,
     ) {
         let rating = self.library.photo_ratings.get(entry).copied().unwrap_or(0);
+        let pick = self
+            .library
+            .photo_picks
+            .get(entry)
+            .copied()
+            .unwrap_or_default();
+        let label = self
+            .library
+            .photo_labels
+            .get(entry)
+            .copied()
+            .unwrap_or_default();
         let is_selected = strip.active_path == Some(entry);
         let is_multi_selected = self.library.selected_photos.contains(entry);
         let is_cached = self.photo_cache.iter().any(|e| e.path == entry);
@@ -259,6 +271,9 @@ impl RrawApp {
             selection_len: self.library.selected_photos.len(),
             has_clipboard: strip.has_clipboard,
             clipboard_summary: strip.clipboard_summary,
+            rating,
+            pick,
+            label,
         };
         context_menu::attach_card_context_menu(&response, &menu_params, &mut actions.context);
 
@@ -273,6 +288,8 @@ impl RrawApp {
         }
 
         badges::paint_format_badge(&painter, thumb_rect, &ext);
+        badges::paint_pick_badge(&painter, thumb_rect, pick);
+        badges::paint_color_label_dot(&painter, thumb_rect, label);
         if is_cached {
             badges::paint_cache_indicator(&painter, thumb_rect);
         }
@@ -310,6 +327,7 @@ impl RrawApp {
                 toggle_select = true;
                 self.library.last_selected_index = Some(entry_idx);
             } else {
+                self.library.selected_photos.clear();
                 self.library.last_selected_index = Some(entry_idx);
                 actions.file_to_open = Some(entry.to_path_buf());
             }
@@ -326,26 +344,7 @@ impl RrawApp {
     }
 
     fn apply_filmstrip_actions(&mut self, ui: &egui::Ui, actions: FilmstripFrameActions) {
-        if let Some(path) = actions.context.copy_recipe_path {
-            self.copy_recipe_for_path(&path);
-        }
-        if let Some(path) = actions.context.paste_recipe_path {
-            let ctx = ui.ctx().clone();
-            if self.library.selected_photos.contains(&path)
-                && self.library.selected_photos.len() > 1
-            {
-                self.paste_recipe_to_selection(&ctx);
-            } else {
-                self.paste_recipe_to_path(&path, &ctx);
-            }
-        }
-        if let Some(path) = actions.context.toggle_export_path {
-            if self.library.selected_photos.contains(&path) {
-                self.library.selected_photos.remove(&path);
-            } else {
-                self.library.selected_photos.insert(path);
-            }
-        }
+        self.apply_card_context_actions(ui.ctx(), actions.context);
         if let Some((path, new_r)) = actions.star_change {
             self.set_photo_rating_for_path(&path, new_r);
         }
@@ -354,6 +353,61 @@ impl RrawApp {
         }
         if let Some(path) = actions.file_to_open {
             self.open_raw_file(&path);
+        }
+    }
+
+    /// Returns the batch of paths a card action applies to: the whole selection when the
+    /// clicked card belongs to a multi-photo selection, otherwise only the clicked card.
+    fn card_action_targets(&self, path: &Path) -> Vec<PathBuf> {
+        if self.library.selected_photos.contains(path) && self.library.selected_photos.len() > 1 {
+            self.library.selected_photos.iter().cloned().collect()
+        } else {
+            vec![path.to_path_buf()]
+        }
+    }
+
+    /// Applies deferred right-click card actions shared by the filmstrip and lighttable grid.
+    pub(crate) fn apply_card_context_actions(
+        &mut self,
+        ctx: &egui::Context,
+        actions: CardContextActions,
+    ) {
+        if let Some(path) = actions.copy_recipe_path {
+            self.copy_recipe_for_path(&path);
+        }
+        if let Some(path) = actions.paste_recipe_path {
+            if self.library.selected_photos.contains(&path)
+                && self.library.selected_photos.len() > 1
+            {
+                self.paste_recipe_to_selection(ctx);
+            } else {
+                self.paste_recipe_to_path(&path, ctx);
+            }
+        }
+        if let Some(path) = actions.toggle_export_path {
+            if self.library.selected_photos.contains(&path) {
+                self.library.selected_photos.remove(&path);
+            } else {
+                self.library.selected_photos.insert(path);
+            }
+        }
+        if actions.clear_selection {
+            self.library.selected_photos.clear();
+        }
+        if let Some((path, rating)) = actions.set_rating {
+            for target in self.card_action_targets(&path) {
+                self.set_photo_rating_for_path(&target, rating);
+            }
+        }
+        if let Some((path, pick)) = actions.set_pick {
+            for target in self.card_action_targets(&path) {
+                self.set_photo_pick_for_path(&target, pick);
+            }
+        }
+        if let Some((path, label)) = actions.set_label {
+            for target in self.card_action_targets(&path) {
+                self.set_photo_label_for_path(&target, label);
+            }
         }
     }
 
