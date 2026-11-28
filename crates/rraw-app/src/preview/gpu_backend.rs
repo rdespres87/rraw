@@ -288,8 +288,12 @@ fn execute_gpu_preview_stages(
 
     let has_curves = !grading.tone_curves.is_identity();
     let has_clut = grading.custom_clut.is_some();
-    let s5_params = if has_curves || has_clut {
+    let has_color_balance = !grading.color.color_balance.is_neutral();
+    let s5_params = if has_curves || has_clut || has_color_balance {
         let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
+        if has_color_balance {
+            params = params.with_color_balance(grading.color.color_balance);
+        }
         if has_curves {
             let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
             params = params.with_tone_curves(lut);

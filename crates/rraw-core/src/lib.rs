@@ -7,6 +7,7 @@ use std::fmt;
 use thiserror::Error;
 
 pub mod build_info;
+pub mod color_balance;
 pub mod curves;
 pub mod demosaic;
 pub mod denoise;
@@ -14,6 +15,7 @@ pub mod profiling;
 pub mod recipe;
 
 pub use build_info::*;
+pub use color_balance::*;
 pub use curves::*;
 pub use demosaic::*;
 pub use denoise::*;

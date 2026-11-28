@@ -719,15 +719,24 @@ impl<'a> PreparedGradingFrame<'a> {
         let (sample_idx, v_mult, u_norm, v_norm) =
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
         let [r_toned, g_toned, b_toned] = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
+        let [r_cb, g_cb, b_cb] = if !self.grading.color.color_balance.is_neutral() {
+            let [r, g, b] = rraw_core::apply_color_balance_acescg(
+                [r_toned, g_toned, b_toned],
+                &self.grading.color.color_balance,
+            );
+            [r.max(0.0), g.max(0.0), b.max(0.0)]
+        } else {
+            [r_toned, g_toned, b_toned]
+        };
 
         let (r_curved, g_curved, b_curved) = if u.has_curves {
             let c = rraw_color::curves::apply_tone_curves_lut(
-                glam::Vec3::new(r_toned, g_toned, b_toned),
+                glam::Vec3::new(r_cb, g_cb, b_cb),
                 &self.buffers.curves_lut,
             );
             (c.x, c.y, c.z)
         } else {
-            (r_toned, g_toned, b_toned)
+            (r_cb, g_cb, b_cb)
         };
 
         let (r_lut, g_lut, b_lut) = if let Some(clut) = &self.grading.custom_clut {

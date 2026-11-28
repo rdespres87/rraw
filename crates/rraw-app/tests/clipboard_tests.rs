@@ -36,6 +36,7 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
             tint: 12.0,
             display_transform: DisplayTransform::OpenDrt,
             is_monochrome: true,
+            ..Default::default()
         },
         tone_curves: source_curves.clone(),
         optics: OpticsGradingParams {

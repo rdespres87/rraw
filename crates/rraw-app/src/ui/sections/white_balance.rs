@@ -81,16 +81,61 @@ pub fn render(
         ui.ctx().request_repaint();
     }
 
+    render_color_balance_controls(ui, &mut color.color_balance, cur_lang, &mut out);
+
     if ui.button(t(Key::InspectorResetColor)).clicked() {
         color.kelvin = 5500.0;
         color.tint = 0.0;
         tone.vibrance = 0.0;
         tone.saturation = 0.0;
         color.is_monochrome = false;
+        color.color_balance = rraw_core::ColorBalanceParams::default();
         out.mark_custom_preset = true;
         out.needs_preview_update = true;
         ui.ctx().request_repaint();
     }
 
     out
+}
+
+fn render_color_balance_controls(
+    ui: &mut Ui,
+    cb: &mut rraw_core::ColorBalanceParams,
+    cur_lang: Language,
+    out: &mut SectionOutput,
+) {
+    let t = |key: Key| key.translate(cur_lang);
+    ui.separator();
+    ui.strong(t(Key::ColorBalanceTitle));
+
+    for (title_key, wheel) in [
+        (Key::ColorBalanceShadows, &mut cb.shadows),
+        (Key::ColorBalanceMidtones, &mut cb.midtones),
+        (Key::ColorBalanceHighlights, &mut cb.highlights),
+    ] {
+        ui.collapsing(t(title_key), |ui| {
+            let mut changed = false;
+
+            ui.label(t(Key::ColorBalanceHue));
+            changed |= ui
+                .add(egui::Slider::new(&mut wheel.hue_deg, 0.0..=360.0).show_value(true))
+                .changed();
+
+            ui.label(t(Key::ColorBalanceChroma));
+            changed |= ui
+                .add(egui::Slider::new(&mut wheel.chroma, 0.0..=1.0).show_value(true))
+                .changed();
+
+            ui.label(t(Key::ColorBalanceLuma));
+            changed |= ui
+                .add(egui::Slider::new(&mut wheel.luma, -1.0..=1.0).show_value(true))
+                .changed();
+
+            if changed {
+                out.mark_custom_preset = true;
+                out.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+        });
+    }
 }

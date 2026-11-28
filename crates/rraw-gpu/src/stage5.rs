@@ -34,12 +34,13 @@ pub struct Stage5Params {
     pub clut_3d_strength: f32,
     pub smart_lighting_shadow_lift: f32,
     pub smart_lighting_highlight_compression: f32,
+    pub color_balance: rraw_core::ColorBalanceParams,
 }
 
 impl Stage5Params {
     /// Constructs parameters with tone curves and 3D CLUT disabled.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         width: u32,
         height: u32,
         mipmap_level: u8,
@@ -57,6 +58,7 @@ impl Stage5Params {
             clut_3d_strength: 1.0,
             smart_lighting_shadow_lift: 0.0,
             smart_lighting_highlight_compression: 0.0,
+            color_balance: rraw_core::ColorBalanceParams::default(),
         }
     }
 
@@ -94,6 +96,16 @@ impl Stage5Params {
         self.smart_lighting_highlight_compression = highlight_compression;
         self
     }
+
+    /// Attaches 3-way ACEScg color balance parameters.
+    #[must_use]
+    pub const fn with_color_balance(
+        mut self,
+        color_balance: rraw_core::ColorBalanceParams,
+    ) -> Self {
+        self.color_balance = color_balance;
+        self
+    }
 }
 
 #[repr(C)]
@@ -111,6 +123,13 @@ struct Stage5UniformsGpu {
     smart_lighting_shadow_lift: f32,
     smart_lighting_highlight_compression: f32,
     _pad_sl: f32,
+    enable_color_balance: u32,
+    _pad_cb0: u32,
+    _pad_cb1: u32,
+    _pad_cb2: u32,
+    cb_slope: [f32; 4],
+    cb_offset: [f32; 4],
+    cb_power: [f32; 4],
 }
 
 /// Headless GPU compute pipeline for Stage 5.
@@ -378,6 +397,9 @@ impl Stage5Pipeline {
             0u32
         };
 
+        let enable_color_balance = u32::from(!params.color_balance.is_neutral());
+        let (cb_s, cb_o, cb_p) = params.color_balance.to_slope_offset_power();
+
         let uniforms = Stage5UniformsGpu {
             width: params.width,
             height: params.height,
@@ -391,6 +413,13 @@ impl Stage5Pipeline {
             smart_lighting_shadow_lift: params.smart_lighting_shadow_lift,
             smart_lighting_highlight_compression: params.smart_lighting_highlight_compression,
             _pad_sl: 0.0,
+            enable_color_balance,
+            _pad_cb0: 0,
+            _pad_cb1: 0,
+            _pad_cb2: 0,
+            cb_slope: [cb_s[0], cb_s[1], cb_s[2], 1.0],
+            cb_offset: [cb_o[0], cb_o[1], cb_o[2], 0.0],
+            cb_power: [cb_p[0], cb_p[1], cb_p[2], 1.0],
         };
 
         let uniform_buffer = ctx

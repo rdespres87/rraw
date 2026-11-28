@@ -109,6 +109,7 @@ fn test_scale_invariance_rmse_between_levels() {
         clut_3d_strength: 1.0,
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
+        color_balance: rraw_core::ColorBalanceParams::default(),
     };
 
     let params_l2 = Stage5Params {
@@ -122,6 +123,7 @@ fn test_scale_invariance_rmse_between_levels() {
         clut_3d_strength: 1.0,
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
+        color_balance: rraw_core::ColorBalanceParams::default(),
     };
 
     let res_l0 = pipeline.execute(&ctx, &rgb_in, &params_l0);
@@ -271,6 +273,7 @@ fn test_stage5_gpu_tone_curves_matches_cpu_reference() {
         clut_3d_strength: 1.0,
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
+        color_balance: rraw_core::ColorBalanceParams::default(),
     };
 
     let gpu_res = pipeline.execute(&ctx, &rgb_in, &params);
@@ -453,6 +456,65 @@ fn test_stage5_gpu_smart_lighting_scale_invariance_and_chromaticity(
         rmse < 0.015,
         "Scale-invariance RMSE must be < 1.5% (measured: {rmse})"
     );
+
+    Ok(())
+}
+
+#[test]
+fn stage5_color_balance_acescg_gpu_cpu_parity_and_nan_safety(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ctx = GpuContext::new_headless()?;
+    let pipeline = Stage5Pipeline::new(&ctx)?;
+
+    let mut rgb_in = vec![0.0f32; 48];
+    rgb_in[0..3].copy_from_slice(&[-0.25, 0.0, 0.5]);
+    rgb_in[3..6].copy_from_slice(&[0.0, -0.1, 1.5]);
+    for i in 2..16 {
+        let t = (i - 2) as f32 / 13.0;
+        let v = 0.05 + t * 0.90;
+        rgb_in[i * 3] = v;
+        rgb_in[i * 3 + 1] = v;
+        rgb_in[i * 3 + 2] = v;
+    }
+
+    let cb = rraw_core::ColorBalanceParams {
+        shadows: rraw_core::ColorBalanceWheel {
+            hue_deg: 220.0,
+            chroma: 0.35,
+            luma: -0.15,
+        },
+        midtones: rraw_core::ColorBalanceWheel {
+            hue_deg: 40.0,
+            chroma: 0.4,
+            luma: 0.2,
+        },
+        highlights: rraw_core::ColorBalanceWheel {
+            hue_deg: 110.0,
+            chroma: 0.25,
+            luma: 0.15,
+        },
+    };
+
+    let params = Stage5Params::new(4, 4, 0, 0, 0.0).with_color_balance(cb);
+    let rgb_out = pipeline.execute(&ctx, &rgb_in, &params)?;
+
+    for &v in &rgb_out {
+        assert!(v.is_finite(), "non-finite value in Stage5 output: {v}");
+    }
+
+    for p in 0..16 {
+        let px_in = [rgb_in[p * 3], rgb_in[p * 3 + 1], rgb_in[p * 3 + 2]];
+        let expected = rraw_core::apply_color_balance_acescg(px_in, &cb);
+        for c in 0..3 {
+            let gpu = rgb_out[p * 3 + c];
+            let cpu = expected[c].max(0.0);
+            assert!(
+                (gpu - cpu).abs() < 1e-4,
+                "pixel {p} ch {c}: gpu={gpu} cpu={cpu} diff={}",
+                (gpu - cpu).abs()
+            );
+        }
+    }
 
     Ok(())
 }

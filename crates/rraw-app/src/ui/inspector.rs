@@ -37,6 +37,7 @@ impl RrawApp {
                     || self.session.grading.color.tint != 0.0
                     || self.session.grading.custom_clut.is_some()
                     || self.session.grading.color.is_monochrome
+                    || !self.session.grading.color.color_balance.is_neutral()
             }
             DarkroomSection::SoftProofing => self.session.grading.soft_proof.enabled,
             DarkroomSection::DetailDenoise => {
@@ -109,6 +110,7 @@ impl RrawApp {
                 self.session.grading.color.tint = 0.0;
                 self.session.grading.custom_clut = None;
                 self.session.grading.color.is_monochrome = false;
+                self.session.grading.color.color_balance = rraw_core::ColorBalanceParams::default();
                 self.session.grading.color.display_transform = rraw_color::DisplayTransform::AgX;
             }
             DarkroomSection::SoftProofing => {

@@ -11,6 +11,13 @@ struct Stage5Uniforms {
     smart_lighting_shadow_lift: f32,
     smart_lighting_highlight_compression: f32,
     _pad_sl: f32,
+    enable_color_balance: u32,
+    _pad_cb0: u32,
+    _pad_cb1: u32,
+    _pad_cb2: u32,
+    cb_slope: vec4<f32>,
+    cb_offset: vec4<f32>,
+    cb_power: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Stage5Uniforms;
@@ -64,6 +71,16 @@ fn apply_tone_curves(rgb: vec3<f32>) -> vec3<f32> {
         luma_scale = clamp(target_luma / cur_luma, 0.0, 4.0);
     }
     return vec3<f32>(r * luma_scale, g * luma_scale, b * luma_scale);
+}
+
+fn apply_color_balance(rgb: vec3<f32>) -> vec3<f32> {
+    let x = rgb * uniforms.cb_slope.xyz + uniforms.cb_offset.xyz;
+    let p = uniforms.cb_power.xyz;
+    let abs_x = abs(x);
+    let r = select(0.0, sign(x.r) * pow(abs_x.r, p.r), abs_x.r > 1e-7);
+    let g = select(0.0, sign(x.g) * pow(abs_x.g, p.g), abs_x.g > 1e-7);
+    let b = select(0.0, sign(x.b) * pow(abs_x.b, p.b), abs_x.b > 1e-7);
+    return vec3<f32>(r, g, b);
 }
 
 fn sample_clut_3d(rgb: vec3<f32>) -> vec3<f32> {
@@ -147,6 +164,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
         // Rescale RGB proportionally to preserve chromaticity
         current_rgb = max(current_rgb * scale, vec3<f32>(0.0));
+    }
+
+    // Stage 5a-bis: 3-Way Color Balance in linear ACEScg
+    if (uniforms.enable_color_balance != 0u) {
+        current_rgb = apply_color_balance(current_rgb);
     }
 
     // Gamut Guard: strictly non-negative inside AP1 core
