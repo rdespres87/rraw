@@ -701,5 +701,15 @@
   "ViewportAfter": "After",
   "ViewportBefore": "Before",
   "ViewportOriginalBadge": "👁️ Original (Before grading)",
+  "InspectorParametricChroma": "Chroma (C)",
+  "InspectorParametricCombineAnd": "Intersect (AND)",
+  "InspectorParametricCombineSubtract": "Subtract",
+  "InspectorParametricEnable": "Enable L/C/h range",
+  "InspectorParametricFeather": "Feather",
+  "InspectorParametricHue": "Hue (H°)",
+  "InspectorParametricLuma": "Luminance (Y)",
+  "InspectorParametricMax": "Max",
+  "InspectorParametricMin": "Min",
+  "InspectorParametricQualifierTitle": "Parametric L/C/h Range",
   "_language_name": "English"
 }

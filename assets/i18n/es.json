@@ -701,5 +701,15 @@
   "ViewportAfter": "DESPUÉS",
   "ViewportBefore": "ANTES",
   "ViewportOriginalBadge": "📸 ORIGINAL",
+  "InspectorParametricChroma": "Croma (C)",
+  "InspectorParametricCombineAnd": "Intersecar (Y)",
+  "InspectorParametricCombineSubtract": "Restar",
+  "InspectorParametricEnable": "Activar rango L/C/h",
+  "InspectorParametricFeather": "Suavizado",
+  "InspectorParametricHue": "Tono (H°)",
+  "InspectorParametricLuma": "Luminancia (Y)",
+  "InspectorParametricMax": "Máx",
+  "InspectorParametricMin": "Mín",
+  "InspectorParametricQualifierTitle": "Rango paramétrico L/C/h",
   "_language_name": "Español"
 }

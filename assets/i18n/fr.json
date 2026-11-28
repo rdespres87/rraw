@@ -701,5 +701,15 @@
   "ViewportAfter": "Après",
   "ViewportBefore": "Avant",
   "ViewportOriginalBadge": "👁️ Original (Avant retouche)",
+  "InspectorParametricChroma": "Chroma (C)",
+  "InspectorParametricCombineAnd": "Intersection (ET)",
+  "InspectorParametricCombineSubtract": "Soustraire",
+  "InspectorParametricEnable": "Activer plage L/C/h",
+  "InspectorParametricFeather": "Progressivité",
+  "InspectorParametricHue": "Teinte (H°)",
+  "InspectorParametricLuma": "Luminance (Y)",
+  "InspectorParametricMax": "Max",
+  "InspectorParametricMin": "Min",
+  "InspectorParametricQualifierTitle": "Plage paramétrique L/C/h",
   "_language_name": "Français"
 }
