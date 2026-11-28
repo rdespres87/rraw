@@ -384,6 +384,15 @@ impl RrawApp {
                 self.paste_recipe_to_path(&path, ctx);
             }
         }
+        if let Some(path) = actions.paste_selective_path {
+            if self.library.selected_photos.contains(&path)
+                && self.library.selected_photos.len() > 1
+            {
+                self.open_selective_paste_dialog(None);
+            } else {
+                self.open_selective_paste_dialog(Some(path));
+            }
+        }
         if let Some(path) = actions.toggle_export_path {
             if self.library.selected_photos.contains(&path) {
                 self.library.selected_photos.remove(&path);

@@ -23,6 +23,7 @@ pub const COLOR_LABEL_CHOICES: [(ColorLabel, &str, Option<&str>); 5] = [
 pub struct CardContextActions {
     pub copy_recipe_path: Option<PathBuf>,
     pub paste_recipe_path: Option<PathBuf>,
+    pub paste_selective_path: Option<PathBuf>,
     pub toggle_export_path: Option<PathBuf>,
     pub clear_selection: bool,
     pub set_rating: Option<(PathBuf, u8)>,
@@ -118,6 +119,16 @@ pub fn attach_card_context_menu(
         let paste_btn = egui::Button::new(paste_label);
         if ui.add_enabled(params.has_clipboard, paste_btn).clicked() {
             actions.paste_recipe_path = Some(params.entry.to_path_buf());
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                params.has_clipboard,
+                egui::Button::new(tc(lang, "Card.PasteSelective")),
+            )
+            .clicked()
+        {
+            actions.paste_selective_path = Some(params.entry.to_path_buf());
             ui.close();
         }
 

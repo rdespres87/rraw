@@ -7,6 +7,7 @@ use crate::state::{DarkroomGradingState, GradingPreset};
 use rraw_core::SignedCfaBuffer;
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Active photo session state: raw sensor buffers, pre-demosaiced preview, grading state, and bounded Undo/Redo stack.
 pub struct PhotoSession {
@@ -31,9 +32,9 @@ pub struct PhotoSession {
     /// Flag signaling that preview texture must be re-rendered.
     pub needs_preview_update: bool,
     /// Bounded history stack of prior grading states for `Cmd+Z` Undo.
-    pub undo_stack: VecDeque<DarkroomGradingState>,
+    pub undo_stack: VecDeque<Arc<DarkroomGradingState>>,
     /// History stack of undone grading states for `Cmd+Shift+Z` Redo.
-    pub redo_stack: Vec<DarkroomGradingState>,
+    pub redo_stack: Vec<Arc<DarkroomGradingState>>,
     /// Indicates whether `grading` has been modified in memory and needs to be flushed to disk sidecars when pointer interaction ends.
     pub sidecar_dirty: bool,
     /// Tracks whether a continuous slider/curve drag is currently active so intermediate drag frames coalesce into a single Undo snapshot.
@@ -91,13 +92,13 @@ impl PhotoSession {
     /// Records the current grading state onto the bounded Undo stack before a discrete mutation,
     /// deduplicating identical consecutive snapshots and clearing Redo history.
     pub fn record_undo_snapshot(&mut self) {
-        if self.undo_stack.back() == Some(&self.grading) {
+        if self.undo_stack.back().map(AsRef::as_ref) == Some(&self.grading) {
             return;
         }
         if self.undo_stack.len() >= Self::MAX_UNDO_HISTORY {
             self.undo_stack.pop_front();
         }
-        self.undo_stack.push_back(self.grading.clone());
+        self.undo_stack.push_back(Arc::new(self.grading.clone()));
         self.redo_stack.clear();
     }
 
@@ -106,11 +107,11 @@ impl PhotoSession {
         if pre_edit == self.grading {
             return;
         }
-        if self.undo_stack.back() != Some(&pre_edit) {
+        if self.undo_stack.back().map(AsRef::as_ref) != Some(&pre_edit) {
             if self.undo_stack.len() >= Self::MAX_UNDO_HISTORY {
                 self.undo_stack.pop_front();
             }
-            self.undo_stack.push_back(pre_edit);
+            self.undo_stack.push_back(Arc::new(pre_edit));
         }
         self.redo_stack.clear();
     }
@@ -191,7 +192,10 @@ impl PhotoSession {
         let Some(prev) = self.undo_stack.pop_back() else {
             return false;
         };
-        let current = std::mem::replace(&mut self.grading, prev);
+        let current = Arc::new(std::mem::replace(
+            &mut self.grading,
+            Arc::unwrap_or_clone(prev),
+        ));
         self.redo_stack.push(current);
         self.current_preset = self.grading.preset;
         self.needs_preview_update = true;
@@ -208,7 +212,10 @@ impl PhotoSession {
         if self.undo_stack.len() >= Self::MAX_UNDO_HISTORY {
             self.undo_stack.pop_front();
         }
-        let current = std::mem::replace(&mut self.grading, next);
+        let current = Arc::new(std::mem::replace(
+            &mut self.grading,
+            Arc::unwrap_or_clone(next),
+        ));
         self.undo_stack.push_back(current);
         self.current_preset = self.grading.preset;
         self.needs_preview_update = true;
@@ -265,5 +272,32 @@ mod tests {
         // Undo restores the initial pre-drag crop rectangle
         assert!(session.undo());
         assert_eq!(session.grading, initial);
+    }
+
+    #[test]
+    fn test_arc_cow_undo_redo_dedup_and_bounded() {
+        let mut s = PhotoSession::default();
+        let initial = s.grading.clone();
+
+        // 1. Dedup: recording the same state twice yields one entry
+        s.record_undo_snapshot();
+        s.record_undo_snapshot();
+        assert_eq!(s.undo_len(), 1);
+
+        // 2. Undo/Redo preserve exact values
+        let mut modified = initial.clone();
+        modified.tone.exposure_ev = 1.25;
+        s.grading = modified.clone();
+        assert!(s.undo());
+        assert_eq!(s.grading, initial);
+        assert!(s.redo());
+        assert_eq!(s.grading, modified);
+
+        // 3. MAX_UNDO_HISTORY bound
+        for i in 0..(PhotoSession::MAX_UNDO_HISTORY + 10) {
+            s.grading.tone.exposure_ev = (i as f32) * 0.1;
+            s.record_undo_snapshot();
+        }
+        assert_eq!(s.undo_len(), PhotoSession::MAX_UNDO_HISTORY);
     }
 }

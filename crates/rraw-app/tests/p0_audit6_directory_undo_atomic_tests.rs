@@ -37,7 +37,7 @@ fn open_directory_skips_eager_ui_sidecar_loop_and_refreshes_subdirectories(
         app.library
             .recipe_clipboard
             .as_ref()
-            .map(|c| c.tone.exposure_ev),
+            .map(|c| c.snapshot.tone.exposure_ev),
         Some(1.75)
     );
     let _ = fs::remove_dir_all(&dir);

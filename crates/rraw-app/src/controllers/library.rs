@@ -53,6 +53,12 @@ pub struct LibraryController {
     pub last_selected_index: Option<usize>,
     /// In-memory clipboard holding a snapshot of color & tone grading parameters for batch copy/paste.
     pub recipe_clipboard: Option<GradingRecipeClipboard>,
+    /// Whether the selective paste modal dialog (`Cmd+Shift+V`) is open.
+    pub show_selective_paste_dialog: bool,
+    /// Active group mask for the selective paste modal dialog.
+    pub selective_paste_mask: crate::state::SelectivePasteMask,
+    /// Optional single-photo target path when selective paste was triggered from a card context menu.
+    pub selective_paste_target: Option<PathBuf>,
     /// Search query for filtering EXIF metadata tags table.
     pub exif_search_query: String,
     /// Timestamp of last automatic filesystem check for new/deleted photos in `current_directory`.
@@ -110,6 +116,9 @@ impl LibraryController {
             selected_photos: HashSet::new(),
             last_selected_index: None,
             recipe_clipboard: None,
+            show_selective_paste_dialog: false,
+            selective_paste_mask: crate::state::SelectivePasteMask::default(),
+            selective_paste_target: None,
             exif_search_query: String::new(),
             last_dir_poll: std::time::Instant::now(),
             scroll_filmstrip_to_active: false,

@@ -70,20 +70,23 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
     let clipboard = GradingRecipeClipboard::from_grading(&source);
 
     // Verify snapshot fields
-    assert_eq!(clipboard.preset, GradingPreset::SepiaVintage);
-    assert_eq!(clipboard.tone.exposure_ev, 1.25);
-    assert_eq!(clipboard.tone.contrast, 0.35);
-    assert_eq!(clipboard.tone.highlights, -0.45);
-    assert_eq!(clipboard.tone.shadows, 0.50);
-    assert_eq!(clipboard.tone.blacks, -0.15);
-    assert_eq!(clipboard.tone.saturation, -0.20);
-    assert_eq!(clipboard.tone.vibrance, 0.10);
-    assert_eq!(clipboard.color.kelvin, 6800.0);
-    assert_eq!(clipboard.color.tint, 12.0);
-    assert_eq!(clipboard.color.display_transform, DisplayTransform::OpenDrt);
-    assert!(clipboard.color.is_monochrome);
-    assert_eq!(clipboard.tone_curves, source_curves);
-    assert_eq!(clipboard.creative_vignette_amount, -45.0);
+    assert_eq!(clipboard.snapshot.preset, GradingPreset::SepiaVintage);
+    assert_eq!(clipboard.snapshot.tone.exposure_ev, 1.25);
+    assert_eq!(clipboard.snapshot.tone.contrast, 0.35);
+    assert_eq!(clipboard.snapshot.tone.highlights, -0.45);
+    assert_eq!(clipboard.snapshot.tone.shadows, 0.50);
+    assert_eq!(clipboard.snapshot.tone.blacks, -0.15);
+    assert_eq!(clipboard.snapshot.tone.saturation, -0.20);
+    assert_eq!(clipboard.snapshot.tone.vibrance, 0.10);
+    assert_eq!(clipboard.snapshot.color.kelvin, 6800.0);
+    assert_eq!(clipboard.snapshot.color.tint, 12.0);
+    assert_eq!(
+        clipboard.snapshot.color.display_transform,
+        DisplayTransform::OpenDrt
+    );
+    assert!(clipboard.snapshot.color.is_monochrome);
+    assert_eq!(clipboard.snapshot.tone_curves, source_curves);
+    assert_eq!(clipboard.snapshot.effects.creative_vignette_amount, -45.0);
 
     // 2. Create a target photo grading with independent photo-dependent settings
     let target_mask = LocalMaskLayer {
@@ -319,4 +322,47 @@ fn test_clipboard_sidecar_roundtrip_preservation() -> Result<(), Box<dyn std::er
     assert_eq!(reloaded.geometry.crop_right, 0.8);
 
     Ok(())
+}
+
+#[test]
+fn test_copy_and_selective_paste_work_while_decoding_and_in_grid_selection() {
+    let mut app = rraw_app::RrawApp::new_headless();
+    let p1 = std::path::PathBuf::from("/tmp/w4_test_p1.dng");
+    let p2 = std::path::PathBuf::from("/tmp/w4_test_p2.dng");
+
+    let mut g1 = DarkroomGradingState::default();
+    g1.tone.exposure_ev = 1.1;
+    let mut g2 = DarkroomGradingState::default();
+    g2.tone.exposure_ev = -0.7;
+    app.library.photo_gradings.insert(p1.clone(), g1);
+    app.library.photo_gradings.insert(p2.clone(), g2);
+
+    // 1. Simulate async decode in flight (`loaded_photo` is None, `last_open_photo` is p1)
+    app.session.loaded_photo = None;
+    app.workers.is_decoding = true;
+    app.layout_config.last_open_photo = Some(p1.clone());
+
+    app.copy_active_recipe();
+    let clip_ev = app
+        .library
+        .recipe_clipboard
+        .as_ref()
+        .map(|c| c.snapshot.tone.exposure_ev);
+    assert_eq!(clip_ev, Some(1.1));
+
+    // 2. Selective paste modal opens even while decoding is still in flight
+    app.open_selective_paste_dialog(None);
+    assert!(app.library.show_selective_paste_dialog);
+    app.library.show_selective_paste_dialog = false;
+
+    // 3. In Grid mode with 1 selected photo (`p2`), `copy_active_recipe` copies `p2`
+    app.library.view_mode = rraw_app::state::AppViewMode::Grid;
+    app.library.selected_photos.insert(p2);
+    app.copy_active_recipe();
+    let clip_ev_grid = app
+        .library
+        .recipe_clipboard
+        .as_ref()
+        .map(|c| c.snapshot.tone.exposure_ev);
+    assert_eq!(clip_ev_grid, Some(-0.7));
 }

@@ -24,10 +24,19 @@ fn test_smart_lighting_clipboard_copy_paste() {
 
     // Copy to clipboard snapshot
     let clipboard = GradingRecipeClipboard::from_grading(&source_state);
-    assert_eq!(clipboard.smart_lighting.mode, SmartLightingMode::Strong);
-    assert_eq!(clipboard.smart_lighting.intensity, 75.0);
-    assert_eq!(clipboard.smart_lighting.custom_shadow_lift, 0.60);
-    assert_eq!(clipboard.smart_lighting.custom_highlight_compression, 0.40);
+    assert_eq!(
+        clipboard.snapshot.smart_lighting.mode,
+        SmartLightingMode::Strong
+    );
+    assert_eq!(clipboard.snapshot.smart_lighting.intensity, 75.0);
+    assert_eq!(clipboard.snapshot.smart_lighting.custom_shadow_lift, 0.60);
+    assert_eq!(
+        clipboard
+            .snapshot
+            .smart_lighting
+            .custom_highlight_compression,
+        0.40
+    );
 
     // Paste into a clean target state
     let mut target_state = DarkroomGradingState::default();

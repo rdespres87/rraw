@@ -817,18 +817,83 @@ impl Default for DarkroomGradingState {
     }
 }
 
+/// Selects which parameter groups are copied during a selective recipe paste (`Cmd+Shift+V`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectivePasteMask {
+    pub tone_and_preset: bool,
+    pub color_and_lut: bool,
+    pub tone_curves: bool,
+    pub effects: bool,
+    pub denoise_sharpen: bool,
+    pub optics: bool,
+    pub geometry: bool,
+    pub masks: bool,
+}
+
+impl Default for SelectivePasteMask {
+    fn default() -> Self {
+        Self {
+            tone_and_preset: true,
+            color_and_lut: true,
+            tone_curves: true,
+            effects: true,
+            denoise_sharpen: false,
+            optics: false,
+            geometry: false,
+            masks: false,
+        }
+    }
+}
+
+impl SelectivePasteMask {
+    /// Returns a mask with all grading groups enabled.
+    #[must_use]
+    pub const fn all() -> Self {
+        Self {
+            tone_and_preset: true,
+            color_and_lut: true,
+            tone_curves: true,
+            effects: true,
+            denoise_sharpen: true,
+            optics: true,
+            geometry: true,
+            masks: true,
+        }
+    }
+
+    /// Returns a mask with all grading groups disabled.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            tone_and_preset: false,
+            color_and_lut: false,
+            tone_curves: false,
+            effects: false,
+            denoise_sharpen: false,
+            optics: false,
+            geometry: false,
+            masks: false,
+        }
+    }
+
+    /// Returns `true` if at least one parameter group is selected.
+    #[must_use]
+    pub const fn any_selected(&self) -> bool {
+        self.tone_and_preset
+            || self.color_and_lut
+            || self.tone_curves
+            || self.effects
+            || self.denoise_sharpen
+            || self.optics
+            || self.geometry
+            || self.masks
+    }
+}
+
+/// In-memory recipe clipboard storing an immutable `Arc` snapshot of grading state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GradingRecipeClipboard {
-    pub preset: GradingPreset,
-    pub tone: ToneGradingParams,
-    pub color: ColorGradingParams,
-    pub tone_curves: rraw_core::curves::ToneCurvesRecipe,
-    pub custom_clut: Option<CustomClutState>,
-    pub creative_vignette_amount: f32,
-    pub creative_vignette_midpoint: f32,
-    pub creative_vignette_feather: f32,
-    pub creative_vignette_roundness: f32,
-    pub smart_lighting: rraw_core::SmartLightingParams,
+    pub snapshot: std::sync::Arc<DarkroomGradingState>,
 }
 
 impl GradingRecipeClipboard {
@@ -836,46 +901,105 @@ impl GradingRecipeClipboard {
     #[must_use]
     pub fn from_grading(grading: &DarkroomGradingState) -> Self {
         Self {
-            preset: grading.preset,
-            tone: grading.tone.clone(),
-            color: grading.color.clone(),
-            tone_curves: grading.tone_curves.clone(),
-            custom_clut: grading.custom_clut.clone(),
-            creative_vignette_amount: grading.effects.creative_vignette_amount,
-            creative_vignette_midpoint: grading.effects.creative_vignette_midpoint,
-            creative_vignette_feather: grading.effects.creative_vignette_feather,
-            creative_vignette_roundness: grading.effects.creative_vignette_roundness,
-            smart_lighting: grading.smart_lighting.clone(),
+            snapshot: std::sync::Arc::new(grading.clone()),
         }
     }
 
-    /// Applies the color and tone recipe to target `DarkroomGradingState`,
-    /// leaving photo-dependent geometry, crop, masks, optical corrections, and denoise intact.
+    /// Applies the default color and tone recipe to target `DarkroomGradingState`,
+    /// leaving photo-dependent geometry, masks, optical corrections, and denoise intact.
     pub fn apply_to_grading(&self, grading: &mut DarkroomGradingState) {
-        grading.preset = self.preset;
-        grading.tone = self.tone.clone();
-        grading.color = self.color.clone();
-        grading.tone_curves = self.tone_curves.clone();
-        grading.custom_clut = self.custom_clut.clone();
-        grading.effects.creative_vignette_amount = self.creative_vignette_amount;
-        grading.effects.creative_vignette_midpoint = self.creative_vignette_midpoint;
-        grading.effects.creative_vignette_feather = self.creative_vignette_feather;
-        grading.effects.creative_vignette_roundness = self.creative_vignette_roundness;
-        grading.smart_lighting = self.smart_lighting.clone();
+        self.apply_selective_to_grading(grading, &SelectivePasteMask::default());
+    }
+
+    /// Applies only the parameter groups enabled in `mask` onto `grading`.
+    pub fn apply_selective_to_grading(
+        &self,
+        grading: &mut DarkroomGradingState,
+        mask: &SelectivePasteMask,
+    ) {
+        if mask.tone_and_preset {
+            grading.preset = self.snapshot.preset;
+            grading.tone = self.snapshot.tone.clone();
+            grading.smart_lighting = self.snapshot.smart_lighting.clone();
+        }
+        if mask.color_and_lut {
+            grading.color = self.snapshot.color.clone();
+            grading.custom_clut = self.snapshot.custom_clut.clone();
+        }
+        if mask.tone_curves {
+            grading.tone_curves = self.snapshot.tone_curves.clone();
+        }
+        if mask.effects {
+            grading.effects.creative_vignette_amount =
+                self.snapshot.effects.creative_vignette_amount;
+            grading.effects.creative_vignette_midpoint =
+                self.snapshot.effects.creative_vignette_midpoint;
+            grading.effects.creative_vignette_feather =
+                self.snapshot.effects.creative_vignette_feather;
+            grading.effects.creative_vignette_roundness =
+                self.snapshot.effects.creative_vignette_roundness;
+        }
+        if mask.denoise_sharpen {
+            grading.denoise_sharpen = self.snapshot.denoise_sharpen.clone();
+        }
+        if mask.optics {
+            grading.optics = self.snapshot.optics.clone();
+        }
+        if mask.geometry {
+            grading.geometry = self.snapshot.geometry.clone();
+        }
+        if mask.masks {
+            grading.masks = self.snapshot.masks.clone();
+        }
     }
 
     /// Formats a concise human-readable summary of the clipboard recipe in the requested language.
     #[must_use]
     pub fn summary(&self, lang: Language) -> String {
-        let preset_name = self.preset.name_lang(lang);
-        let exp_sign = if self.tone.exposure_ev >= 0.0 {
+        let preset_name = self.snapshot.preset.name_lang(lang);
+        let exp_sign = if self.snapshot.tone.exposure_ev >= 0.0 {
             "+"
         } else {
             ""
         };
         format!(
             "{} · {}{:0.2} EV · {:0.0}K",
-            preset_name, exp_sign, self.tone.exposure_ev, self.color.kelvin
+            preset_name, exp_sign, self.snapshot.tone.exposure_ev, self.snapshot.color.kelvin
         )
+    }
+}
+
+#[cfg(test)]
+mod selective_paste_tests {
+    use super::*;
+
+    #[test]
+    fn selective_paste_only_mutates_enabled_groups() {
+        let mut target = DarkroomGradingState::default();
+        let initial_optics = target.optics.vignette_amount;
+        let initial_denoise = target.denoise_sharpen.luma_denoise;
+        let mut source = DarkroomGradingState::default();
+        source.tone.exposure_ev = 1.5;
+        source.color.kelvin = 6400.0;
+        source.geometry.rotation_degrees = 4.5;
+        source.masks.show_local_mask_overlay = Some(1);
+        source.optics.vignette_amount = initial_optics + 25.0;
+        source.denoise_sharpen.luma_denoise = initial_denoise + 12.0;
+
+        let clip = GradingRecipeClipboard::from_grading(&source);
+        clip.apply_selective_to_grading(&mut target, &SelectivePasteMask::default());
+
+        assert!((target.tone.exposure_ev - 1.5).abs() < 1e-6);
+        assert!((target.color.kelvin - 6400.0).abs() < 1e-6);
+        assert!((target.geometry.rotation_degrees - 0.0).abs() < 1e-6);
+        assert_eq!(target.masks.show_local_mask_overlay, None);
+        assert!((target.optics.vignette_amount - initial_optics).abs() < 1e-6);
+        assert!((target.denoise_sharpen.luma_denoise - initial_denoise).abs() < 1e-6);
+
+        clip.apply_selective_to_grading(&mut target, &SelectivePasteMask::all());
+        assert!((target.geometry.rotation_degrees - 4.5).abs() < 1e-6);
+        assert_eq!(target.masks.show_local_mask_overlay, Some(1));
+        assert!((target.optics.vignette_amount - (initial_optics + 25.0)).abs() < 1e-6);
+        assert!((target.denoise_sharpen.luma_denoise - (initial_denoise + 12.0)).abs() < 1e-6);
     }
 }

@@ -11,7 +11,8 @@ use crate::state::*;
 impl RrawApp {
     /// Handles global keyboard shortcuts (navigation, undo/redo, recipe clipboard, modal dialogs, ratings).
     pub fn handle_global_keyboard_shortcuts(&mut self, ui: &mut egui::Ui) {
-        let wants_keyboard = ui.ctx().egui_wants_keyboard_input();
+        let wants_keyboard =
+            ui.ctx().egui_wants_keyboard_input() || self.library.show_selective_paste_dialog;
 
         if !wants_keyboard {
             self.handle_navigation_shortcuts(ui);
@@ -27,9 +28,15 @@ impl RrawApp {
             && (self.export.show_shortcuts_dialog
                 || self.export.show_export_dialog
                 || self.export.show_about_dialog
+                || self.library.show_selective_paste_dialog
                 || !wants_keyboard)
         {
-            self.handle_escape_key();
+            if self.library.show_selective_paste_dialog {
+                self.library.show_selective_paste_dialog = false;
+                self.library.selective_paste_target = None;
+            } else {
+                self.handle_escape_key();
+            }
         }
 
         // Classical keyboard selection shortcuts: Cmd/Ctrl+A, Cmd/Ctrl+D, Space (when no text field focused)
@@ -65,7 +72,7 @@ impl RrawApp {
         // - Cmd/Ctrl + Y (or Cmd/Ctrl + Shift + Z): Redo
         // - Cmd/Ctrl + C (or Cmd/Ctrl + Shift + C / egui::Event::Copy): Copy recipe
         // - Cmd/Ctrl + V (or Cmd/Ctrl + Shift + V / egui::Event::Paste): Paste recipe
-        let (undo_cmd, redo_cmd, copy_recipe, paste_recipe) = ui.input(|i| {
+        let (undo_cmd, redo_cmd, copy_recipe, paste_recipe, paste_selective) = ui.input(|i| {
             let cmd = i.modifiers.command || i.modifiers.ctrl;
             let has_copy_event = i.events.iter().any(|ev| matches!(ev, egui::Event::Copy));
             let has_paste_event = i
@@ -79,7 +86,10 @@ impl RrawApp {
                     && (i.key_pressed(egui::Key::Y)
                         || (i.modifiers.shift && i.key_pressed(egui::Key::Z))),
                 !wants_keyboard && ((cmd && i.key_pressed(egui::Key::C)) || has_copy_event),
-                !wants_keyboard && ((cmd && i.key_pressed(egui::Key::V)) || has_paste_event),
+                !wants_keyboard
+                    && !i.modifiers.shift
+                    && ((cmd && i.key_pressed(egui::Key::V)) || has_paste_event),
+                !wants_keyboard && cmd && i.modifiers.shift && i.key_pressed(egui::Key::V),
             )
         });
         if undo_cmd {
@@ -92,6 +102,8 @@ impl RrawApp {
             }
         } else if copy_recipe {
             self.copy_active_recipe();
+        } else if paste_selective {
+            self.open_selective_paste_dialog(None);
         } else if paste_recipe {
             let ctx = ui.ctx().clone();
             self.paste_recipe_to_selection(&ctx);

@@ -104,6 +104,7 @@ impl RrawApp {
                             ("Cmd + Y", tc(lang, "Shortcuts.Batch.Redo")),
                             ("Cmd + C", tc(lang, "Shortcuts.Batch.Copy")),
                             ("Cmd + V", tc(lang, "Shortcuts.Batch.Paste")),
+                            ("Cmd + Shift + V", tc(lang, "Shortcuts.PasteSelective")),
                             (
                                 tc(lang, "Shortcuts.Key.RightClick"),
                                 tc(lang, "Shortcuts.Batch.ContextMenu"),
