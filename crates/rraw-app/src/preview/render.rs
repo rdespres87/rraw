@@ -158,11 +158,17 @@ pub fn render_preview_from_base_profiled(
 
                 if let Some(mask_idx) = grading.masks.show_local_mask_overlay {
                     if let Some(m) = grading.masks.local_masks.get(mask_idx) {
-                        let raw_mw = if let Some(Some(grid)) = frame.brush_grids().get(mask_idx) {
+                        let base_w = if let Some(Some(grid)) = frame.brush_grids().get(mask_idx) {
                             grid.sample(u_norm, v_norm)
                         } else {
                             m.evaluate_weight(u_norm, v_norm)
                         };
+                        let raw_mw = m.parametric.combine_weight(
+                            base_w,
+                            u8_r as f32 / 255.0,
+                            u8_g as f32 / 255.0,
+                            u8_b as f32 / 255.0,
+                        );
                         let mask_w = raw_mw * 0.65;
                         if mask_w > 1e-3 {
                             u8_r = ((u8_r as f32) * (1.0 - mask_w) + 255.0 * mask_w)

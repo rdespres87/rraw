@@ -73,6 +73,7 @@ pub fn eval_all_mask_adjustments(
     local_masks: &[LocalMaskLayer],
     u: f32,
     v: f32,
+    rgb_acescg: [f32; 3],
 ) -> (f32, f32, f32, f32) {
     let mut ev = 0.0_f32;
     let mut contrast = 0.0_f32;
@@ -97,7 +98,10 @@ pub fn eval_all_mask_adjustments(
         if mask.is_neutral() {
             continue;
         }
-        let w = mask.evaluate_weight(u, v);
+        let base_w = mask.evaluate_weight(u, v);
+        let w = mask
+            .parametric
+            .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
         if w > 1e-4 {
             ev += w * mask.exposure_ev;
             contrast += w * mask.contrast;
@@ -110,7 +114,7 @@ pub fn eval_all_mask_adjustments(
 }
 
 /// Evaluates accumulated local (semantic + geometric gradients + $O(1)$ precomputed brush grids)
-/// mask offsets `(ev, contrast, saturation, temp_shift)` at `(u, v)`.
+/// mask offsets `(ev, contrast, saturation, temp_shift)` at `(u, v)` with optional ACEScg parametric gating.
 #[inline]
 #[must_use]
 pub fn eval_all_mask_adjustments_with_brush_grids(
@@ -120,6 +124,7 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
     brush_grids: &[Option<PrecomputedBrushGrid>],
     u: f32,
     v: f32,
+    rgb_acescg: [f32; 3],
 ) -> (f32, f32, f32, f32) {
     let mut ev = 0.0_f32;
     let mut contrast = 0.0_f32;
@@ -144,11 +149,14 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
         if mask.is_neutral() {
             continue;
         }
-        let w = if let Some(Some(grid)) = brush_grids.get(idx) {
+        let base_w = if let Some(Some(grid)) = brush_grids.get(idx) {
             grid.sample(u, v)
         } else {
             mask.evaluate_weight(u, v)
         };
+        let w = mask
+            .parametric
+            .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
         if w > 1e-4 {
             ev += w * mask.exposure_ev;
             contrast += w * mask.contrast;

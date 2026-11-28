@@ -768,6 +768,7 @@ impl DarkroomGradingState {
                         feather: mask.feather.clamp(0.05, 1.0),
                         opacity: mask.opacity,
                         enabled: mask.enabled,
+                        parametric: mask.parametric.clone(),
                     });
                 }
                 LocalMaskKind::RadialGradient {
@@ -788,6 +789,7 @@ impl DarkroomGradingState {
                         feather: mask.feather.clamp(0.05, 1.0),
                         opacity: mask.opacity,
                         enabled: mask.enabled,
+                        parametric: mask.parametric.clone(),
                     });
                 }
                 LocalMaskKind::FreehandBrush { dabs, .. } => {
@@ -808,6 +810,7 @@ impl DarkroomGradingState {
                             feather: mask.feather.clamp(0.05, 1.0),
                             opacity: (mask.opacity * dab.flow).clamp(0.0, 1.0),
                             enabled: mask.enabled,
+                            parametric: mask.parametric.clone(),
                         });
                     }
                 }
@@ -827,6 +830,7 @@ impl DarkroomGradingState {
                 feather: layer.feather,
                 opacity: layer.opacity,
                 enabled: layer.enabled,
+                parametric: rraw_core::ParametricQualifier::default(),
             });
         }
         rraw_core::Stage6MasksParams { masks }

@@ -45,6 +45,7 @@ fn test_canonical_json_roundtrip_is_idempotent() -> Result<(), Box<dyn std::erro
         feather: 0.0,
         opacity: 0.9,
         enabled: true,
+        parametric: Default::default(),
     });
 
     let json_canonical = recipe.to_canonical_json()?;
@@ -250,6 +251,7 @@ fn test_semantic_ai_mask_serialization_and_hash_invariance(
             feather: 0.0,
             opacity: 0.85,
             enabled: true,
+            parametric: Default::default(),
         });
     }
 
@@ -619,4 +621,88 @@ fn test_stage_hash_from_hex_and_recipe_json_error_paths() {
     let non_hex = "z".repeat(64);
     assert!(StageHash::from_hex(&non_hex).is_err());
     assert!(Recipe::from_canonical_json("{not valid json").is_err());
+}
+
+#[test]
+fn parametric_qualifier_luma_chroma_and_hue_wraparound() {
+    use rraw_core::{ParametricCombineMode, ParametricQualifier, ParametricRange};
+
+    let q_luma = ParametricQualifier {
+        enabled: true,
+        luminance: Some(ParametricRange {
+            min_val: 0.2,
+            max_val: 0.8,
+            feather: 0.1,
+        }),
+        chroma: None,
+        hue_deg: None,
+        combine_mode: ParametricCombineMode::And,
+    };
+    assert!((q_luma.evaluate_acescg(0.5, 0.5, 0.5) - 1.0).abs() < 1e-3);
+    assert!((q_luma.evaluate_acescg(0.0, 0.0, 0.0) - 0.0).abs() < 1e-3);
+
+    let q_hue = ParametricQualifier {
+        enabled: true,
+        luminance: None,
+        chroma: None,
+        hue_deg: Some(ParametricRange {
+            min_val: 350.0,
+            max_val: 20.0,
+            feather: 10.0,
+        }),
+        combine_mode: ParametricCombineMode::And,
+    };
+    assert!((q_hue.evaluate_acescg(1.0, 0.0, 0.0) - 1.0).abs() < 1e-3);
+    assert!((q_hue.evaluate_acescg(0.0, 1.0, 0.0) - 0.0).abs() < 1e-3);
+    assert!((q_hue.evaluate_acescg(0.5, 0.5, 0.5) - 0.0).abs() < 1e-3);
+}
+
+#[test]
+fn parametric_qualifier_combine_modes_and_subtract() {
+    use rraw_core::{ParametricCombineMode, ParametricQualifier, ParametricRange};
+
+    let q_and = ParametricQualifier {
+        enabled: true,
+        luminance: Some(ParametricRange {
+            min_val: 0.2,
+            max_val: 0.8,
+            feather: 0.1,
+        }),
+        chroma: None,
+        hue_deg: None,
+        combine_mode: ParametricCombineMode::And,
+    };
+    assert!((q_and.combine_weight(0.8, 0.5, 0.5, 0.5) - 0.8).abs() < 1e-3);
+    assert!((q_and.combine_weight(0.8, 0.0, 0.0, 0.0) - 0.0).abs() < 1e-3);
+
+    let q_sub = ParametricQualifier {
+        enabled: true,
+        luminance: Some(ParametricRange {
+            min_val: 0.2,
+            max_val: 0.8,
+            feather: 0.1,
+        }),
+        chroma: None,
+        hue_deg: None,
+        combine_mode: ParametricCombineMode::Subtract,
+    };
+    assert!((q_sub.combine_weight(0.8, 0.5, 0.5, 0.5) - 0.0).abs() < 1e-3);
+    assert!((q_sub.combine_weight(0.8, 0.0, 0.0, 0.0) - 0.8).abs() < 1e-3);
+}
+
+#[test]
+fn parametric_qualifier_serde_backwards_compat() -> Result<(), Box<dyn std::error::Error>> {
+    use rraw_core::{GeometricMask, ParametricQualifier};
+
+    let json = r#"{
+        "id": "legacy_lin",
+        "kind": {"type": "linear_gradient", "start": [0.0, 0.0], "end": [1.0, 1.0]},
+        "exposure_offset_ev": 0.5,
+        "opacity": 1.0,
+        "enabled": true
+    }"#;
+    let mask: GeometricMask = serde_json::from_str(json)?;
+    assert_eq!(mask.parametric, ParametricQualifier::default());
+    assert!(!mask.parametric.is_active());
+    Ok(())
 }

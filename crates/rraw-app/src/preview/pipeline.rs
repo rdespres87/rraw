@@ -761,6 +761,7 @@ impl<'a> PreparedGradingFrame<'a> {
                 &self.buffers.brush_grids,
                 u_norm,
                 v_norm,
+                [r_lut, g_lut, b_lut],
             )
         } else {
             (0.0, 0.0, 0.0, 0.0)

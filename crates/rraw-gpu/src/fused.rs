@@ -5,8 +5,6 @@
 
 use std::sync::mpsc;
 
-use wgpu::util::DeviceExt;
-
 use crate::context::GpuContext;
 use crate::error::GpuError;
 use crate::stage5::{Stage5Params, Stage5Pipeline};
@@ -159,9 +157,83 @@ fn map_and_readback_fused(
     })
 }
 
+/// Persistent GPU ping-pong and readback buffers cached across interactive drags.
+#[derive(Default)]
+pub struct FusedWorkspace {
+    inner: Option<FusedBuffers>,
+}
+
+struct FusedBuffers {
+    pixel_bytes: u64,
+    buf_a: wgpu::Buffer,
+    buf_b: wgpu::Buffer,
+    hist_buffer: wgpu::Buffer,
+    clip_buffer: wgpu::Buffer,
+    vs_buffer: wgpu::Buffer,
+    staging_output: wgpu::Buffer,
+    staging_hist: wgpu::Buffer,
+    staging_clip: wgpu::Buffer,
+    staging_vs: wgpu::Buffer,
+}
+
+fn create_fused_buf(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage,
+        mapped_at_creation: false,
+    })
+}
+
+impl FusedWorkspace {
+    /// Creates a new empty workspace.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn ensure_buffers(&mut self, ctx: &GpuContext, pixel_bytes: u64) -> &FusedBuffers {
+        if self
+            .inner
+            .as_ref()
+            .is_some_and(|b| b.pixel_bytes != pixel_bytes)
+        {
+            self.inner = None;
+        }
+        self.inner.get_or_insert_with(|| {
+            let d = ctx.device();
+            let s = wgpu::BufferUsages::STORAGE;
+            let cd = wgpu::BufferUsages::COPY_DST;
+            let cs = wgpu::BufferUsages::COPY_SRC;
+            let mr = wgpu::BufferUsages::MAP_READ;
+            let hist_bytes = (256 * std::mem::size_of::<u32>()) as u64;
+            let clip_bytes = std::mem::size_of::<u32>() as u64;
+            let vs_bytes = (4096 * std::mem::size_of::<u32>()) as u64;
+            FusedBuffers {
+                pixel_bytes,
+                buf_a: create_fused_buf(d, "fused_rgb_buf_a", pixel_bytes, s | cd | cs),
+                buf_b: create_fused_buf(d, "fused_rgb_buf_b", pixel_bytes, s | cs),
+                hist_buffer: create_fused_buf(d, "fused_hist_buffer", hist_bytes, s | cd | cs),
+                clip_buffer: create_fused_buf(d, "fused_clip_buffer", clip_bytes, s | cd | cs),
+                vs_buffer: create_fused_buf(d, "fused_vectorscope_buffer", vs_bytes, s | cd | cs),
+                staging_output: create_fused_buf(d, "fused_staging_output", pixel_bytes, mr | cd),
+                staging_hist: create_fused_buf(d, "fused_staging_hist", hist_bytes, mr | cd),
+                staging_clip: create_fused_buf(d, "fused_staging_clip", clip_bytes, mr | cd),
+                staging_vs: create_fused_buf(d, "fused_staging_vectorscope", vs_bytes, mr | cd),
+            }
+        })
+    }
+}
+
 /// Executes optional Stage 5 (curves / 3D CLUT), optional Stage 6 (local & AI semantic masks),
-/// and Stage 7 (AgX DRT & scopes) in one GPU command submission with zero intermediate readbacks.
-pub fn execute_stages5_to_7_fused(
+/// and Stage 7 (AgX DRT & scopes) in one GPU command submission using a reusable `FusedWorkspace`.
+pub fn execute_stages5_to_7_fused_with_workspace(
+    workspace: &mut FusedWorkspace,
     ctx: &GpuContext,
     stage5: &Stage5Pipeline,
     stage6: &Stage6Pipeline,
@@ -189,75 +261,18 @@ pub fn execute_stages5_to_7_fused(
     let clip_bytes = std::mem::size_of::<u32>() as u64;
     let vs_bytes = (4096 * std::mem::size_of::<u32>()) as u64;
 
-    let buf_a = ctx
-        .device()
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fused_rgb_buf_a"),
-            contents: bytemuck::cast_slice(req.linear_rgb),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        });
-
-    let buf_b = ctx.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fused_rgb_buf_b"),
-        size: pixel_bytes,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-
+    let bufs = workspace.ensure_buffers(ctx, pixel_bytes);
     let hist_zeros = [0_u32; 256];
-    let hist_buffer = ctx
-        .device()
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fused_hist_buffer"),
-            contents: bytemuck::cast_slice(&hist_zeros),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        });
-
     let clip_zeros = [0_u32; 1];
-    let clip_buffer = ctx
-        .device()
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fused_clip_buffer"),
-            contents: bytemuck::cast_slice(&clip_zeros),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        });
-
-    let vs_zeros = vec![0_u32; 4096];
-    let vs_buffer = ctx
-        .device()
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fused_vectorscope_buffer"),
-            contents: bytemuck::cast_slice(&vs_zeros),
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        });
-
-    let staging_output = ctx.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fused_staging_output"),
-        size: pixel_bytes,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let staging_hist = ctx.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fused_staging_hist"),
-        size: hist_bytes,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let staging_clip = ctx.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fused_staging_clip"),
-        size: clip_bytes,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let staging_vs = ctx.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("fused_staging_vectorscope"),
-        size: vs_bytes,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let vs_zeros = [0_u32; 4096];
+    ctx.queue()
+        .write_buffer(&bufs.buf_a, 0, bytemuck::cast_slice(req.linear_rgb));
+    ctx.queue()
+        .write_buffer(&bufs.hist_buffer, 0, bytemuck::cast_slice(&hist_zeros));
+    ctx.queue()
+        .write_buffer(&bufs.clip_buffer, 0, bytemuck::cast_slice(&clip_zeros));
+    ctx.queue()
+        .write_buffer(&bufs.vs_buffer, 0, bytemuck::cast_slice(&vs_zeros));
 
     let mut encoder = ctx
         .device()
@@ -268,15 +283,15 @@ pub fn execute_stages5_to_7_fused(
     let mut active_is_b = false;
 
     if let Some(s5) = req.stage5 {
-        stage5.encode_into(ctx, &mut encoder, &buf_a, &buf_b, s5);
+        stage5.encode_into(ctx, &mut encoder, &bufs.buf_a, &bufs.buf_b, s5);
         active_is_b = true;
     }
 
     if let Some((s6, sem)) = req.stage6 {
         let (in_buf, out_buf) = if active_is_b {
-            (&buf_b, &buf_a)
+            (&bufs.buf_b, &bufs.buf_a)
         } else {
-            (&buf_a, &buf_b)
+            (&bufs.buf_a, &bufs.buf_b)
         };
         stage6.encode_with_semantics_into(
             ctx,
@@ -292,9 +307,9 @@ pub fn execute_stages5_to_7_fused(
     }
 
     let (stage7_in, stage7_out) = if active_is_b {
-        (&buf_b, &buf_a)
+        (&bufs.buf_b, &bufs.buf_a)
     } else {
-        (&buf_a, &buf_b)
+        (&bufs.buf_a, &bufs.buf_b)
     };
     stage7.encode_into(
         ctx,
@@ -302,27 +317,40 @@ pub fn execute_stages5_to_7_fused(
         Stage7IoBuffers {
             input: stage7_in,
             output: stage7_out,
-            histogram: &hist_buffer,
-            clipping: &clip_buffer,
-            vectorscope: &vs_buffer,
+            histogram: &bufs.hist_buffer,
+            clipping: &bufs.clip_buffer,
+            vectorscope: &bufs.vs_buffer,
         },
         &req.stage7,
     );
 
-    encoder.copy_buffer_to_buffer(stage7_out, 0, &staging_output, 0, pixel_bytes);
-    encoder.copy_buffer_to_buffer(&hist_buffer, 0, &staging_hist, 0, hist_bytes);
-    encoder.copy_buffer_to_buffer(&clip_buffer, 0, &staging_clip, 0, clip_bytes);
-    encoder.copy_buffer_to_buffer(&vs_buffer, 0, &staging_vs, 0, vs_bytes);
+    encoder.copy_buffer_to_buffer(stage7_out, 0, &bufs.staging_output, 0, pixel_bytes);
+    encoder.copy_buffer_to_buffer(&bufs.hist_buffer, 0, &bufs.staging_hist, 0, hist_bytes);
+    encoder.copy_buffer_to_buffer(&bufs.clip_buffer, 0, &bufs.staging_clip, 0, clip_bytes);
+    encoder.copy_buffer_to_buffer(&bufs.vs_buffer, 0, &bufs.staging_vs, 0, vs_bytes);
 
     ctx.queue().submit(Some(encoder.finish()));
 
     map_and_readback_fused(
         ctx,
-        &staging_output,
-        &staging_hist,
-        &staging_clip,
-        &staging_vs,
+        &bufs.staging_output,
+        &bufs.staging_hist,
+        &bufs.staging_clip,
+        &bufs.staging_vs,
     )
+}
+
+/// Executes optional Stage 5 (curves / 3D CLUT), optional Stage 6 (local & AI semantic masks),
+/// and Stage 7 (AgX DRT & scopes) in one GPU command submission with zero intermediate readbacks.
+pub fn execute_stages5_to_7_fused(
+    ctx: &GpuContext,
+    stage5: &Stage5Pipeline,
+    stage6: &Stage6Pipeline,
+    stage7: &Stage7Pipeline,
+    req: &FusedPreviewRequest<'_>,
+) -> Result<FusedPreviewOutput, GpuError> {
+    let mut workspace = FusedWorkspace::new();
+    execute_stages5_to_7_fused_with_workspace(&mut workspace, ctx, stage5, stage6, stage7, req)
 }
 
 #[cfg(test)]
@@ -373,6 +401,7 @@ mod tests {
             feather: 0.4,
             temperature_shift: 10.0,
             enabled: true,
+            parametric: Default::default(),
         });
         let s6_params = Stage6Params {
             width,

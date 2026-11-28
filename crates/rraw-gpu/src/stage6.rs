@@ -69,6 +69,10 @@ struct GpuMaskData {
     param_vec0: [f32; 4],
     param_vec1: [f32; 4],
     param_vec2: [f32; 4],
+    param_luma: [f32; 4],
+    param_chroma: [f32; 4],
+    param_hue: [f32; 4],
+    param_mode: [f32; 4],
 }
 
 impl Default for GpuMaskData {
@@ -81,6 +85,10 @@ impl Default for GpuMaskData {
             param_vec0: [0.0; 4],
             param_vec1: [0.0; 4],
             param_vec2: [0.0; 4],
+            param_luma: [0.0; 4],
+            param_chroma: [0.0; 4],
+            param_hue: [0.0; 4],
+            param_mode: [0.0; 4],
         }
     }
 }
@@ -276,6 +284,22 @@ impl Stage6Pipeline {
                         0.0,
                     ];
                 }
+            }
+            if mask.parametric.is_active() {
+                if let Some(l) = &mask.parametric.luminance {
+                    gm.param_luma = [l.min_val, l.max_val, l.feather, 1.0];
+                }
+                if let Some(c) = &mask.parametric.chroma {
+                    gm.param_chroma = [c.min_val, c.max_val, c.feather, 1.0];
+                }
+                if let Some(h) = &mask.parametric.hue_deg {
+                    gm.param_hue = [h.min_val, h.max_val, h.feather, 1.0];
+                }
+                let mode_flag = match mask.parametric.combine_mode {
+                    rraw_core::ParametricCombineMode::And => 0.0,
+                    rraw_core::ParametricCombineMode::Subtract => 1.0,
+                };
+                gm.param_mode = [mode_flag, 1.0, 0.0, 0.0];
             }
             gpu_masks.push(gm);
         }

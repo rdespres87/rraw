@@ -19,9 +19,10 @@ fn test_linear_gradient_mask_weights() {
         exposure_offset_ev: 1.0, // +1 EV -> 2x gain at full weight
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let params = Stage6Params {
@@ -87,9 +88,10 @@ fn test_radial_gradient_mask_weights() {
         exposure_offset_ev: 1.0,
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let params = Stage6Params {
@@ -160,9 +162,10 @@ fn test_parametric_luminance_mask_weights() {
         exposure_offset_ev: 1.0,
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let params = Stage6Params {
@@ -242,9 +245,10 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         exposure_offset_ev: -1.0, // 0.5x gain on sky -> 0.4 * 0.5 = 0.2
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let subj_mask = GeometricMask {
@@ -257,9 +261,10 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         exposure_offset_ev: 1.0, // 2.0x gain on subject -> 0.4 * 2.0 = 0.8
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let params = Stage6Params {
@@ -321,9 +326,10 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         exposure_offset_ev: 1.0,
         temperature_shift: 0.0,
         invert: false,
-        feather: 0.0,
+        feather: 0.5,
         opacity: 1.0,
         enabled: true,
+        parametric: Default::default(),
     };
     let inv_params = Stage6Params {
         width,
@@ -337,4 +343,62 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         assert!((out_inv[idx_top] - 0.4).abs() < 0.03);
         assert!((out_inv[idx_bot] - 0.8).abs() < 0.03);
     }
+}
+
+#[test]
+fn stage6_nested_parametric_lch_gpu_cpu_parity() {
+    use rraw_core::{ParametricCombineMode, ParametricQualifier};
+    use rraw_gpu::{GpuContext, Stage6Params, Stage6Pipeline};
+
+    let Ok(ctx) = GpuContext::new_headless() else {
+        return;
+    };
+    let Ok(pipeline) = Stage6Pipeline::new(&ctx) else {
+        return;
+    };
+
+    let rgb_in = vec![0.8_f32, 0.05, 0.05, 0.05, 0.8, 0.05];
+    let mask = GeometricMask {
+        id: "nested_lch".to_owned(),
+        kind: MaskKind::RadialGradient {
+            center: [0.5, 0.5],
+            radius: [2.0, 2.0],
+            rotation_deg: 0.0,
+        },
+        exposure_offset_ev: 1.0,
+        temperature_shift: 0.0,
+        invert: false,
+        feather: 0.5,
+        opacity: 1.0,
+        enabled: true,
+        parametric: ParametricQualifier {
+            enabled: true,
+            luminance: None,
+            chroma: Some(ParametricRange {
+                min_val: 0.5,
+                max_val: 1.0,
+                feather: 0.05,
+            }),
+            hue_deg: Some(ParametricRange {
+                min_val: 350.0,
+                max_val: 20.0,
+                feather: 10.0,
+            }),
+            combine_mode: ParametricCombineMode::And,
+        },
+    };
+    let params = Stage6Params {
+        width: 2,
+        height: 1,
+        masks: Stage6MasksParams {
+            masks: vec![mask.clone()],
+        },
+    };
+    let Ok(out) = pipeline.execute(&ctx, &rgb_in, &params) else {
+        return;
+    };
+    let g0 = 2.0_f32.powf(mask.parametric.combine_weight(1.0, 0.8, 0.05, 0.05) * 1.0);
+    let g1 = 2.0_f32.powf(mask.parametric.combine_weight(1.0, 0.05, 0.8, 0.05) * 1.0);
+    assert!((out[0] - rgb_in[0] * g0).abs() < 1e-3);
+    assert!((out[4] - rgb_in[4] * g1).abs() < 1e-3);
 }

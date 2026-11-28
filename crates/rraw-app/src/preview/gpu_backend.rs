@@ -9,8 +9,8 @@ use rayon::prelude::*;
 use rraw_color::DisplayTransform;
 use rraw_core::{ExecutionBackend, PipelineStageId, PipelineTiming, StageTimer};
 use rraw_gpu::{
-    execute_stages5_to_7_fused, FusedPreviewRequest, GpuContext, GpuError, SemanticMaskPass,
-    Stage5Params, Stage5Pipeline, Stage6Params, Stage6Pipeline, Stage7Params, Stage7Pipeline,
+    FusedPreviewRequest, GpuContext, GpuError, SemanticMaskPass, Stage5Params, Stage5Pipeline,
+    Stage6Params, Stage6Pipeline, Stage7Params, Stage7Pipeline,
 };
 
 use super::pipeline::{render_preview_from_base_profiled, PreparedGradingFrame};
@@ -109,6 +109,7 @@ struct CachedGpuPipelines {
     stage5: Stage5Pipeline,
     stage6: Stage6Pipeline,
     stage7: Stage7Pipeline,
+    workspace: rraw_gpu::FusedWorkspace,
 }
 
 enum GpuEngineState {
@@ -209,7 +210,7 @@ impl GpuPreviewEngine {
             return (img, hist, timing, PreviewBackendKind::CpuRayon);
         }
 
-        if let GpuEngineState::Ready(pipes) = &self.state {
+        if let GpuEngineState::Ready(pipes) = &mut self.state {
             if let Ok((img, hist, timing, has_clipping)) =
                 execute_gpu_preview_stages(pipes, base, grading, headroom)
             {
@@ -256,11 +257,12 @@ fn init_cached_pipelines() -> Result<CachedGpuPipelines, GpuError> {
         stage5,
         stage6,
         stage7,
+        workspace: rraw_gpu::FusedWorkspace::new(),
     })
 }
 
 fn execute_gpu_preview_stages(
-    pipes: &CachedGpuPipelines,
+    pipes: &mut CachedGpuPipelines,
     base: &BaseRgbPreview,
     grading: &DarkroomGradingState,
     headroom: f32,
@@ -356,7 +358,8 @@ fn execute_gpu_preview_stages(
         stage6: s6_params.as_ref().map(|p| (p, sem_pass)),
         stage7: s7_params,
     };
-    let fused_out = execute_stages5_to_7_fused(
+    let fused_out = rraw_gpu::execute_stages5_to_7_fused_with_workspace(
+        &mut pipes.workspace,
         &pipes.ctx,
         &pipes.stage5,
         &pipes.stage6,
@@ -488,7 +491,11 @@ fn apply_mask_overlays(
 
     if let Some(mask_idx) = grading.masks.show_local_mask_overlay {
         if let Some(m) = grading.masks.local_masks.get(mask_idx) {
-            let mask_w = m.evaluate_weight(u_norm, v_norm) * 0.65;
+            let base_w = m.evaluate_weight(u_norm, v_norm);
+            let r = rgb[0] as f32 / 255.0;
+            let g = rgb[1] as f32 / 255.0;
+            let b = rgb[2] as f32 / 255.0;
+            let mask_w = m.parametric.combine_weight(base_w, r, g, b) * 0.65;
             blend_overlay(rgb, mask_w);
         }
     }
@@ -599,6 +606,7 @@ fn finalize_post_drt_display(
                         &grading.masks.local_masks,
                         u_norm,
                         v_norm,
+                        [in_rgb[0], in_rgb[1], in_rgb[2]],
                     );
                     (c, s)
                 } else {

@@ -18,7 +18,10 @@ pub mod stage7;
 pub use cache::{LruVramCache, VramPhotoEntry};
 pub use context::GpuContext;
 pub use error::GpuError;
-pub use fused::{execute_stages5_to_7_fused, FusedPreviewOutput, FusedPreviewRequest};
+pub use fused::{
+    execute_stages5_to_7_fused, execute_stages5_to_7_fused_with_workspace, FusedPreviewOutput,
+    FusedPreviewRequest, FusedWorkspace,
+};
 pub use pipeline::{Stage1Params, Stage1Pipeline, Stage2Params, Stage2Pipeline};
 pub use profiler::{GpuPipelineProfiler, PipelineDispatchContext, RawSensorFrame};
 pub use roi::{expand_roi_with_halo, RoiWindow};

@@ -276,6 +276,125 @@ fn render_local_mask_kind_controls(ui: &mut Ui, kind: &mut LocalMaskKind, lang: 
     changed
 }
 
+fn render_parametric_range(
+    ui: &mut Ui,
+    label: &str,
+    range: &mut Option<rraw_core::ParametricRange>,
+    default_range: (f32, f32, f32),
+    bounds: std::ops::RangeInclusive<f32>,
+    feather_bounds: std::ops::RangeInclusive<f32>,
+    lang: Language,
+) -> bool {
+    let t = |k: Key| k.translate(lang);
+    let mut changed = false;
+    let mut active = range.is_some();
+    if ui.checkbox(&mut active, label).changed() {
+        changed = true;
+        if active && range.is_none() {
+            *range = Some(rraw_core::ParametricRange {
+                min_val: default_range.0,
+                max_val: default_range.1,
+                feather: default_range.2,
+            });
+        } else if !active {
+            *range = None;
+        }
+    }
+    if let Some(r) = range {
+        changed |= labeled_slider(
+            ui,
+            t(Key::InspectorParametricMin),
+            &mut r.min_val,
+            bounds.clone(),
+            Some(0.01),
+        );
+        changed |= labeled_slider(
+            ui,
+            t(Key::InspectorParametricMax),
+            &mut r.max_val,
+            bounds,
+            Some(0.01),
+        );
+        changed |= labeled_slider(
+            ui,
+            t(Key::InspectorParametricFeather),
+            &mut r.feather,
+            feather_bounds,
+            Some(0.01),
+        );
+    }
+    changed
+}
+
+fn render_parametric_qualifier_controls(
+    ui: &mut Ui,
+    parametric: &mut rraw_core::ParametricQualifier,
+    lang: Language,
+) -> bool {
+    let t = |k: Key| k.translate(lang);
+    let mut changed = false;
+    ui.collapsing(t(Key::InspectorParametricQualifierTitle), |ui| {
+        if ui
+            .checkbox(&mut parametric.enabled, t(Key::InspectorParametricEnable))
+            .changed()
+        {
+            changed = true;
+        }
+        if parametric.enabled {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_value(
+                        &mut parametric.combine_mode,
+                        rraw_core::ParametricCombineMode::And,
+                        t(Key::InspectorParametricCombineAnd),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+                if ui
+                    .selectable_value(
+                        &mut parametric.combine_mode,
+                        rraw_core::ParametricCombineMode::Subtract,
+                        t(Key::InspectorParametricCombineSubtract),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            changed |= render_parametric_range(
+                ui,
+                t(Key::InspectorParametricLuma),
+                &mut parametric.luminance,
+                (0.2, 0.8, 0.1),
+                0.0..=2.0,
+                0.01..=0.5,
+                lang,
+            );
+            changed |= render_parametric_range(
+                ui,
+                t(Key::InspectorParametricChroma),
+                &mut parametric.chroma,
+                (0.2, 1.0, 0.1),
+                0.0..=1.0,
+                0.01..=0.5,
+                lang,
+            );
+            changed |= render_parametric_range(
+                ui,
+                t(Key::InspectorParametricHue),
+                &mut parametric.hue_deg,
+                (0.0, 60.0, 15.0),
+                0.0..=360.0,
+                1.0..=60.0,
+                lang,
+            );
+        }
+    });
+    changed
+}
+
 fn render_local_mask_card(
     ui: &mut Ui,
     idx: usize,
@@ -357,6 +476,7 @@ fn render_local_mask_card(
             if mask.enabled {
                 changed |= render_local_mask_sliders(ui, mask, lang);
                 changed |= render_local_mask_kind_controls(ui, &mut mask.kind, lang);
+                changed |= render_parametric_qualifier_controls(ui, &mut mask.parametric, lang);
             }
         });
 

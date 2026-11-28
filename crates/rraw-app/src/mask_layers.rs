@@ -161,6 +161,8 @@ pub struct LocalMaskLayer {
     pub contrast: f32,
     pub saturation: f32,
     pub temperature_shift: f32,
+    #[serde(default)]
+    pub parametric: rraw_core::ParametricQualifier,
 }
 
 impl LocalMaskLayer {
@@ -182,6 +184,7 @@ impl LocalMaskLayer {
             contrast: 0.0,
             saturation: 0.0,
             temperature_shift: 0.0,
+            parametric: rraw_core::ParametricQualifier::default(),
         }
     }
 
@@ -207,6 +210,7 @@ impl LocalMaskLayer {
             contrast: 0.0,
             saturation: 0.0,
             temperature_shift: 0.0,
+            parametric: rraw_core::ParametricQualifier::default(),
         }
     }
 
@@ -233,6 +237,7 @@ impl LocalMaskLayer {
             contrast: 0.0,
             saturation: 0.0,
             temperature_shift: 0.0,
+            parametric: rraw_core::ParametricQualifier::default(),
         }
     }
 

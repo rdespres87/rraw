@@ -126,6 +126,7 @@ fn can_use_gpu_fast_path_accepts_standard_grading_and_rejects_cpu_only_modes() {
         contrast: 25.0,
         saturation: 18.0,
         temperature_shift: 15.0,
+        parametric: Default::default(),
     });
     adv_mask.masks.show_local_mask_overlay = Some(0);
     assert!(can_use_gpu_fast_path(&base, &adv_mask));
@@ -148,6 +149,7 @@ fn can_use_gpu_fast_path_accepts_standard_grading_and_rejects_cpu_only_modes() {
         contrast: 0.0,
         saturation: 0.0,
         temperature_shift: 0.0,
+        parametric: Default::default(),
     });
     assert!(!can_use_gpu_fast_path(&base, &brush_mask));
 }
@@ -228,6 +230,7 @@ fn gpu_preview_engine_matches_cpu_within_delta_e_1_0() {
         contrast: 20.0,
         saturation: 15.0,
         temperature_shift: 12.0,
+        parametric: Default::default(),
     });
     advanced_masks.masks.local_masks.push(LocalMaskLayer {
         id: "lin_warm".to_string(),
@@ -244,6 +247,7 @@ fn gpu_preview_engine_matches_cpu_within_delta_e_1_0() {
         contrast: -10.0,
         saturation: -12.0,
         temperature_shift: -15.0,
+        parametric: Default::default(),
     });
 
     let mut overlay_masks = advanced_masks.clone();

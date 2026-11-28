@@ -105,6 +105,7 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
         feather: 0.5,
         invert: false,
         enabled: true,
+        parametric: Default::default(),
     };
 
     let mut target = DarkroomGradingState {

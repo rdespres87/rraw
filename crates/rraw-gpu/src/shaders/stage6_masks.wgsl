@@ -19,6 +19,10 @@ struct GpuMaskData {
     param_vec0: vec4<f32>,   // Linear: [start.x, start.y, end.x, end.y], Radial: [cx, cy, rx, ry], Param: [lum_min, lum_max, lum_feather, has_lum], SemanticAi: [cat_idx, invert, feather, 0]
     param_vec1: vec4<f32>,   // Linear: [0, invert, feather, 0], Radial: [rot_rad, invert, feather, 0], Param: [chroma_min, chroma_max, chroma_feather, has_chroma]
     param_vec2: vec4<f32>,   // Param: [hue_min, hue_max, hue_feather, has_hue]
+    param_luma: vec4<f32>,   // Nested L/C/h: [min, max, feather, enabled > 0.5]
+    param_chroma: vec4<f32>, // Nested L/C/h: [min, max, feather, enabled > 0.5]
+    param_hue: vec4<f32>,    // Nested L/C/h: [min, max, feather, enabled > 0.5]
+    param_mode: vec4<f32>,   // Nested L/C/h: [combine_mode (0=And, 1=Subtract), enabled > 0.5, 0, 0]
 };
 
 @group(0) @binding(0) var<uniform> params: Uniforms;
@@ -72,6 +76,74 @@ fn sample_semantic_bilinear(pos: vec2<f32>, cat_idx: u32, invert: bool, feather:
     } else {
         return clamp(shaped, 0.0, 1.0);
     }
+}
+
+fn rem_euclid_360(x: f32) -> f32 {
+    let m = x - 360.0 * floor(x / 360.0);
+    return select(m, 0.0, m >= 360.0);
+}
+
+fn eval_parametric_qualifier(mask: GpuMaskData, r: f32, g: f32, b: f32, y_aces: f32) -> f32 {
+    if (mask.param_mode.y <= 0.5) {
+        return 1.0;
+    }
+
+    var p: f32 = 1.0;
+
+    if (mask.param_luma.w > 0.5) {
+        let f = max(mask.param_luma.z, 1e-6);
+        let w_low = clamp((y_aces - (mask.param_luma.x - f)) / f, 0.0, 1.0);
+        let w_high = clamp(((mask.param_luma.y + f) - y_aces) / f, 0.0, 1.0);
+        p = p * w_low * w_high;
+    }
+
+    let rc = max(r, 0.0);
+    let gc = max(g, 0.0);
+    let bc = max(b, 0.0);
+    let max_c = max(rc, max(gc, bc));
+    let min_c = min(rc, min(gc, bc));
+    let delta = max_c - min_c;
+
+    if (mask.param_chroma.w > 0.5) {
+        var chroma: f32 = 0.0;
+        if (max_c > 1e-6) {
+            chroma = clamp(delta / max_c, 0.0, 1.0);
+        }
+        let f = max(mask.param_chroma.z, 1e-6);
+        let w_low = clamp((chroma - (mask.param_chroma.x - f)) / f, 0.0, 1.0);
+        let w_high = clamp(((mask.param_chroma.y + f) - chroma) / f, 0.0, 1.0);
+        p = p * w_low * w_high;
+    }
+
+    if (mask.param_hue.w > 0.5) {
+        if (delta <= 1e-6) {
+            p = 0.0;
+        } else if (abs(mask.param_hue.y - mask.param_hue.x) < 360.0 - 1e-3) {
+            var raw: f32;
+            if (abs(max_c - rc) < 1e-7) {
+                raw = (gc - bc) / delta;
+            } else if (abs(max_c - gc) < 1e-7) {
+                raw = (bc - rc) / delta + 2.0;
+            } else {
+                raw = (rc - gc) / delta + 4.0;
+            }
+            let h_deg = rem_euclid_360(raw * 60.0);
+            let min_h = rem_euclid_360(mask.param_hue.x);
+            let max_h = rem_euclid_360(mask.param_hue.y);
+            let span = select(360.0 - min_h + max_h, max_h - min_h, max_h >= min_h);
+            let half_span = span * 0.5;
+            let center = rem_euclid_360(min_h + half_span);
+            var diff = abs(h_deg - center);
+            if (diff > 180.0) {
+                diff = 360.0 - diff;
+            }
+            let dist_outside = max(diff - half_span, 0.0);
+            let w_h = 1.0 - clamp(dist_outside / max(mask.param_hue.z, 1e-4), 0.0, 1.0);
+            p = p * w_h;
+        }
+    }
+
+    return clamp(p, 0.0, 1.0);
 }
 
 @compute @workgroup_size(16, 16, 1)
@@ -176,6 +248,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let invert = mask.param_vec0.y > 0.5;
             let feather = mask.param_vec0.z;
             weight = sample_semantic_bilinear(pos, cat_idx, invert, feather);
+        }
+
+        if (mask.param_mode.y > 0.5) {
+            let pq = eval_parametric_qualifier(mask, r_in, g_in, b_in, y_aces);
+            if (mask.param_mode.x > 0.5) {
+                weight = clamp(weight * (1.0 - pq), 0.0, 1.0);
+            } else {
+                weight = clamp(weight * pq, 0.0, 1.0);
+            }
         }
 
         let w_eff = weight * mask.opacity;

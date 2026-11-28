@@ -75,7 +75,7 @@ fn test_masks_eval_adjustments_neutral() {
     let cfa = SignedCfaBuffer::default();
     let base = BaseRgbPreview::from_cfa(&cfa);
     let (ev, contrast, sat, temp) =
-        eval_all_mask_adjustments(&base.semantic_masks, &[], &[], 0.5, 0.5);
+        eval_all_mask_adjustments(&base.semantic_masks, &[], &[], 0.5, 0.5, [0.5, 0.5, 0.5]);
     assert_eq!(ev, 0.0);
     assert_eq!(contrast, 0.0);
     assert_eq!(sat, 0.0);
