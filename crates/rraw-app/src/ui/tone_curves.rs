@@ -139,6 +139,8 @@ impl RrawApp {
                 if ui.selectable_label(is_active, label).clicked() {
                     self.viewport.curve_editor.active_channel = ch;
                     self.viewport.curve_editor.dragging_point = None;
+                    self.layout_config.curve_active_channel = ch;
+                    self.layout_config.save();
                 }
             }
         });

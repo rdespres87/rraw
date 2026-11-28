@@ -195,97 +195,109 @@ impl RrawApp {
         }
 
         ui.add_space(6.0);
-        egui::CollapsingHeader::new(
-            egui::RichText::new(format!(
-                "{} ({})",
-                self.t(Key::ExifAllTagsDetailed),
-                photo.exif_tags.len()
-            ))
-            .strong()
-            .size(12.0)
-            .color(Color32::from_rgb(200, 215, 235)),
-        )
-        .id_salt("exif_detailed_tags_collapsing_header")
-        .default_open(true)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("🔎").size(11.0));
-                let filter_hint = self.t(Key::ExifFilterTags);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.library.exif_search_query)
-                        .hint_text(filter_hint)
-                        .desired_width(140.0),
-                );
-                if !self.library.exif_search_query.is_empty() && ui.small_button("✖").clicked() {
-                    self.library.exif_search_query.clear();
-                }
-            });
+        let mut exif_open = self.layout_config.exif_detailed_tags_open;
+        let mut exif_changed = false;
+        let title = egui::RichText::new(format!(
+            "{} ({})",
+            self.t(Key::ExifAllTagsDetailed),
+            photo.exif_tags.len()
+        ))
+        .strong()
+        .size(12.0)
+        .color(Color32::from_rgb(200, 215, 235));
+        let filter_hint = self.t(Key::ExifFilterTags);
 
-            ui.add_space(4.0);
-            let query = self.library.exif_search_query.to_lowercase();
-            let lang = self.layout_config.language;
-            let filtered_tags: Vec<&(String, String)> = photo
-                .exif_tags
-                .iter()
-                .filter(|(tag, val)| {
-                    let trans_tag = crate::i18n::translate_exif_tag(tag, lang);
-                    let trans_val = crate::i18n::translate_exif_val(val, lang);
-
-                    if query.is_empty() {
-                        const SUMMARY_TAGS: &[&str] = &[
-                            "Camera Make",
-                            "Camera Model",
-                            "Lens Model",
-                            "Lens Make",
-                            "ISO Sensitivity",
-                            "Aperture",
-                            "Exposure Time",
-                            "Shutter Speed",
-                            "Focal Length",
-                            "Exposure Bias",
-                            "Date/Time Original",
-                        ];
-                        !SUMMARY_TAGS.contains(&tag.as_str())
-                    } else {
-                        tag.to_lowercase().contains(&query)
-                            || trans_tag.to_lowercase().contains(&query)
-                            || val.to_lowercase().contains(&query)
-                            || trans_val.to_lowercase().contains(&query)
+        crate::ui::inspector::show_persisted_collapsing(
+            ui,
+            "exif_detailed_tags_collapsing_header",
+            title,
+            &mut exif_open,
+            &mut exif_changed,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("🔎").size(11.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.library.exif_search_query)
+                            .hint_text(filter_hint)
+                            .desired_width(140.0),
+                    );
+                    if !self.library.exif_search_query.is_empty() && ui.small_button("✖").clicked()
+                    {
+                        self.library.exif_search_query.clear();
                     }
-                })
-                .collect();
+                });
 
-            if filtered_tags.is_empty() {
-                ui.label(
-                    egui::RichText::new(crate::i18n::exif_no_matching_tags(lang))
-                        .small()
-                        .italics()
-                        .color(Color32::GRAY),
-                );
-            } else {
-                let detail_col_w = (max_val_w - 45.0).max(120.0);
-                egui::Grid::new("exif_all_tags_grid")
-                    .striped(true)
-                    .min_col_width(80.0)
-                    .max_col_width(detail_col_w)
-                    .show(ui, |ui| {
-                        for (tag, val) in filtered_tags {
-                            let trans_tag = crate::i18n::translate_exif_tag(tag, lang);
-                            let trans_val = crate::i18n::translate_exif_val(val, lang);
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(trans_tag).strong().size(11.0),
-                                )
-                                .wrap(),
-                            );
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(trans_val).size(11.0)).wrap(),
-                            )
-                            .on_hover_text(trans_val);
-                            ui.end_row();
+                ui.add_space(4.0);
+                let query = self.library.exif_search_query.to_lowercase();
+                let lang = self.layout_config.language;
+                let filtered_tags: Vec<&(String, String)> = photo
+                    .exif_tags
+                    .iter()
+                    .filter(|(tag, val)| {
+                        let trans_tag = crate::i18n::translate_exif_tag(tag, lang);
+                        let trans_val = crate::i18n::translate_exif_val(val, lang);
+
+                        if query.is_empty() {
+                            const SUMMARY_TAGS: &[&str] = &[
+                                "Camera Make",
+                                "Camera Model",
+                                "Lens Model",
+                                "Lens Make",
+                                "ISO Sensitivity",
+                                "Aperture",
+                                "Exposure Time",
+                                "Shutter Speed",
+                                "Focal Length",
+                                "Exposure Bias",
+                                "Date/Time Original",
+                            ];
+                            !SUMMARY_TAGS.contains(&tag.as_str())
+                        } else {
+                            tag.to_lowercase().contains(&query)
+                                || trans_tag.to_lowercase().contains(&query)
+                                || val.to_lowercase().contains(&query)
+                                || trans_val.to_lowercase().contains(&query)
                         }
-                    });
-            }
-        });
+                    })
+                    .collect();
+
+                if filtered_tags.is_empty() {
+                    ui.label(
+                        egui::RichText::new(crate::i18n::exif_no_matching_tags(lang))
+                            .small()
+                            .italics()
+                            .color(Color32::GRAY),
+                    );
+                } else {
+                    let detail_col_w = (max_val_w - 45.0).max(120.0);
+                    egui::Grid::new("exif_all_tags_grid")
+                        .striped(true)
+                        .min_col_width(80.0)
+                        .max_col_width(detail_col_w)
+                        .show(ui, |ui| {
+                            for (tag, val) in filtered_tags {
+                                let trans_tag = crate::i18n::translate_exif_tag(tag, lang);
+                                let trans_val = crate::i18n::translate_exif_val(val, lang);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(trans_tag).strong().size(11.0),
+                                    )
+                                    .wrap(),
+                                );
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(trans_val).size(11.0))
+                                        .wrap(),
+                                )
+                                .on_hover_text(trans_val);
+                                ui.end_row();
+                            }
+                        });
+                }
+            },
+        );
+        if exif_changed {
+            self.layout_config.exif_detailed_tags_open = exif_open;
+            self.layout_config.save();
+        }
     }
 }

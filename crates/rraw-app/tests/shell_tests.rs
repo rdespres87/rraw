@@ -1369,3 +1369,92 @@ fn test_layout_config_view_toggles_default_and_legacy_compat(
     assert_eq!(round_trip, hidden);
     Ok(())
 }
+
+#[test]
+fn app_layout_config_persists_open_sections_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    use app::AppLayoutConfig;
+
+    let mut cfg = AppLayoutConfig::default();
+    assert!(cfg.is_section_open(DarkroomSection::ExposureTone));
+    assert!(cfg.is_section_open(DarkroomSection::ToneCurves));
+    assert!(cfg.is_section_open(DarkroomSection::WhiteBalanceColor));
+    assert!(!cfg.is_section_open(DarkroomSection::Effects));
+
+    cfg.set_section_open(DarkroomSection::Effects, true);
+    cfg.set_section_open(DarkroomSection::Effects, true);
+    cfg.set_section_open(DarkroomSection::ToneCurves, false);
+    assert!(cfg.is_section_open(DarkroomSection::Effects));
+    assert!(!cfg.is_section_open(DarkroomSection::ToneCurves));
+    assert_eq!(
+        cfg.open_sections
+            .iter()
+            .filter(|s| **s == DarkroomSection::Effects)
+            .count(),
+        1
+    );
+
+    let json = serde_json::to_string(&cfg)?;
+    let restored: AppLayoutConfig = serde_json::from_str(&json)?;
+    assert_eq!(restored.open_sections, cfg.open_sections);
+    assert!(restored.is_section_open(DarkroomSection::Effects));
+    assert!(!restored.is_section_open(DarkroomSection::ToneCurves));
+    Ok(())
+}
+
+#[test]
+fn app_layout_config_legacy_json_without_open_sections_uses_defaults(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use app::AppLayoutConfig;
+
+    let legacy = r#"{"section_order":["ExposureTone"]}"#;
+    let restored: AppLayoutConfig = serde_json::from_str(legacy)?;
+    assert!(restored.is_section_open(DarkroomSection::ExposureTone));
+    assert!(restored.is_section_open(DarkroomSection::ToneCurves));
+    assert!(restored.is_section_open(DarkroomSection::WhiteBalanceColor));
+    assert!(!restored.is_section_open(DarkroomSection::Effects));
+    Ok(())
+}
+
+#[test]
+fn app_layout_config_persists_all_panel_toggles_and_filters_roundtrip(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use app::{AppLayoutConfig, CurveChannel, PickFilter, RatingFilter};
+
+    let cfg = AppLayoutConfig {
+        explorer_quick_access_open: false,
+        explorer_recent_folders_open: true,
+        exif_detailed_tags_open: false,
+        show_vectorscope: true,
+        clipping_highlights: true,
+        clipping_shadows: true,
+        curve_active_channel: CurveChannel::Red,
+        rating_filter: RatingFilter::MinStars(3),
+        pick_filter: PickFilter::PicksOnly,
+        label_filter: Some(rraw_core::ColorLabel::Blue),
+        ..AppLayoutConfig::default()
+    };
+
+    let json = serde_json::to_string(&cfg)?;
+    let back: AppLayoutConfig = serde_json::from_str(&json)?;
+    assert_eq!(back, cfg);
+    Ok(())
+}
+
+#[test]
+fn app_layout_config_legacy_json_defaults_new_ui_toggles() -> Result<(), Box<dyn std::error::Error>>
+{
+    use app::{AppLayoutConfig, CurveChannel, PickFilter, RatingFilter};
+
+    let cfg: AppLayoutConfig = serde_json::from_str(r#"{"section_order":[]}"#)?;
+    assert!(cfg.explorer_quick_access_open);
+    assert!(!cfg.explorer_recent_folders_open);
+    assert!(cfg.exif_detailed_tags_open);
+    assert!(!cfg.show_vectorscope);
+    assert!(!cfg.clipping_highlights);
+    assert!(!cfg.clipping_shadows);
+    assert_eq!(cfg.curve_active_channel, CurveChannel::CombinedRgb);
+    assert_eq!(cfg.rating_filter, RatingFilter::All);
+    assert_eq!(cfg.pick_filter, PickFilter::All);
+    assert!(cfg.label_filter.is_none());
+    Ok(())
+}

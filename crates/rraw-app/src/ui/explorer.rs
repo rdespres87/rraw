@@ -336,11 +336,23 @@ impl RrawApp {
         tree_root_to_set: &mut Option<PathBuf>,
     ) {
         let lang = self.lang();
-        egui::CollapsingHeader::new(crate::i18n::tc(lang, "Explorer.QuickAccess"))
-            .default_open(true)
-            .show(ui, |ui| {
+        let mut quick_open = self.layout_config.explorer_quick_access_open;
+        let mut recent_open = self.layout_config.explorer_recent_folders_open;
+        let mut quick_changed = false;
+        let mut recent_changed = false;
+        let pinned_folders = self.layout_config.pinned_folders.clone();
+        let recent_folders = self.layout_config.recent_folders.clone();
+        let quick_entries = self.library.folder_tree.quick_access_dirs().to_vec();
+        let mut unpin_path: Option<PathBuf> = None;
+
+        crate::ui::inspector::show_persisted_collapsing(
+            ui,
+            "explorer_quick_access_header",
+            crate::i18n::tc(lang, "Explorer.QuickAccess"),
+            &mut quick_open,
+            &mut quick_changed,
+            |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    let quick_entries = self.library.folder_tree.quick_access_dirs().to_vec();
                     for entry in quick_entries {
                         if ui
                             .button(format!("{} {}", entry.icon, entry.label))
@@ -351,9 +363,9 @@ impl RrawApp {
                         }
                     }
                 });
-                if !self.layout_config.pinned_folders.is_empty() {
+                if !pinned_folders.is_empty() {
                     ui.horizontal_wrapped(|ui| {
-                        for path in self.layout_config.pinned_folders.clone() {
+                        for path in pinned_folders {
                             let name = path
                                 .file_name()
                                 .and_then(|s| s.to_str())
@@ -368,21 +380,22 @@ impl RrawApp {
                                     .button(crate::i18n::tc(lang, "Explorer.UnpinFavorite"))
                                     .clicked()
                                 {
-                                    toggle_pinned_folder(
-                                        &mut self.layout_config.pinned_folders,
-                                        &path,
-                                    );
-                                    self.layout_config.save();
+                                    unpin_path = Some(path.clone());
                                 }
                             });
                         }
                     });
                 }
-                if !self.layout_config.recent_folders.is_empty() {
-                    egui::CollapsingHeader::new(crate::i18n::tc(lang, "Explorer.RecentFolders"))
-                        .show(ui, |ui| {
+                if !recent_folders.is_empty() {
+                    crate::ui::inspector::show_persisted_collapsing(
+                        ui,
+                        "explorer_recent_folders_header",
+                        crate::i18n::tc(lang, "Explorer.RecentFolders"),
+                        &mut recent_open,
+                        &mut recent_changed,
+                        |ui| {
                             ui.horizontal_wrapped(|ui| {
-                                for path in self.layout_config.recent_folders.clone() {
+                                for path in recent_folders {
                                     let name = path
                                         .file_name()
                                         .and_then(|s| s.to_str())
@@ -393,9 +406,22 @@ impl RrawApp {
                                     }
                                 }
                             });
-                        });
+                        },
+                    );
                 }
-            });
+            },
+        );
+
+        let mut layout_changed = quick_changed || recent_changed;
+        if let Some(path) = unpin_path {
+            toggle_pinned_folder(&mut self.layout_config.pinned_folders, &path);
+            layout_changed = true;
+        }
+        if layout_changed {
+            self.layout_config.explorer_quick_access_open = quick_open;
+            self.layout_config.explorer_recent_folders_open = recent_open;
+            self.layout_config.save();
+        }
     }
 
     fn render_folder_tree_node(

@@ -219,6 +219,10 @@ impl RrawApp {
             self.library.raw_only_filter,
         );
         if before != after {
+            self.layout_config.rating_filter = self.library.rating_filter;
+            self.layout_config.pick_filter = self.library.pick_filter;
+            self.layout_config.label_filter = self.library.label_filter;
+            self.layout_config.save();
             self.prune_selection_to_active_filter();
         }
     }

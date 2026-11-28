@@ -115,6 +115,9 @@ impl RrawApp {
         library.current_directory = Some(initial_dir.clone());
         library.directory_entries = initial_entries;
         library.raw_only_filter = raw_only_filter;
+        library.rating_filter = layout_config.rating_filter;
+        library.pick_filter = layout_config.pick_filter;
+        library.label_filter = layout_config.label_filter;
         library.view_mode = layout_config.view_mode;
         if let Some(sz) = layout_config.grid_thumb_size {
             library.grid_thumb_size = sz.clamp(130.0, 280.0);
@@ -136,6 +139,12 @@ impl RrawApp {
         }
         let left_panel_tab = layout_config.left_panel_tab;
 
+        let mut viewport = ViewportController::new();
+        viewport.show_vectorscope = layout_config.show_vectorscope;
+        viewport.clipping_overlay.highlights = layout_config.clipping_highlights;
+        viewport.clipping_overlay.shadows = layout_config.clipping_shadows;
+        viewport.curve_editor.active_channel = layout_config.curve_active_channel;
+
         let mut app = Self {
             headroom_provider,
             layout_config,
@@ -147,7 +156,7 @@ impl RrawApp {
             surface_format: SurfaceFormat::Rgba16Float,
             photo_cache: Vec::new(),
             session: PhotoSession::new(),
-            viewport: ViewportController::new(),
+            viewport,
             library,
             export: ExportBatchController::new(),
             workers,
@@ -237,6 +246,13 @@ impl RrawApp {
         self.layout_config = AppLayoutConfig::default();
         self.active_tool_family = self.layout_config.active_tool_family;
         self.active_tools_only = self.layout_config.active_tools_only;
+        self.viewport.show_vectorscope = self.layout_config.show_vectorscope;
+        self.viewport.clipping_overlay.highlights = self.layout_config.clipping_highlights;
+        self.viewport.clipping_overlay.shadows = self.layout_config.clipping_shadows;
+        self.viewport.curve_editor.active_channel = self.layout_config.curve_active_channel;
+        self.library.rating_filter = self.layout_config.rating_filter;
+        self.library.pick_filter = self.layout_config.pick_filter;
+        self.library.label_filter = self.layout_config.label_filter;
         self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::None);
         self.layout_config.save();
     }

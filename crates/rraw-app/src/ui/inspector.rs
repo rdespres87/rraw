@@ -7,6 +7,35 @@ use crate::i18n::Key;
 use crate::state::*;
 use crate::ui::sections;
 
+/// Renders a collapsible header whose open/collapsed state is persisted via `persisted_open`.
+pub(crate) fn show_persisted_collapsing(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    title: impl Into<egui::WidgetText>,
+    persisted_open: &mut bool,
+    changed: &mut bool,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        *persisted_open,
+    );
+    state.set_open(*persisted_open);
+    state
+        .show_header(ui, |ui| {
+            ui.label(title);
+        })
+        .body(body);
+    if let Some(reloaded) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id) {
+        if reloaded.is_open() != *persisted_open {
+            *persisted_open = reloaded.is_open();
+            *changed = true;
+        }
+    }
+}
+
 impl RrawApp {
     /// Returns true if a darkroom section contains non-default adjustment values.
     #[must_use]
@@ -356,27 +385,23 @@ impl RrawApp {
         let header_title = egui::RichText::new(section.title_lang(cur_lang)).strong();
 
         let is_specific_family = self.active_tool_family != ToolFamily::All;
-        let default_open = is_specific_family
-            || matches!(
-                section,
-                DarkroomSection::ExposureTone
-                    | DarkroomSection::ToneCurves
-                    | DarkroomSection::WhiteBalanceColor
-            );
+        let persisted_open = self.layout_config.is_section_open(section);
 
         egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(20, 22, 27))
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
-                let id = ui.make_persistent_id(format!("sec_{:?}", section));
+                let id = ui.make_persistent_id(format!("sec_{section:?}"));
                 let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
                     ui.ctx(),
                     id,
-                    default_open,
+                    persisted_open,
                 );
-                if is_specific_family {
-                    state.set_open(true);
-                }
+                state.set_open(if is_specific_family {
+                    true
+                } else {
+                    persisted_open
+                });
                 let is_section_open = state.is_open();
                 if section == DarkroomSection::AiSemanticMasks && !is_section_open {
                     self.session.grading.masks.active_brush_mask_idx = None;
@@ -431,6 +456,18 @@ impl RrawApp {
                         let out = self.render_darkroom_section_body(ui, section, cur_lang);
                         self.apply_section_output(ui, section, pre_edit_grading, pointer_down, out);
                     });
+
+                if !is_specific_family {
+                    if let Some(updated) =
+                        egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
+                    {
+                        let now_open = updated.is_open();
+                        if now_open != persisted_open {
+                            self.layout_config.set_section_open(section, now_open);
+                            self.layout_config.save();
+                        }
+                    }
+                }
             });
 
         if self.session.needs_preview_update {

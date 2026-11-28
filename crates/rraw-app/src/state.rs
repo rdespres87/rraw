@@ -22,7 +22,7 @@ pub enum LeftPanelTab {
 }
 
 /// Active channel in the interactive tone curve editor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CurveChannel {
     #[default]
     CombinedRgb,
@@ -71,7 +71,7 @@ pub enum AppViewMode {
 }
 
 /// Culling pick filter applied to filmstrip and lighttable grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PickFilter {
     #[default]
     All,
@@ -104,7 +104,7 @@ pub fn color_label_matches(
 }
 
 /// Rating filter applied to bottom filmstrip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RatingFilter {
     #[default]
     All,
@@ -509,6 +509,39 @@ pub struct AppLayoutConfig {
     /// Persisted main window inner height in logical points.
     #[serde(default)]
     pub window_height: Option<f32>,
+    /// Persisted open Darkroom inspector sections across language switches and restarts.
+    #[serde(default = "default_open_sections")]
+    pub open_sections: Vec<DarkroomSection>,
+    /// Persisted open/collapsed state of Explorer Quick Access section.
+    #[serde(default = "default_true")]
+    pub explorer_quick_access_open: bool,
+    /// Persisted open/collapsed state of Explorer Recent Folders section.
+    #[serde(default)]
+    pub explorer_recent_folders_open: bool,
+    /// Persisted open/collapsed state of EXIF Detailed Tags section.
+    #[serde(default = "default_true")]
+    pub exif_detailed_tags_open: bool,
+    /// Persisted toggle between Histogram (`false`) and Vectorscope (`true`).
+    #[serde(default)]
+    pub show_vectorscope: bool,
+    /// Persisted highlight clipping overlay toggle.
+    #[serde(default)]
+    pub clipping_highlights: bool,
+    /// Persisted shadow clipping overlay toggle.
+    #[serde(default)]
+    pub clipping_shadows: bool,
+    /// Persisted active tone curve channel tab.
+    #[serde(default)]
+    pub curve_active_channel: CurveChannel,
+    /// Persisted filmstrip/grid star rating filter.
+    #[serde(default)]
+    pub rating_filter: RatingFilter,
+    /// Persisted filmstrip/grid pick culling filter.
+    #[serde(default)]
+    pub pick_filter: PickFilter,
+    /// Persisted filmstrip/grid color label filter.
+    #[serde(default)]
+    pub label_filter: Option<rraw_core::ColorLabel>,
 }
 
 const fn default_true() -> bool {
@@ -517,6 +550,14 @@ const fn default_true() -> bool {
 
 const fn default_left_panel_width() -> u16 {
     320
+}
+
+fn default_open_sections() -> Vec<DarkroomSection> {
+    vec![
+        DarkroomSection::ExposureTone,
+        DarkroomSection::ToneCurves,
+        DarkroomSection::WhiteBalanceColor,
+    ]
 }
 
 impl Default for AppLayoutConfig {
@@ -546,11 +587,38 @@ impl Default for AppLayoutConfig {
             grid_thumb_size: None,
             window_width: None,
             window_height: None,
+            open_sections: default_open_sections(),
+            explorer_quick_access_open: true,
+            explorer_recent_folders_open: false,
+            exif_detailed_tags_open: true,
+            show_vectorscope: false,
+            clipping_highlights: false,
+            clipping_shadows: false,
+            curve_active_channel: CurveChannel::CombinedRgb,
+            rating_filter: RatingFilter::All,
+            pick_filter: PickFilter::All,
+            label_filter: None,
         }
     }
 }
 
 impl AppLayoutConfig {
+    /// Returns whether `section` is persisted as open in the inspector.
+    #[must_use]
+    pub fn is_section_open(&self, section: DarkroomSection) -> bool {
+        self.open_sections.contains(&section)
+    }
+
+    /// Updates the persisted open/collapsed state of `section` without duplicates.
+    pub fn set_section_open(&mut self, section: DarkroomSection, open: bool) {
+        if open {
+            if !self.open_sections.contains(&section) {
+                self.open_sections.push(section);
+            }
+        } else {
+            self.open_sections.retain(|s| *s != section);
+        }
+    }
     #[must_use]
     pub fn config_path() -> Option<PathBuf> {
         std::env::var_os("HOME").map(|h| {
@@ -585,6 +653,12 @@ impl AppLayoutConfig {
                 order.push(s);
             }
         }
+        let mut open_sections = Vec::with_capacity(loaded.open_sections.len());
+        for s in loaded.open_sections {
+            if s != DarkroomSection::LegacyOther && !open_sections.contains(&s) {
+                open_sections.push(s);
+            }
+        }
         Self {
             section_order: order,
             active_tool_family: loaded.active_tool_family,
@@ -610,6 +684,17 @@ impl AppLayoutConfig {
             grid_thumb_size: loaded.grid_thumb_size,
             window_width: loaded.window_width,
             window_height: loaded.window_height,
+            open_sections,
+            explorer_quick_access_open: loaded.explorer_quick_access_open,
+            explorer_recent_folders_open: loaded.explorer_recent_folders_open,
+            exif_detailed_tags_open: loaded.exif_detailed_tags_open,
+            show_vectorscope: loaded.show_vectorscope,
+            clipping_highlights: loaded.clipping_highlights,
+            clipping_shadows: loaded.clipping_shadows,
+            curve_active_channel: loaded.curve_active_channel,
+            rating_filter: loaded.rating_filter,
+            pick_filter: loaded.pick_filter,
+            label_filter: loaded.label_filter,
         }
     }
 
