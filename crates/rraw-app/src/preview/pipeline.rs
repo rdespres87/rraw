@@ -670,6 +670,128 @@ impl<'a> PreparedGradingFrame<'a> {
         }
     }
 
+    /// Bilinearly samples the pre-Stage-5 linear buffer at a normalized UV coordinate.
+    #[must_use]
+    fn sample_pre_stage5_bilinear_uv(&self, uv: [f32; 2]) -> [f32; 3] {
+        let w = self.geometry.preview_w;
+        let h = self.geometry.preview_h;
+        if w == 0 || h == 0 {
+            return [0.0; 3];
+        }
+        let u = uv[0].clamp(0.0, 1.0);
+        let v = uv[1].clamp(0.0, 1.0);
+        let fx = (u * w as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+        let fy = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+        let x0 = fx.floor() as usize;
+        let y0 = fy.floor() as usize;
+        let x1 = (x0 + 1).min(w - 1);
+        let y1 = (y0 + 1).min(h - 1);
+        let tx = fx - x0 as f32;
+        let ty = fy - y0 as f32;
+        let c00 = self.evaluate_pre_stage5_linear(x0, y0);
+        let c10 = self.evaluate_pre_stage5_linear(x1, y0);
+        let c01 = self.evaluate_pre_stage5_linear(x0, y1);
+        let c11 = self.evaluate_pre_stage5_linear(x1, y1);
+        let mut out = [0.0_f32; 3];
+        for c in 0..3 {
+            let top = c00[c] + (c10[c] - c00[c]) * tx;
+            let bot = c01[c] + (c11[c] - c01[c]) * tx;
+            out[c] = top + (bot - top) * ty;
+        }
+        out
+    }
+
+    /// Evaluates enabled spot heal/clone patches matching `spot_heal.wgsl`.
+    #[must_use]
+    fn evaluate_pre_stage5_with_spots(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        base_rgb: [f32; 3],
+    ) -> [f32; 3] {
+        let pw = self.geometry.preview_w;
+        let ph = self.geometry.preview_h;
+        if self.grading.masks.spots.is_empty()
+            || !self.grading.masks.spots.iter().any(|s| s.enabled)
+            || pw == 0
+            || ph == 0
+        {
+            return base_rgb;
+        }
+        let u = (orig_x + 0.5) / pw as f32;
+        let v = (orig_y + 0.5) / ph as f32;
+        let aspect = pw as f32 / (ph as f32).max(1.0);
+        let mut color = base_rgb;
+        for spot in self
+            .grading
+            .masks
+            .spots
+            .iter()
+            .filter(|s| s.enabled)
+            .take(64)
+        {
+            let dx = (u - spot.target_uv[0]) * aspect;
+            let dy = v - spot.target_uv[1];
+            let dist = dx.hypot(dy);
+            if dist < spot.radius && spot.radius > 1e-5 {
+                let r_inner = spot.radius * (1.0 - spot.feather.clamp(0.0, 1.0));
+                let w = if dist <= r_inner {
+                    1.0
+                } else {
+                    let t =
+                        ((spot.radius - dist) / (spot.radius - r_inner).max(1e-5)).clamp(0.0, 1.0);
+                    t * t * (3.0 - 2.0 * t)
+                };
+                let src_uv = [
+                    (spot.source_uv[0] + u - spot.target_uv[0]).clamp(0.0, 1.0),
+                    (spot.source_uv[1] + v - spot.target_uv[1]).clamp(0.0, 1.0),
+                ];
+                let src_rgb = self.sample_pre_stage5_bilinear_uv(src_uv);
+                match spot.mode {
+                    rraw_core::SpotMode::Clone => {
+                        for c in 0..3 {
+                            color[c] = color[c] * (1.0 - w) + src_rgb[c] * w;
+                        }
+                    }
+                    rraw_core::SpotMode::Heal => {
+                        let r_ring = (spot.radius * 1.15).min(0.49);
+                        let mut tgt_mean = [0.0_f32; 3];
+                        let mut src_mean = [0.0_f32; 3];
+                        for k in 0..8 {
+                            let ang = k as f32 * std::f32::consts::FRAC_PI_4;
+                            let rdx = ang.cos() * r_ring / aspect;
+                            let rdy = ang.sin() * r_ring;
+                            let tgt_uv = [
+                                (spot.target_uv[0] + rdx).clamp(0.0, 1.0),
+                                (spot.target_uv[1] + rdy).clamp(0.0, 1.0),
+                            ];
+                            let suv = [
+                                (spot.source_uv[0] + rdx).clamp(0.0, 1.0),
+                                (spot.source_uv[1] + rdy).clamp(0.0, 1.0),
+                            ];
+                            let tgt = self.sample_pre_stage5_bilinear_uv(tgt_uv);
+                            let src = self.sample_pre_stage5_bilinear_uv(suv);
+                            for c in 0..3 {
+                                tgt_mean[c] += tgt[c] * 0.125;
+                                src_mean[c] += src[c] * 0.125;
+                            }
+                        }
+                        for c in 0..3 {
+                            let raw_gain = tgt_mean[c] / src_mean[c].max(1e-4);
+                            let gain = if raw_gain.is_finite() {
+                                raw_gain.clamp(0.25, 4.0)
+                            } else {
+                                1.0
+                            };
+                            color[c] = color[c] * (1.0 - w) + (src_rgb[c] * gain) * w;
+                        }
+                    }
+                }
+            }
+        }
+        [color[0].max(0.0), color[1].max(0.0), color[2].max(0.0)]
+    }
+
     /// Evaluates the pre-Stage-5 linear RGB value at `(px, py)` including optical lens distortion,
     /// radial vignetting, geometric warp (rotation, flip, keystone), white balance, exposure,
     /// camera-to-sRGB matrix, Smart Lighting gain map, and shadows/highlights/blacks tonal shift.
@@ -718,7 +840,9 @@ impl<'a> PreparedGradingFrame<'a> {
         let u = &self.uniforms;
         let (sample_idx, v_mult, u_norm, v_norm) =
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
-        let [r_toned, g_toned, b_toned] = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
+        let base_toned = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
+        let [r_toned, g_toned, b_toned] =
+            self.evaluate_pre_stage5_with_spots(orig_x, orig_y, base_toned);
         let [r_cb, g_cb, b_cb] = if !self.grading.color.color_balance.is_neutral() {
             let [r, g, b] = rraw_core::apply_color_balance_acescg(
                 [r_toned, g_toned, b_toned],

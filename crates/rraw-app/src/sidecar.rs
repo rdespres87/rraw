@@ -46,6 +46,8 @@ pub struct SidecarRecipe {
     #[serde(default)]
     pub local_masks: Vec<LocalMaskLayer>,
     #[serde(default)]
+    pub spots: Vec<rraw_core::SpotPatch>,
+    #[serde(default)]
     pub soft_proof: rraw_color::SoftProofConfig,
     #[serde(default)]
     pub smart_lighting: rraw_core::SmartLightingParams,
@@ -89,6 +91,7 @@ impl SidecarRecipe {
             custom_lut_strength: grading.custom_clut.as_ref().map_or(1.0, |c| c.strength),
             semantic_masks: grading.masks.semantic_masks.clone(),
             local_masks: grading.masks.local_masks.clone(),
+            spots: grading.masks.spots.clone(),
             soft_proof: grading.soft_proof,
             smart_lighting: grading.smart_lighting.clone(),
         }
@@ -126,6 +129,7 @@ impl SidecarRecipe {
         }
         grading.masks.semantic_masks = self.semantic_masks.clone();
         grading.masks.local_masks = self.local_masks.clone();
+        grading.masks.spots = self.spots.clone();
         grading.soft_proof = self.soft_proof;
         grading.smart_lighting = self.smart_lighting.clone();
         if let Some(ref pid) = self.preset {

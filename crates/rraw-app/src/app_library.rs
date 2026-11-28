@@ -311,6 +311,10 @@ impl RrawApp {
             self.session.grading.masks.active_brush_mask_idx = None;
             self.status_message = self.t(Key::EscapeBrushDeactivated).to_string();
             true
+        } else if self.session.grading.masks.spot_tool_active {
+            self.session.grading.masks.spot_tool_active = false;
+            self.status_message = self.t(Key::EscapeSpotDeactivated).to_string();
+            true
         } else if !self.library.selected_photos.is_empty() {
             let prev = self.library.selected_photos.len();
             self.library.selected_photos.clear();

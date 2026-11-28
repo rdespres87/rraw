@@ -14,13 +14,16 @@ pub struct MaskGradingState {
     pub local_masks: Vec<LocalMaskLayer>,
     pub show_local_mask_overlay: Option<usize>,
     pub active_brush_mask_idx: Option<usize>,
+    pub spots: Vec<rraw_core::SpotPatch>,
+    pub active_spot_idx: Option<usize>,
+    pub spot_tool_active: bool,
 }
 
 impl MaskGradingState {
-    /// Returns true if no semantic or local mask layers are configured.
+    /// Returns true if no semantic, local mask layers, or spot patches are configured.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.semantic_masks.is_empty() && self.local_masks.is_empty()
+        self.semantic_masks.is_empty() && self.local_masks.is_empty() && self.spots.is_empty()
     }
 
     /// Returns a mutable reference to the semantic mask layer for `category`, creating it if absent.

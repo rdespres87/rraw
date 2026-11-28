@@ -188,8 +188,8 @@ fn app_layout_config_serialization_roundtrips() {
 fn test_tool_family_categorization_and_palette_grouping() {
     use app::{DarkroomSection, ToolFamily};
 
-    // DarkroomSection::ALL must contain exactly 12 modules including ToneCurves and Effects
-    assert_eq!(DarkroomSection::ALL.len(), 12);
+    // DarkroomSection::ALL must contain exactly 13 modules including Spots, ToneCurves, and Effects
+    assert_eq!(DarkroomSection::ALL.len(), 13);
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::ToneCurves));
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::ExposureTone));
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::Effects));
@@ -251,7 +251,7 @@ fn test_layout_config_family_and_active_tools_persistence() -> Result<(), Box<dy
 
     assert_eq!(restored.active_tool_family, ToolFamily::Light);
     assert!(restored.active_tools_only);
-    assert_eq!(restored.section_order.len(), 12);
+    assert_eq!(restored.section_order.len(), 13);
 
     // Verify sections matching the Light family
     let light_sections: Vec<_> = restored

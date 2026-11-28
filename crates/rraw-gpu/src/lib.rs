@@ -9,6 +9,7 @@ pub mod fused;
 pub mod pipeline;
 pub mod profiler;
 pub mod roi;
+pub mod spot;
 pub mod stage3;
 pub mod stage4;
 pub mod stage5;
@@ -25,6 +26,7 @@ pub use fused::{
 pub use pipeline::{Stage1Params, Stage1Pipeline, Stage2Params, Stage2Pipeline};
 pub use profiler::{GpuPipelineProfiler, PipelineDispatchContext, RawSensorFrame};
 pub use roi::{expand_roi_with_halo, RoiWindow};
+pub use spot::{SpotParams, SpotPipeline};
 pub use stage3::{Stage3Params, Stage3RlPipeline};
 pub use stage4::{Stage4Params, Stage4WarpPipeline};
 pub use stage5::{Stage5Params, Stage5Pipeline};

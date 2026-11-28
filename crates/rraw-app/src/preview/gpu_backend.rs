@@ -9,8 +9,8 @@ use rayon::prelude::*;
 use rraw_color::DisplayTransform;
 use rraw_core::{ExecutionBackend, PipelineStageId, PipelineTiming, StageTimer};
 use rraw_gpu::{
-    FusedPreviewRequest, GpuContext, GpuError, SemanticMaskPass, Stage5Params, Stage5Pipeline,
-    Stage6Params, Stage6Pipeline, Stage7Params, Stage7Pipeline,
+    FusedPreviewRequest, GpuContext, GpuError, SemanticMaskPass, SpotParams, SpotPipeline,
+    Stage5Params, Stage5Pipeline, Stage6Params, Stage6Pipeline, Stage7Params, Stage7Pipeline,
 };
 
 use super::pipeline::{render_preview_from_base_profiled, PreparedGradingFrame};
@@ -106,6 +106,7 @@ pub fn can_use_gpu_fast_path(base: &BaseRgbPreview, grading: &DarkroomGradingSta
 struct CachedGpuPipelines {
     ctx: GpuContext,
     adapter_name: String,
+    spot: SpotPipeline,
     stage5: Stage5Pipeline,
     stage6: Stage6Pipeline,
     stage7: Stage7Pipeline,
@@ -248,12 +249,14 @@ impl GpuPreviewEngine {
 fn init_cached_pipelines() -> Result<CachedGpuPipelines, GpuError> {
     let ctx = GpuContext::new_headless()?;
     let adapter_name = ctx.adapter().get_info().name;
+    let spot = SpotPipeline::new(&ctx)?;
     let stage5 = Stage5Pipeline::new(&ctx)?;
     let stage6 = Stage6Pipeline::new(&ctx)?;
     let stage7 = Stage7Pipeline::new(&ctx)?;
     Ok(CachedGpuPipelines {
         ctx,
         adapter_name,
+        spot,
         stage5,
         stage6,
         stage7,
@@ -352,8 +355,19 @@ fn execute_gpu_preview_stages(
         height: height_u32,
         headroom: safe_headroom,
     };
+    let spot_params = grading
+        .masks
+        .spots
+        .iter()
+        .any(|s| s.enabled)
+        .then(|| SpotParams {
+            width: width_u32,
+            height: height_u32,
+            spots: grading.masks.spots.clone(),
+        });
     let fused_req = FusedPreviewRequest {
         linear_rgb: &linear_rgb,
+        stage_spots: spot_params.as_ref().map(|p| (&pipes.spot, p)),
         stage5: s5_params.as_ref(),
         stage6: s6_params.as_ref().map(|p| (p, sem_pass)),
         stage7: s7_params,

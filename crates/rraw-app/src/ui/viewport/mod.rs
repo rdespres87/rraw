@@ -9,6 +9,7 @@ pub mod hud;
 pub mod interaction;
 pub mod perspective_tools;
 pub mod split_compare;
+pub mod spot_overlay;
 
 use crate::app::RrawApp;
 use crate::i18n::{Key, Language};
@@ -62,10 +63,12 @@ impl RrawApp {
 
                     let resp = ui.allocate_rect(available_rect, egui::Sense::click_and_drag());
                     let is_brush_active = self.is_freehand_brush_active();
+                    let is_spot_active = self.session.grading.masks.spot_tool_active;
                     let is_tool_active = self.viewport.geometry_tools.horizon_active
                         || self.viewport.geometry_tools.parallel_phase
                             != ParallelToolPhase::Inactive
-                        || is_brush_active;
+                        || is_brush_active
+                        || is_spot_active;
 
                     if is_brush_active {
                         interaction::handle_brush_radius_shortcuts(ui, &mut self.session.grading);
@@ -265,6 +268,28 @@ impl RrawApp {
             preview_rect,
             language: cur_lang,
         };
+
+        if self.session.grading.masks.spot_tool_active && !brush_ctx.is_panning_override {
+            let spot_out = spot_overlay::handle_spot_overlay(
+                ui,
+                resp,
+                painter,
+                preview_rect,
+                &mut self.session.grading.masks.spots,
+                &mut self.session.grading.masks.active_spot_idx,
+            );
+            if spot_out.needs_preview_update {
+                self.session.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+            if spot_out.save_sidecar {
+                self.session.sidecar_dirty = true;
+            }
+            if resp.secondary_clicked() {
+                self.session.grading.masks.spot_tool_active = false;
+                self.status_message = self.t(Key::EscapeSpotDeactivated).to_string();
+            }
+        }
 
         if self.session.grading.geometry.crop_enabled && self.viewport.crop.is_editing {
             let mut crop_state = crop_overlay::CropToolState {

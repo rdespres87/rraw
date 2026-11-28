@@ -706,3 +706,44 @@ fn parametric_qualifier_serde_backwards_compat() -> Result<(), Box<dyn std::erro
     assert!(!mask.parametric.is_active());
     Ok(())
 }
+
+#[test]
+fn spot_patch_serde_roundtrip_and_legacy_default() -> Result<(), Box<dyn std::error::Error>> {
+    use rraw_core::{SpotMode, SpotPatch, Stage4OpticsParams};
+
+    let legacy_params: Stage4OpticsParams = serde_json::from_str(
+        r#"{
+            "distortion_k1": 0.0,
+            "distortion_k2": 0.0,
+            "lateral_ca_red": 0.0,
+            "lateral_ca_blue": 0.0,
+            "vignette_amount": 0.0,
+            "vignette_radius": 1.0,
+            "lens_profile_name": null
+        }"#,
+    )?;
+    assert!(legacy_params.spots.is_empty());
+
+    let heal = SpotPatch::new("spot-1", [0.25, 0.75], [0.35, 0.70], 0.03);
+    assert_eq!(heal.mode, SpotMode::Heal);
+    assert!(heal.enabled);
+
+    let clone = SpotPatch {
+        id: "spot-2".to_string(),
+        target_uv: [0.6, 0.4],
+        source_uv: [0.5, 0.4],
+        radius: 0.02,
+        feather: 0.25,
+        mode: SpotMode::Clone,
+        enabled: false,
+    };
+
+    let params = Stage4OpticsParams {
+        spots: vec![heal, clone],
+        ..Stage4OpticsParams::default()
+    };
+    let serialized = serde_json::to_string(&params)?;
+    let roundtrip: Stage4OpticsParams = serde_json::from_str(&serialized)?;
+    assert_eq!(roundtrip, params);
+    Ok(())
+}

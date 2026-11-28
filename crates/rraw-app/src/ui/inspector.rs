@@ -78,7 +78,11 @@ impl RrawApp {
                     || (self.session.grading.optics.vignette_amount - 50.0).abs() > 0.01
             }
             DarkroomSection::Effects => self.session.grading.effects.is_active(),
-            DarkroomSection::AiSemanticMasks => !self.session.grading.masks.is_empty(),
+            DarkroomSection::Spots => !self.session.grading.masks.spots.is_empty(),
+            DarkroomSection::AiSemanticMasks => {
+                !self.session.grading.masks.semantic_masks.is_empty()
+                    || !self.session.grading.masks.local_masks.is_empty()
+            }
             DarkroomSection::Timelapse => false,
             DarkroomSection::LegacyOther => false,
         }
@@ -163,6 +167,11 @@ impl RrawApp {
             }
             DarkroomSection::Effects => {
                 self.session.grading.effects = EffectsGradingParams::default();
+            }
+            DarkroomSection::Spots => {
+                self.session.grading.masks.spots.clear();
+                self.session.grading.masks.active_spot_idx = None;
+                self.session.grading.masks.spot_tool_active = false;
             }
             DarkroomSection::AiSemanticMasks => {
                 self.session.grading.masks.semantic_masks.clear();
@@ -441,8 +450,12 @@ impl RrawApp {
         let prev_horizon = self.viewport.geometry_tools.horizon_active;
         let prev_phase = self.viewport.geometry_tools.parallel_phase;
         let prev_brush = self.session.grading.masks.active_brush_mask_idx;
+        let prev_spot = self.session.grading.masks.spot_tool_active;
         let result = f(self);
         self.reconcile_canvas_tool_transitions(prev_crop, prev_horizon, prev_phase, prev_brush);
+        if !prev_spot && self.session.grading.masks.spot_tool_active {
+            self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::SpotTool);
+        }
         result
     }
 
@@ -466,6 +479,15 @@ impl RrawApp {
                 &mut self.session.grading.tone,
                 cur_lang,
             ),
+            DarkroomSection::Spots => self.with_canvas_tool_reconcile(|app| {
+                let mut spot_ctx = sections::spots::SpotUiContext {
+                    spots: &mut app.session.grading.masks.spots,
+                    active_spot_idx: &mut app.session.grading.masks.active_spot_idx,
+                    spot_tool_active: &mut app.session.grading.masks.spot_tool_active,
+                    language: cur_lang,
+                };
+                sections::spots::render(ui, &mut spot_ctx)
+            }),
             DarkroomSection::AiSemanticMasks => self.with_canvas_tool_reconcile(|app| {
                 let mut mask_ctx = sections::masks::MaskUiContext {
                     local_masks: &mut app.session.grading.masks.local_masks,

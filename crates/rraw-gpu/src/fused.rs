@@ -7,14 +7,16 @@ use std::sync::mpsc;
 
 use crate::context::GpuContext;
 use crate::error::GpuError;
+use crate::spot::{SpotParams, SpotPipeline};
 use crate::stage5::{Stage5Params, Stage5Pipeline};
 use crate::stage6::{SemanticMaskPass, Stage6IoBuffers, Stage6Params, Stage6Pipeline};
 use crate::stage7::{Stage7IoBuffers, Stage7Params, Stage7Pipeline};
 
-/// Request describing a fused Stages 5 → 6 → 7 preview execution on GPU.
-#[derive(Debug, Clone, Copy)]
+/// Request describing a fused (optional Spots →) Stages 5 → 6 → 7 preview execution on GPU.
+#[derive(Clone, Copy)]
 pub struct FusedPreviewRequest<'a> {
     pub linear_rgb: &'a [f32],
+    pub stage_spots: Option<(&'a SpotPipeline, &'a SpotParams)>,
     pub stage5: Option<&'a Stage5Params>,
     pub stage6: Option<(&'a Stage6Params, Option<SemanticMaskPass<'a>>)>,
     pub stage7: Stage7Params,
@@ -282,9 +284,19 @@ pub fn execute_stages5_to_7_fused_with_workspace(
 
     let mut active_is_b = false;
 
-    if let Some(s5) = req.stage5 {
-        stage5.encode_into(ctx, &mut encoder, &bufs.buf_a, &bufs.buf_b, s5);
+    if let Some((spot_pipe, spot_params)) = req.stage_spots {
+        spot_pipe.encode_into(ctx, &mut encoder, &bufs.buf_a, &bufs.buf_b, spot_params)?;
         active_is_b = true;
+    }
+
+    if let Some(s5) = req.stage5 {
+        let (in_buf, out_buf) = if active_is_b {
+            (&bufs.buf_b, &bufs.buf_a)
+        } else {
+            (&bufs.buf_a, &bufs.buf_b)
+        };
+        stage5.encode_into(ctx, &mut encoder, in_buf, out_buf, s5);
+        active_is_b = !active_is_b;
     }
 
     if let Some((s6, sem)) = req.stage6 {
@@ -420,6 +432,7 @@ mod tests {
 
         let req = FusedPreviewRequest {
             linear_rgb: &linear,
+            stage_spots: None,
             stage5: Some(&s5_params),
             stage6: Some((&s6_params, None)),
             stage7: s7_params,

@@ -379,12 +379,13 @@ pub enum DarkroomSection {
     DetailDenoise,
     OpticalCorrections,
     Effects,
+    Spots,
     #[serde(other)]
     LegacyOther,
 }
 
 impl DarkroomSection {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ExposureTone,
         Self::ToneCurves,
         Self::WhiteBalanceColor,
@@ -395,6 +396,7 @@ impl DarkroomSection {
         Self::Geometry,
         Self::OpticalCorrections,
         Self::Effects,
+        Self::Spots,
         Self::AiSemanticMasks,
         Self::Timelapse,
     ];
@@ -408,7 +410,7 @@ impl DarkroomSection {
             Self::Crop | Self::Straighten | Self::Geometry | Self::OpticalCorrections => {
                 ToolFamily::Geometry
             }
-            Self::AiSemanticMasks => ToolFamily::LocalMasks,
+            Self::AiSemanticMasks | Self::Spots => ToolFamily::LocalMasks,
             Self::Timelapse => ToolFamily::Timelapse,
             Self::LegacyOther => ToolFamily::All,
         }
@@ -429,6 +431,7 @@ impl DarkroomSection {
             Self::DetailDenoise => Key::SectionDetailDenoise.translate(lang),
             Self::OpticalCorrections => Key::SectionOpticalCorrections.translate(lang),
             Self::Effects => Key::SectionEffects.translate(lang),
+            Self::Spots => Key::SectionSpots.translate(lang),
             Self::LegacyOther => "Autre",
         }
     }

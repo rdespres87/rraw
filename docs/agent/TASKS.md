@@ -369,6 +369,17 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **Phase 5 (`f6cc61d`, `rraw-app`)**: **Horizontal Keystone Auto-Detection (2-Parallel-Lines Tool)** — auto-detect horizontal (`|dx| > |dy|`) vs vertical orientation in `perspective_tools.rs` (`ParallelCorrectionAxis`, `ParallelLinesCorrection`), updating `geometry.keystone_horizontal` + `rotation_degrees` while preserving `keystone_vertical`, updating status banner (`Keystone H` / `Keystone V`), +6 unit tests (**449 tests / 95 suites**).
 - [x] **Phase 6 (`docs`, `README.md`, `.github/workflows/ci.yml`)**: Agent docs sync (`SESSION_STATE.md`, `TASKS.md`, `HANDOFF.md`), `README.md` sync, CI `coverage-core` fix for GPU-less `macos-latest` VMs (`>= 82%` on 4 CPU core crates, verified **82.72%**; full 5-crate bare-metal Metal coverage verified **86.42%**), and full `v0.2.0` CI validation.
 
+---
+
+## Phase 28 — Workflow & Feature Expansion (`v0.5+` Roadmap)
+- [x] **W5.4 (`rraw-app`, `rraw-export`, `rraw-gpu`)**: Export Resize (`ExportResizeMode`) & ACEScg Vectorscope (`6c08e45`, `4efbb8a`, `76f8f46`).
+- [x] **W5.2 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: 3-Way Color Balance (`Shadows / Midtones / Highlights` in ACEScg) (`a7e4379`, `129045c`).
+- [x] **UI Fix (`2f86460`, `rraw-app`)**: Left/Right Side-Panel Width Lock & EXIF Value Wrapping.
+- [x] **W5.3 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: Nested ACEScg Parametric L/C/h Masking on Stage 6 Local Layers & Persistent `FusedWorkspace` (`c78868e`, `1ced30d`).
+- [x] **W5.1 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: Non-Destructive Spot Removal / Healing (`SpotPatch { Heal | Clone }` post-warp / pre-Stage-5, sidecar persistence, interactive viewport tool, i18n).
+- [ ] **UX Backlog — ACEScg L/C/h Eyedropper / Hue Picker (`rraw-app`)**: Interactive viewport eyedropper to sample `(L, C, h)` in ACEScg and auto-populate `ParametricQualifier` ranges on the active local mask.
+- [ ] **UX Backlog — Inspector CollapsingHeader State Persistence (`rraw-app`)**: Use stable `CollapsingHeader::id_salt(...)` (independent of localized title) and persist open/collapsed inspector section state in `AppLayoutConfig` across language switches and app restarts.
+
 
 
 

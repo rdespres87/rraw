@@ -148,6 +148,63 @@ impl Default for Stage3SharpenParams {
     }
 }
 
+/// Blending mode used for non-destructive spot removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpotMode {
+    /// Heal: reconstructs the target area by matching surrounding luminance and color to source texture.
+    #[default]
+    Heal,
+    /// Clone: directly copies the source region onto the target location with feathered blending.
+    Clone,
+}
+
+/// Non-destructive spot removal patch evaluated post-warp / pre-Stage-5.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpotPatch {
+    /// Unique identifier for this patch.
+    pub id: String,
+    /// Target center in normalized `[0.0, 1.0]^2` post-warp frame coordinates.
+    pub target_uv: [f32; 2],
+    /// Source center in normalized `[0.0, 1.0]^2` post-warp frame coordinates.
+    pub source_uv: [f32; 2],
+    /// Patch radius in normalized width units (`[0.002, 0.25]`).
+    pub radius: f32,
+    /// Edge feathering fraction in `[0.0, 1.0]`.
+    pub feather: f32,
+    /// Blending mode for this patch.
+    #[serde(default)]
+    pub mode: SpotMode,
+    /// Whether this patch is active.
+    #[serde(default = "default_spot_enabled")]
+    pub enabled: bool,
+}
+
+fn default_spot_enabled() -> bool {
+    true
+}
+
+impl SpotPatch {
+    /// Creates a new spot patch with default `Heal` mode and `0.4` feathering.
+    #[must_use]
+    pub fn new(
+        id: impl Into<String>,
+        target_uv: [f32; 2],
+        source_uv: [f32; 2],
+        radius: f32,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            target_uv: [target_uv[0].clamp(0.0, 1.0), target_uv[1].clamp(0.0, 1.0)],
+            source_uv: [source_uv[0].clamp(0.0, 1.0), source_uv[1].clamp(0.0, 1.0)],
+            radius: radius.clamp(0.002, 0.25),
+            feather: 0.4,
+            mode: SpotMode::Heal,
+            enabled: true,
+        }
+    }
+}
+
 /// Stage 4 parameter set: Optical geometry, chromatic aberration, and vignetting.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stage4OpticsParams {
@@ -165,6 +222,9 @@ pub struct Stage4OpticsParams {
     pub vignette_radius: f32,
     /// Selected lens profile identifier (e.g. Lensfun or Adobe LCP).
     pub lens_profile_name: Option<String>,
+    /// Non-destructive spot removal / healing patches evaluated post-warp / pre-Stage-5.
+    #[serde(default)]
+    pub spots: Vec<SpotPatch>,
 }
 
 impl Default for Stage4OpticsParams {
@@ -177,6 +237,7 @@ impl Default for Stage4OpticsParams {
             vignette_amount: 0.0,
             vignette_radius: 1.0,
             lens_profile_name: None,
+            spots: Vec::new(),
         }
     }
 }

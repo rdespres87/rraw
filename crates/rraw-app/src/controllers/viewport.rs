@@ -16,6 +16,8 @@ pub enum ActiveCanvasTool {
     ParallelLines(ParallelToolPhase),
     /// Interactive freehand brush painting on the specified local mask index.
     FreehandBrush(usize),
+    /// Interactive non-destructive spot removal / healing placement and editing.
+    SpotTool,
 }
 
 /// Camera pan/zoom state for the central viewport.

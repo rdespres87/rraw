@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod masks;
 pub mod optics;
 pub mod soft_proofing;
+pub mod spots;
 pub mod straighten;
 pub mod timelapse;
 pub mod white_balance;

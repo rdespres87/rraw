@@ -277,6 +277,8 @@ impl RrawApp {
             ActiveCanvasTool::ParallelLines(self.viewport.geometry_tools.parallel_phase)
         } else if let Some(idx) = self.session.grading.masks.active_brush_mask_idx {
             ActiveCanvasTool::FreehandBrush(idx)
+        } else if self.session.grading.masks.spot_tool_active {
+            ActiveCanvasTool::SpotTool
         } else {
             ActiveCanvasTool::None
         }
@@ -295,6 +297,7 @@ impl RrawApp {
         self.viewport.geometry_tools.parallel_line2 = None;
         self.viewport.geometry_tools.parallel_drag_start = None;
         self.session.grading.masks.active_brush_mask_idx = None;
+        self.session.grading.masks.spot_tool_active = false;
 
         match tool {
             ActiveCanvasTool::None => {}
@@ -314,6 +317,9 @@ impl RrawApp {
             }
             ActiveCanvasTool::FreehandBrush(mask_idx) => {
                 self.session.grading.masks.active_brush_mask_idx = Some(mask_idx);
+            }
+            ActiveCanvasTool::SpotTool => {
+                self.session.grading.masks.spot_tool_active = true;
             }
         }
     }
