@@ -377,7 +377,7 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **UI Fix (`2f86460`, `rraw-app`)**: Left/Right Side-Panel Width Lock & EXIF Value Wrapping.
 - [x] **W5.3 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: Nested ACEScg Parametric L/C/h Masking on Stage 6 Local Layers & Persistent `FusedWorkspace` (`c78868e`, `1ced30d`).
 - [x] **W5.1 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: Non-Destructive Spot Removal / Healing (`SpotPatch { Heal | Clone }` post-warp / pre-Stage-5, sidecar persistence, interactive viewport tool, i18n).
-- [ ] **UX Backlog — ACEScg L/C/h Eyedropper / Hue Picker (`rraw-app`)**: Interactive viewport eyedropper to sample `(L, C, h)` in ACEScg and auto-populate `ParametricQualifier` ranges on the active local mask.
+- [x] **UX Backlog — ACEScg L/C/h Eyedropper / Hue Picker (`rraw-app`)**: Interactive viewport eyedropper to sample `(L, C, h)` in ACEScg and auto-populate `ParametricQualifier` ranges on the active local mask.
 - [x] **UX Backlog — Inspector CollapsingHeader State Persistence (`rraw-app`)**: Use stable `CollapsingHeader::id_salt(...)` (independent of localized title) and persist open/collapsed inspector section state in `AppLayoutConfig` across language switches and app restarts.
 
 

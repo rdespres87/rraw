@@ -17,6 +17,7 @@ pub struct MaskGradingState {
     pub spots: Vec<rraw_core::SpotPatch>,
     pub active_spot_idx: Option<usize>,
     pub spot_tool_active: bool,
+    pub active_parametric_picker: Option<usize>,
 }
 
 impl MaskGradingState {

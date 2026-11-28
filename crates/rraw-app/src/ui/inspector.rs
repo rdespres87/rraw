@@ -488,10 +488,18 @@ impl RrawApp {
         let prev_phase = self.viewport.geometry_tools.parallel_phase;
         let prev_brush = self.session.grading.masks.active_brush_mask_idx;
         let prev_spot = self.session.grading.masks.spot_tool_active;
+        let prev_picker = self.session.grading.masks.active_parametric_picker;
         let result = f(self);
         self.reconcile_canvas_tool_transitions(prev_crop, prev_horizon, prev_phase, prev_brush);
         if !prev_spot && self.session.grading.masks.spot_tool_active {
             self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::SpotTool);
+        }
+        if prev_picker != self.session.grading.masks.active_parametric_picker {
+            if let Some(target) = self.session.grading.masks.active_parametric_picker {
+                self.activate_canvas_tool(
+                    crate::controllers::viewport::ActiveCanvasTool::ParametricEyedropper(target),
+                );
+            }
         }
         result
     }
@@ -536,6 +544,11 @@ impl RrawApp {
                         .grading
                         .masks
                         .show_semantic_mask_overlay,
+                    active_parametric_picker: &mut app
+                        .session
+                        .grading
+                        .masks
+                        .active_parametric_picker,
                     language: cur_lang,
                 };
                 sections::masks::render(ui, &mut mask_ctx)

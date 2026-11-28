@@ -1,0 +1,65 @@
+#![forbid(unsafe_code)]
+
+//! Interactive viewport ACEScg L/C/h eyedropper for mask parametric qualifiers.
+
+use crate::preview::{BaseRgbPreview, PreparedGradingFrame};
+use crate::state::DarkroomGradingState;
+
+/// Output flags emitted by the ACEScg parametric eyedropper overlay.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EyedropperOut {
+    pub sampled: bool,
+    pub cancelled: bool,
+}
+
+/// Handles viewport hover cursor, click-to-sample ACEScg L/C/h, and cancelation.
+pub fn handle_parametric_eyedropper(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    preview_rect: egui::Rect,
+    base_preview: Option<&BaseRgbPreview>,
+    grading: &mut DarkroomGradingState,
+) -> EyedropperOut {
+    let mut out = EyedropperOut::default();
+
+    let Some(idx) = grading.masks.active_parametric_picker else {
+        return out;
+    };
+    if preview_rect.width() <= 1.0 || preview_rect.height() <= 1.0 {
+        return out;
+    }
+
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+    }
+
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if resp.secondary_clicked() || escape {
+        grading.masks.active_parametric_picker = None;
+        out.cancelled = true;
+        return out;
+    }
+
+    if resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            if preview_rect.contains(pos) {
+                let u_norm = ((pos.x - preview_rect.min.x) / preview_rect.width()).clamp(0.0, 1.0);
+                let v_norm = ((pos.y - preview_rect.min.y) / preview_rect.height()).clamp(0.0, 1.0);
+
+                if let Some(base) = base_preview {
+                    let frame = PreparedGradingFrame::prepare(base, grading, false);
+                    let [r, g, b] = frame.sample_pre_stage6_acescg(u_norm, v_norm);
+
+                    if let Some(mask) = grading.masks.local_masks.get_mut(idx) {
+                        mask.parametric.populate_from_acescg(r, g, b);
+                    }
+
+                    grading.masks.active_parametric_picker = None;
+                    out.sampled = true;
+                }
+            }
+        }
+    }
+
+    out
+}

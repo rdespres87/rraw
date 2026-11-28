@@ -5,6 +5,7 @@
 pub mod brush_overlay;
 pub mod canvas;
 pub mod crop_overlay;
+pub mod eyedropper;
 pub mod hud;
 pub mod interaction;
 pub mod perspective_tools;
@@ -64,11 +65,18 @@ impl RrawApp {
                     let resp = ui.allocate_rect(available_rect, egui::Sense::click_and_drag());
                     let is_brush_active = self.is_freehand_brush_active();
                     let is_spot_active = self.session.grading.masks.spot_tool_active;
+                    let is_eyedropper_active = self
+                        .session
+                        .grading
+                        .masks
+                        .active_parametric_picker
+                        .is_some();
                     let is_tool_active = self.viewport.geometry_tools.horizon_active
                         || self.viewport.geometry_tools.parallel_phase
                             != ParallelToolPhase::Inactive
                         || is_brush_active
-                        || is_spot_active;
+                        || is_spot_active
+                        || is_eyedropper_active;
 
                     if is_brush_active {
                         interaction::handle_brush_radius_shortcuts(ui, &mut self.session.grading);
@@ -288,6 +296,28 @@ impl RrawApp {
             if resp.secondary_clicked() {
                 self.session.grading.masks.spot_tool_active = false;
                 self.status_message = self.t(Key::EscapeSpotDeactivated).to_string();
+            }
+        }
+
+        if self
+            .session
+            .grading
+            .masks
+            .active_parametric_picker
+            .is_some()
+            && !brush_ctx.is_panning_override
+        {
+            let eye_out = eyedropper::handle_parametric_eyedropper(
+                ui,
+                resp,
+                preview_rect,
+                self.session.base_preview.as_ref(),
+                &mut self.session.grading,
+            );
+            if eye_out.sampled {
+                self.session.needs_preview_update = true;
+                self.session.sidecar_dirty = true;
+                ui.ctx().request_repaint();
             }
         }
 

@@ -825,18 +825,15 @@ impl<'a> PreparedGradingFrame<'a> {
         self.geometry.is_identity_geom_base
     }
 
-    /// Evaluates the full per-pixel optical, tonal, curve, 3D LUT, local mask, DRT, and soft-proofing chain.
-    ///
-    /// Returns `([r_post, g_post, b_post], soft_proof_result, u_norm, v_norm)` prior to display OETF quantization.
+    /// Evaluates the pre-Stage-6 linear ACEScg RGB value `(r, g, b)` and normalized coordinates `(u, v)`.
     #[inline]
     #[must_use]
-    pub fn evaluate_pixel(
+    fn evaluate_pre_stage6_acescg(
         &self,
         orig_x: f32,
         orig_y: f32,
         identity_xy: Option<(usize, usize)>,
-    ) -> ([f32; 3], SoftProofResult, f32, f32) {
-        let geom = &self.geometry;
+    ) -> ([f32; 3], f32, f32) {
         let u = &self.uniforms;
         let (sample_idx, v_mult, u_norm, v_norm) =
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
@@ -876,6 +873,35 @@ impl<'a> PreparedGradingFrame<'a> {
         } else {
             (r_curved, g_curved, b_curved)
         };
+
+        ([r_lut, g_lut, b_lut], u_norm, v_norm)
+    }
+
+    /// Samples the pre-Stage-6 linear ACEScg RGB value at normalized coordinates `(u_norm, v_norm)` in `[0, 1]`.
+    #[must_use]
+    pub fn sample_pre_stage6_acescg(&self, u_norm: f32, v_norm: f32) -> [f32; 3] {
+        let u = u_norm.clamp(0.0, 1.0);
+        let v = v_norm.clamp(0.0, 1.0);
+        let orig_x = u * (self.geometry.preview_w.saturating_sub(1)) as f32;
+        let orig_y = v * (self.geometry.preview_h.saturating_sub(1)) as f32;
+        self.evaluate_pre_stage6_acescg(orig_x, orig_y, None).0
+    }
+
+    /// Evaluates the full per-pixel optical, tonal, curve, 3D LUT, local mask, DRT, and soft-proofing chain.
+    ///
+    /// Returns `([r_post, g_post, b_post], soft_proof_result, u_norm, v_norm)` prior to display OETF quantization.
+    #[inline]
+    #[must_use]
+    pub fn evaluate_pixel(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        identity_xy: Option<(usize, usize)>,
+    ) -> ([f32; 3], SoftProofResult, f32, f32) {
+        let geom = &self.geometry;
+        let u = &self.uniforms;
+        let ([r_lut, g_lut, b_lut], u_norm, v_norm) =
+            self.evaluate_pre_stage6_acescg(orig_x, orig_y, identity_xy);
 
         let (sem_ev, sem_contrast, sem_sat, sem_temp) = if !self.grading.masks.is_empty() {
             eval_all_mask_adjustments_with_brush_grids(

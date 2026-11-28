@@ -18,6 +18,7 @@ pub struct MaskUiContext<'a> {
     pub active_brush_mask_idx: &'a mut Option<usize>,
     pub semantic_masks: &'a mut Vec<SemanticMaskLayer>,
     pub show_semantic_mask_overlay: &'a mut Option<SemanticMaskCategory>,
+    pub active_parametric_picker: &'a mut Option<usize>,
     pub language: Language,
 }
 
@@ -329,17 +330,32 @@ fn render_parametric_range(
 fn render_parametric_qualifier_controls(
     ui: &mut Ui,
     parametric: &mut rraw_core::ParametricQualifier,
+    mask_idx: usize,
+    active_picker: &mut Option<usize>,
     lang: Language,
 ) -> bool {
     let t = |k: Key| k.translate(lang);
     let mut changed = false;
     ui.collapsing(t(Key::InspectorParametricQualifierTitle), |ui| {
-        if ui
-            .checkbox(&mut parametric.enabled, t(Key::InspectorParametricEnable))
-            .changed()
-        {
-            changed = true;
-        }
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut parametric.enabled, t(Key::InspectorParametricEnable))
+                .changed()
+            {
+                changed = true;
+            }
+            let is_picking = *active_picker == Some(mask_idx);
+            if ui
+                .selectable_label(
+                    is_picking,
+                    format!("💧 {}", t(Key::InspectorParametricEyedropper)),
+                )
+                .on_hover_text(t(Key::InspectorParametricEyedropperActive))
+                .clicked()
+            {
+                *active_picker = if is_picking { None } else { Some(mask_idx) };
+            }
+        });
         if parametric.enabled {
             ui.horizontal(|ui| {
                 if ui
@@ -401,6 +417,7 @@ fn render_local_mask_card(
     mask: &mut LocalMaskLayer,
     active_local_overlay: &mut Option<usize>,
     active_brush_idx: &mut Option<usize>,
+    active_picker: &mut Option<usize>,
     lang: Language,
 ) -> (bool, bool) {
     let t = |key: Key| key.translate(lang);
@@ -476,7 +493,13 @@ fn render_local_mask_card(
             if mask.enabled {
                 changed |= render_local_mask_sliders(ui, mask, lang);
                 changed |= render_local_mask_kind_controls(ui, &mut mask.kind, lang);
-                changed |= render_parametric_qualifier_controls(ui, &mut mask.parametric, lang);
+                changed |= render_parametric_qualifier_controls(
+                    ui,
+                    &mut mask.parametric,
+                    idx,
+                    active_picker,
+                    lang,
+                );
             }
         });
 
@@ -499,6 +522,7 @@ fn render_geometric_masks_section(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) -> b
             mask,
             &mut active_local_overlay,
             &mut active_brush_idx,
+            ctx.active_parametric_picker,
             cur_lang,
         );
         changed |= card_changed;
@@ -512,6 +536,7 @@ fn render_geometric_masks_section(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) -> b
             ctx.local_masks.remove(remove_idx);
             adjust_index_after_removal(&mut active_local_overlay, remove_idx);
             adjust_index_after_removal(&mut active_brush_idx, remove_idx);
+            adjust_index_after_removal(ctx.active_parametric_picker, remove_idx);
             changed = true;
         }
     }

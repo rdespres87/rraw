@@ -155,6 +155,7 @@ fn test_masks_section_least_privilege() {
         let mut active_brush_idx = None;
         let mut semantic_masks = Vec::new();
         let mut show_semantic_overlay = None;
+        let mut active_parametric_picker = None;
 
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
@@ -162,6 +163,7 @@ fn test_masks_section_least_privilege() {
             active_brush_mask_idx: &mut active_brush_idx,
             semantic_masks: &mut semantic_masks,
             show_semantic_mask_overlay: &mut show_semantic_overlay,
+            active_parametric_picker: &mut active_parametric_picker,
             language: Language::Fr,
         };
         let out = masks::render(ui, &mut mask_ctx);

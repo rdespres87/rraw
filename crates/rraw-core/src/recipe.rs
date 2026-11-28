@@ -473,6 +473,67 @@ impl ParametricQualifier {
             ParametricCombineMode::Subtract => (base_weight * (1.0 - pq)).clamp(0.0, 1.0),
         }
     }
+
+    /// Computes ACEScg AP1 `(luminance, chroma, hue_deg)` from linear RGB.
+    ///
+    /// Non-finite inputs are sanitized to `0.0`. Returns `None` for `hue_deg`
+    /// when the input is achromatic (`delta <= 1e-6`).
+    #[must_use]
+    pub fn sample_acescg_lch(r: f32, g: f32, b: f32) -> (f32, f32, Option<f32>) {
+        let r = if r.is_finite() { r } else { 0.0 };
+        let g = if g.is_finite() { g } else { 0.0 };
+        let b = if b.is_finite() { b } else { 0.0 };
+        let l = (0.2722287 * r + 0.6740818 * g + 0.0536895 * b).max(0.0);
+        let rc = r.max(0.0);
+        let gc = g.max(0.0);
+        let bc = b.max(0.0);
+        let max_c = rc.max(gc).max(bc);
+        let min_c = rc.min(gc).min(bc);
+        let delta = max_c - min_c;
+
+        let chroma = if max_c > 1e-6 {
+            (delta / max_c).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        let hue = if delta > 1e-6 {
+            let h = if (max_c - rc).abs() < 1e-7 {
+                60.0 * ((gc - bc) / delta)
+            } else if (max_c - gc).abs() < 1e-7 {
+                60.0 * ((bc - rc) / delta) + 120.0
+            } else {
+                60.0 * ((rc - gc) / delta) + 240.0
+            };
+            Some(h.rem_euclid(360.0))
+        } else {
+            None
+        };
+
+        (l, chroma, hue)
+    }
+
+    /// Populates qualifier ranges from an ACEScg linear-RGB sample with default feather widths.
+    pub fn populate_from_acescg(&mut self, r: f32, g: f32, b: f32) {
+        let (l, c, h) = Self::sample_acescg_lch(r, g, b);
+
+        self.enabled = true;
+        self.luminance = Some(ParametricRange {
+            min_val: (l - 0.15).max(0.0),
+            max_val: (l + 0.15).min(2.0),
+            feather: 0.10,
+        });
+        self.chroma = Some(ParametricRange {
+            min_val: (c - 0.20).max(0.0),
+            max_val: (c + 0.20).min(1.0),
+            feather: 0.10,
+        });
+        self.hue_deg = h.map(|deg| ParametricRange {
+            min_val: (deg - 20.0).rem_euclid(360.0),
+            max_val: (deg + 20.0).rem_euclid(360.0),
+            feather: 15.0,
+        });
+    }
 }
 
 /// Semantic category for AI-driven segmentation masks (CoreML / Neural Engine).
@@ -974,5 +1035,43 @@ mod tests {
         assert_eq!(dst.blacks, -0.1);
         assert_eq!(dst.saturation, 1.2);
         assert_eq!(dst.vibrance, 0.8);
+    }
+
+    #[test]
+    fn chromatic_acescg_sample_populates_and_scores_one() {
+        let (r, g, b) = (0.5f32, 0.2f32, 0.1f32);
+        let mut q = ParametricQualifier::default();
+        q.populate_from_acescg(r, g, b);
+
+        assert!(q.enabled);
+        assert!(q.hue_deg.is_some());
+        let score = q.evaluate_acescg(r, g, b);
+        assert!((score - 1.0).abs() < 1e-4, "expected ~1.0, got {score}");
+    }
+
+    #[test]
+    fn achromatic_gray_sample_has_no_hue_and_scores_one() {
+        let (r, g, b) = (0.5f32, 0.5f32, 0.5f32);
+        let mut q = ParametricQualifier::default();
+        q.populate_from_acescg(r, g, b);
+
+        assert!(q.enabled);
+        assert!(q.hue_deg.is_none(), "hue_deg should be None for gray");
+        let score = q.evaluate_acescg(r, g, b);
+        assert!((score - 1.0).abs() < 1e-4, "expected ~1.0, got {score}");
+    }
+
+    #[test]
+    fn non_finite_acescg_sample_sanitizes_without_nan() {
+        let mut q = ParametricQualifier::default();
+        q.populate_from_acescg(f32::NAN, f32::INFINITY, -0.2);
+
+        assert!(q.enabled);
+        assert!(q
+            .luminance
+            .is_some_and(|l| l.min_val.is_finite() && l.max_val.is_finite()));
+        assert!(q
+            .chroma
+            .is_some_and(|c| c.min_val.is_finite() && c.max_val.is_finite()));
     }
 }

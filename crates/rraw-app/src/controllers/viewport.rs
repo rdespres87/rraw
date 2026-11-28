@@ -18,6 +18,8 @@ pub enum ActiveCanvasTool {
     FreehandBrush(usize),
     /// Interactive non-destructive spot removal / healing placement and editing.
     SpotTool,
+    /// Interactive ACEScg L/C/h eyedropper populating the specified local mask's parametric qualifier.
+    ParametricEyedropper(usize),
 }
 
 /// Camera pan/zoom state for the central viewport.

@@ -295,6 +295,8 @@ impl RrawApp {
             ActiveCanvasTool::FreehandBrush(idx)
         } else if self.session.grading.masks.spot_tool_active {
             ActiveCanvasTool::SpotTool
+        } else if let Some(target) = self.session.grading.masks.active_parametric_picker {
+            ActiveCanvasTool::ParametricEyedropper(target)
         } else {
             ActiveCanvasTool::None
         }
@@ -314,6 +316,7 @@ impl RrawApp {
         self.viewport.geometry_tools.parallel_drag_start = None;
         self.session.grading.masks.active_brush_mask_idx = None;
         self.session.grading.masks.spot_tool_active = false;
+        self.session.grading.masks.active_parametric_picker = None;
 
         match tool {
             ActiveCanvasTool::None => {}
@@ -336,6 +339,9 @@ impl RrawApp {
             }
             ActiveCanvasTool::SpotTool => {
                 self.session.grading.masks.spot_tool_active = true;
+            }
+            ActiveCanvasTool::ParametricEyedropper(target) => {
+                self.session.grading.masks.active_parametric_picker = Some(target);
             }
         }
     }

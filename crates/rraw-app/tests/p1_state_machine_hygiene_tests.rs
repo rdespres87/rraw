@@ -117,9 +117,18 @@ fn test_p1_3_interactive_canvas_tools_mutual_exclusion() {
     assert_eq!(app.session.grading.masks.active_brush_mask_idx, Some(2));
     assert_eq!(app.active_canvas_tool(), ActiveCanvasTool::FreehandBrush(2));
 
+    app.activate_canvas_tool(ActiveCanvasTool::ParametricEyedropper(1));
+    assert!(app.session.grading.masks.active_brush_mask_idx.is_none());
+    assert_eq!(app.session.grading.masks.active_parametric_picker, Some(1));
+    assert_eq!(
+        app.active_canvas_tool(),
+        ActiveCanvasTool::ParametricEyedropper(1)
+    );
+
     app.activate_canvas_tool(ActiveCanvasTool::None);
     assert_eq!(app.active_canvas_tool(), ActiveCanvasTool::None);
     assert!(app.session.grading.masks.active_brush_mask_idx.is_none());
+    assert!(app.session.grading.masks.active_parametric_picker.is_none());
 }
 
 #[test]
