@@ -191,6 +191,9 @@ impl RrawApp {
                 egui::Frame::side_top_panel(ui.style()).fill(egui::Color32::from_rgb(24, 26, 31)),
             )
             .show(ui, |ui| {
+                let panel_w = ui.available_width();
+                ui.set_max_width(panel_w);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.add_space(4.0);
 
                 // 1. Header with panel title and layout reset
@@ -275,7 +278,9 @@ impl RrawApp {
                 // 4. Scrollable Sections List with Dynamic Filtering
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .max_width(panel_w)
                     .show(ui, |ui| {
+                        ui.set_max_width(panel_w);
                         let mut rendered_count = 0;
 
                         for (idx, section) in order.iter().enumerate() {

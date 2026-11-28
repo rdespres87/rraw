@@ -11,74 +11,78 @@ impl RrawApp {
     /// Renders an embellished live RGB / Luminance histogram widget inside `ui`.
     pub fn render_histogram_widget(&mut self, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(
-                        !self.viewport.show_vectorscope,
-                        egui::RichText::new(self.t(Key::SidebarHistogramTitle))
-                            .strong()
-                            .size(11.0),
-                    )
-                    .clicked()
-                {
-                    self.viewport.show_vectorscope = false;
-                }
-                if ui
-                    .selectable_label(
-                        self.viewport.show_vectorscope,
-                        egui::RichText::new("Vect").strong().size(11.0),
-                    )
-                    .clicked()
-                {
-                    self.viewport.show_vectorscope = true;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.viewport.histogram.out_of_gamut_count > 0
-                        && (self.session.grading.soft_proof.enabled
-                            || self.session.grading.soft_proof.show_gamut_warning)
-                    {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "⚠️ Gamut ({})",
-                                self.viewport.histogram.out_of_gamut_count
-                            ))
-                            .small()
-                            .color(Color32::from_rgb(255, 110, 230)),
-                        );
-                    }
-                    // Clickable clipping toggles: paint blown highlights / crushed shadows on canvas
-                    let hl_on = self.viewport.clipping_overlay.highlights;
-                    let hl_text = egui::RichText::new(format!(
-                        "HL {}",
-                        self.viewport.histogram.highlight_clipped
-                    ))
-                    .small()
-                    .color(Color32::from_rgb(255, 90, 90));
+            let row_w = ui.available_width();
+            ui.allocate_ui(egui::vec2(row_w, 20.0), |ui| {
+                ui.set_clip_rect(ui.max_rect());
+                ui.horizontal(|ui| {
                     if ui
-                        .selectable_label(hl_on, hl_text)
-                        .on_hover_text(self.t(Key::HistogramHighlightClippingTooltip))
+                        .selectable_label(
+                            !self.viewport.show_vectorscope,
+                            egui::RichText::new(self.t(Key::SidebarHistogramTitle))
+                                .strong()
+                                .size(11.0),
+                        )
                         .clicked()
                     {
-                        self.viewport.clipping_overlay.highlights = !hl_on;
-                        self.session.needs_preview_update = true;
+                        self.viewport.show_vectorscope = false;
                     }
-                    let cur_lang = self.lang();
-                    let blacks_short = crate::i18n::tc(cur_lang, "Histogram.Blacks");
-                    let sh_on = self.viewport.clipping_overlay.shadows;
-                    let sh_text = egui::RichText::new(format!(
-                        "{blacks_short} {}",
-                        self.viewport.histogram.shadow_clipped
-                    ))
-                    .small()
-                    .color(Color32::from_rgb(80, 160, 255));
                     if ui
-                        .selectable_label(sh_on, sh_text)
-                        .on_hover_text(self.t(Key::HistogramShadowClippingTooltip))
+                        .selectable_label(
+                            self.viewport.show_vectorscope,
+                            egui::RichText::new("Vect").strong().size(11.0),
+                        )
                         .clicked()
                     {
-                        self.viewport.clipping_overlay.shadows = !sh_on;
-                        self.session.needs_preview_update = true;
+                        self.viewport.show_vectorscope = true;
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.viewport.histogram.out_of_gamut_count > 0
+                            && (self.session.grading.soft_proof.enabled
+                                || self.session.grading.soft_proof.show_gamut_warning)
+                        {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "⚠️ Gamut ({})",
+                                    self.viewport.histogram.out_of_gamut_count
+                                ))
+                                .small()
+                                .color(Color32::from_rgb(255, 110, 230)),
+                            );
+                        }
+                        // Clickable clipping toggles: paint blown highlights / crushed shadows on canvas
+                        let hl_on = self.viewport.clipping_overlay.highlights;
+                        let hl_text = egui::RichText::new(format!(
+                            "HL {}",
+                            self.viewport.histogram.highlight_clipped
+                        ))
+                        .small()
+                        .color(Color32::from_rgb(255, 90, 90));
+                        if ui
+                            .selectable_label(hl_on, hl_text)
+                            .on_hover_text(self.t(Key::HistogramHighlightClippingTooltip))
+                            .clicked()
+                        {
+                            self.viewport.clipping_overlay.highlights = !hl_on;
+                            self.session.needs_preview_update = true;
+                        }
+                        let cur_lang = self.lang();
+                        let blacks_short = crate::i18n::tc(cur_lang, "Histogram.Blacks");
+                        let sh_on = self.viewport.clipping_overlay.shadows;
+                        let sh_text = egui::RichText::new(format!(
+                            "{blacks_short} {}",
+                            self.viewport.histogram.shadow_clipped
+                        ))
+                        .small()
+                        .color(Color32::from_rgb(80, 160, 255));
+                        if ui
+                            .selectable_label(sh_on, sh_text)
+                            .on_hover_text(self.t(Key::HistogramShadowClippingTooltip))
+                            .clicked()
+                        {
+                            self.viewport.clipping_overlay.shadows = !sh_on;
+                            self.session.needs_preview_update = true;
+                        }
+                    });
                 });
             });
 

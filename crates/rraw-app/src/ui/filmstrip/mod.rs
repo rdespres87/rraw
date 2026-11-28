@@ -426,14 +426,13 @@ impl RrawApp {
             return;
         }
         let lang = self.lang();
-        let default_w = f32::from(self.layout_config.left_panel_width.clamp(240, 480));
-        let panel_resp = egui::Panel::left("left_panel_resizable")
-            .resizable(true)
-            .default_size(default_w)
-            .size_range(240.0..=480.0)
+        egui::Panel::left("left_panel_fixed")
+            .resizable(false)
+            .exact_size(320.0)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(Color32::from_rgb(22, 24, 28)))
             .show(ui, |ui| {
-                ui.set_max_width(ui.available_width());
+                let panel_w = ui.available_width();
+                ui.set_max_width(panel_w);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.add_space(4.0);
                 self.render_histogram_widget(ui);
@@ -479,9 +478,9 @@ impl RrawApp {
 
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .max_width(ui.available_width())
+                    .max_width(panel_w)
                     .show(ui, |ui| {
-                        ui.set_max_width(ui.available_width());
+                        ui.set_max_width(panel_w);
                         match self.left_panel_tab {
                             LeftPanelTab::Explorer => self.render_explorer_tab(ui),
                             LeftPanelTab::Presets => self.render_presets_section(ui),
@@ -489,13 +488,6 @@ impl RrawApp {
                         }
                     });
             });
-        let new_w = panel_resp.response.rect.width().round().clamp(240.0, 480.0) as u16;
-        if new_w.abs_diff(self.layout_config.left_panel_width) > 1 {
-            self.layout_config.left_panel_width = new_w;
-            if !ui.input(|i| i.pointer.any_down()) {
-                self.layout_config.save();
-            }
-        }
     }
 }
 

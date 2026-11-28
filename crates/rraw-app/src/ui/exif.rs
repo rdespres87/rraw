@@ -263,18 +263,23 @@ impl RrawApp {
                         .color(Color32::GRAY),
                 );
             } else {
+                let detail_col_w = (max_val_w - 45.0).max(120.0);
                 egui::Grid::new("exif_all_tags_grid")
                     .striped(true)
                     .min_col_width(80.0)
-                    .max_col_width(max_val_w)
+                    .max_col_width(detail_col_w)
                     .show(ui, |ui| {
                         for (tag, val) in filtered_tags {
                             let trans_tag = crate::i18n::translate_exif_tag(tag, lang);
                             let trans_val = crate::i18n::translate_exif_val(val, lang);
-                            ui.label(egui::RichText::new(trans_tag).strong().size(11.0));
                             ui.add(
-                                egui::Label::new(egui::RichText::new(trans_val).size(11.0))
-                                    .truncate(),
+                                egui::Label::new(
+                                    egui::RichText::new(trans_tag).strong().size(11.0),
+                                )
+                                .wrap(),
+                            );
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(trans_val).size(11.0)).wrap(),
                             )
                             .on_hover_text(trans_val);
                             ui.end_row();
