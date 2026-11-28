@@ -476,6 +476,7 @@ define_i18n_keys!(
     SectionGeometry,
     SectionOpticalCorrections,
     SectionSoftProofing,
+    SectionSpots,
     SectionStraighten,
     SectionTimelapse,
     SectionToneCurves,
@@ -502,6 +503,15 @@ define_i18n_keys!(
     SidebarPhotosCount,
     SidebarPhotosCountPlural,
     SidebarPresetsTitle,
+    SpotsAdd,
+    SpotsClearAll,
+    SpotsEmptyHint,
+    SpotsFeather,
+    SpotsModeClone,
+    SpotsModeHeal,
+    SpotsRadius,
+    SpotsToolActivate,
+    SpotsToolActive,
     StatusNoPhoto,
     StatusSurfaceInfo,
     StraightenHorizonActive,
@@ -573,6 +583,7 @@ define_i18n_keys!(
     EscapePerspectiveDeactivated,
     EscapeBrushDeactivated,
     EscapeSelectionReset,
+    EscapeSpotDeactivated,
 );
 
 #[cfg(test)]

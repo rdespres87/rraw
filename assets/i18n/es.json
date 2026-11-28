@@ -711,5 +711,16 @@
   "InspectorParametricMax": "Máx",
   "InspectorParametricMin": "Mín",
   "InspectorParametricQualifierTitle": "Rango paramétrico L/C/h",
+  "SectionSpots": "Eliminación de manchas",
+  "SpotsAdd": "+ Añadir",
+  "SpotsClearAll": "Borrar todo",
+  "SpotsEmptyHint": "Activa la herramienta y haz clic en la imagen, o pulsa + Añadir.",
+  "SpotsFeather": "Calado",
+  "SpotsModeClone": "Clonar",
+  "SpotsModeHeal": "Corregir",
+  "SpotsRadius": "Radio",
+  "SpotsToolActivate": "Colocar / Editar manchas",
+  "EscapeSpotDeactivated": "Herramienta de manchas desactivada.",
+  "SpotsToolActive": "Finalizar edición (Esc)",
   "_language_name": "Español"
 }

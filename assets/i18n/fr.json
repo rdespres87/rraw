@@ -711,5 +711,16 @@
   "InspectorParametricMax": "Max",
   "InspectorParametricMin": "Min",
   "InspectorParametricQualifierTitle": "Plage paramétrique L/C/h",
+  "SectionSpots": "Correcteur de taches",
+  "SpotsAdd": "+ Ajouter",
+  "SpotsClearAll": "Tout effacer",
+  "SpotsEmptyHint": "Activez l'outil puis cliquez sur l'image, ou cliquez + Ajouter.",
+  "SpotsFeather": "Progressivité",
+  "SpotsModeClone": "Cloner",
+  "SpotsModeHeal": "Corriger",
+  "SpotsRadius": "Rayon",
+  "SpotsToolActivate": "Placer / Éditer les taches",
+  "EscapeSpotDeactivated": "Outil correcteur de taches désactivé.",
+  "SpotsToolActive": "Terminer l'édition (Échap)",
   "_language_name": "Français"
 }

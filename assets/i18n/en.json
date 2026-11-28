@@ -711,5 +711,16 @@
   "InspectorParametricMax": "Max",
   "InspectorParametricMin": "Min",
   "InspectorParametricQualifierTitle": "Parametric L/C/h Range",
+  "SectionSpots": "Spot Removal",
+  "SpotsAdd": "+ Add Spot",
+  "SpotsClearAll": "Clear All",
+  "SpotsEmptyHint": "Activate the spot tool and click the image, or click + Add Spot.",
+  "SpotsFeather": "Feather",
+  "SpotsModeClone": "Clone",
+  "SpotsModeHeal": "Heal",
+  "SpotsRadius": "Radius",
+  "SpotsToolActivate": "Place / Edit Spots",
+  "EscapeSpotDeactivated": "Spot removal tool deactivated.",
+  "SpotsToolActive": "Done / Exit Spot Mode (Esc)",
   "_language_name": "English"
 }
