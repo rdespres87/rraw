@@ -272,9 +272,25 @@ pub enum ExportScaleMode {
     Percent50,
     FitLongEdge2048,
     FitLongEdge3840,
+    CustomLongEdge(u32),
+    CustomPercentage(u8),
 }
 
 impl ExportScaleMode {
+    /// Converts this UI scale mode into the pure `rraw_export::ExportResizeConfig`.
+    #[must_use]
+    pub const fn to_resize_config(self) -> rraw_export::ExportResizeConfig {
+        match self {
+            Self::Original => rraw_export::ExportResizeConfig::Original,
+            Self::Percent75 => rraw_export::ExportResizeConfig::Percentage(75),
+            Self::Percent50 => rraw_export::ExportResizeConfig::Percentage(50),
+            Self::FitLongEdge2048 => rraw_export::ExportResizeConfig::LongEdge(2048),
+            Self::FitLongEdge3840 => rraw_export::ExportResizeConfig::LongEdge(3840),
+            Self::CustomLongEdge(px) => rraw_export::ExportResizeConfig::LongEdge(px),
+            Self::CustomPercentage(pct) => rraw_export::ExportResizeConfig::Percentage(pct),
+        }
+    }
+
     /// Language-aware display label for export scale mode.
     #[must_use]
     pub fn label_lang(&self, lang: Language) -> &'static str {
@@ -284,6 +300,8 @@ impl ExportScaleMode {
             Self::Percent50 => "50%",
             Self::FitLongEdge2048 => Key::ExportScale2048.translate(lang),
             Self::FitLongEdge3840 => "3840 px (4K UHD)",
+            Self::CustomLongEdge(_) => Key::ExportScaleCustomLongEdge.translate(lang),
+            Self::CustomPercentage(_) => Key::ExportScaleCustomPercent.translate(lang),
         }
     }
 }

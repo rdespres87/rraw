@@ -297,25 +297,9 @@ impl RrawApp {
         cfa_width: usize,
         cfa_height: usize,
     ) -> usize {
-        match scale_mode {
-            ExportScaleMode::Original => cfa_width.max(1),
-            ExportScaleMode::Percent75 => ((cfa_width * 3) / 4).max(1),
-            ExportScaleMode::Percent50 => (cfa_width / 2).max(1),
-            ExportScaleMode::FitLongEdge2048 => {
-                if cfa_width >= cfa_height {
-                    2048.min(cfa_width)
-                } else {
-                    ((2048 * cfa_width) / cfa_height.max(1)).clamp(1, cfa_width)
-                }
-            }
-            ExportScaleMode::FitLongEdge3840 => {
-                if cfa_width >= cfa_height {
-                    3840.min(cfa_width)
-                } else {
-                    ((3840 * cfa_width) / cfa_height.max(1)).clamp(1, cfa_width)
-                }
-            }
-        }
+        scale_mode
+            .to_resize_config()
+            .target_width(cfa_width, cfa_height)
     }
 
     #[must_use]

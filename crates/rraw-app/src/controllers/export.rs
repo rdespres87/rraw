@@ -49,6 +49,10 @@ pub struct ExportBatchConfig {
     pub bit_depth: ExportBitDepth,
     /// Scaling mode applied during export.
     pub scale_mode: ExportScaleMode,
+    /// Custom long-edge pixel value used when `scale_mode` is `CustomLongEdge`.
+    pub custom_long_edge_px: u32,
+    /// Custom percentage value (`1..=100`) used when `scale_mode` is `CustomPercentage`.
+    pub custom_percentage: u8,
     /// Whether to compute and emit ISO 21496-1 Gain Map HDR metadata (`.hdrgm.xmp` + `.tmap`).
     pub hdr_gain_map: bool,
     /// Custom export destination folder, if chosen by user.
@@ -74,6 +78,8 @@ impl Default for ExportBatchConfig {
             jpeg_quality: 92,
             bit_depth: ExportBitDepth::Bits8,
             scale_mode: ExportScaleMode::Original,
+            custom_long_edge_px: 1920,
+            custom_percentage: 80,
             hdr_gain_map: false,
             custom_dir: None,
             use_subfolder: true,

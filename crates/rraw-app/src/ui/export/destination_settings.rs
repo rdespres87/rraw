@@ -124,23 +124,68 @@ impl RrawApp {
 
         ui.separator();
         ui.heading(t(Key::ExportResizeHeading));
-        egui::ComboBox::from_id_salt("export_scale_combo")
-            .selected_text(self.export.config.scale_mode.label_lang(lang))
-            .show_ui(ui, |ui| {
-                for mode in [
-                    ExportScaleMode::Original,
-                    ExportScaleMode::Percent75,
-                    ExportScaleMode::Percent50,
-                    ExportScaleMode::FitLongEdge2048,
-                    ExportScaleMode::FitLongEdge3840,
-                ] {
-                    ui.selectable_value(
-                        &mut self.export.config.scale_mode,
-                        mode,
-                        mode.label_lang(lang),
-                    );
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("export_scale_combo")
+                .selected_text(self.export.config.scale_mode.label_lang(lang))
+                .show_ui(ui, |ui| {
+                    for mode in [
+                        ExportScaleMode::Original,
+                        ExportScaleMode::Percent75,
+                        ExportScaleMode::Percent50,
+                        ExportScaleMode::FitLongEdge2048,
+                        ExportScaleMode::FitLongEdge3840,
+                        ExportScaleMode::CustomLongEdge(self.export.config.custom_long_edge_px),
+                        ExportScaleMode::CustomPercentage(self.export.config.custom_percentage),
+                    ] {
+                        ui.selectable_value(
+                            &mut self.export.config.scale_mode,
+                            mode,
+                            mode.label_lang(lang),
+                        );
+                    }
+                });
+
+            match &mut self.export.config.scale_mode {
+                ExportScaleMode::CustomLongEdge(px) => {
+                    let mut v = self.export.config.custom_long_edge_px.clamp(128, 16384);
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut v)
+                                .range(128..=16384)
+                                .suffix(" px"),
+                        )
+                        .changed()
+                    {
+                        self.export.config.custom_long_edge_px = v;
+                        *px = v;
+                    }
                 }
-            });
+                ExportScaleMode::CustomPercentage(pct) => {
+                    let mut v = self.export.config.custom_percentage.clamp(5, 100);
+                    if ui
+                        .add(egui::DragValue::new(&mut v).range(5..=100).suffix("%"))
+                        .changed()
+                    {
+                        self.export.config.custom_percentage = v;
+                        *pct = v;
+                    }
+                }
+                _ => {}
+            }
+        });
+        if let Some(photo) = &self.session.loaded_photo {
+            let (tw, th) = self
+                .export
+                .config
+                .scale_mode
+                .to_resize_config()
+                .target_dimensions(photo.dimensions.0 as usize, photo.dimensions.1 as usize);
+            ui.label(
+                egui::RichText::new(format!("-> {tw} x {th} px"))
+                    .small()
+                    .color(Color32::LIGHT_GRAY),
+            );
+        }
 
         ui.separator();
         ui.heading(t(Key::ExportDestinationHeading));

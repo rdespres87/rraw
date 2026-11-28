@@ -6,6 +6,7 @@ pub mod batch;
 pub mod error;
 pub mod iso21496;
 pub mod jxl;
+pub mod resize;
 pub mod timelapse;
 
 pub use batch::{BatchExportJob, BatchExportQueue};
@@ -14,6 +15,7 @@ pub use iso21496::{
     GainMapCalculator, GainMapReconstructor, Iso21496Params, Iso21496TmapBox, Iso21496XmpPacket,
 };
 pub use jxl::{encode_jxl_rgb16, encode_jxl_rgb_u16, encode_jxl_rgb_u8};
+pub use resize::{resize_rgb_bilinear, ExportResizeConfig};
 pub use timelapse::{
     compute_deflicker_ev_offsets, compute_frame_log_luminance, format_sequence_filename,
     interpolate_keyframes, write_timelapse_manifest, TimelapseDeflickerConfig, TimelapseFrameRate,
