@@ -398,6 +398,8 @@ define_i18n_keys!(
     InspectorParametricCombineAnd,
     InspectorParametricCombineSubtract,
     InspectorParametricEnable,
+    InspectorParametricEyedropper,
+    InspectorParametricEyedropperActive,
     InspectorParametricFeather,
     InspectorParametricHue,
     InspectorParametricLuma,

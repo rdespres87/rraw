@@ -705,6 +705,8 @@
   "InspectorParametricCombineAnd": "Intersecar (Y)",
   "InspectorParametricCombineSubtract": "Restar",
   "InspectorParametricEnable": "Activar rango L/C/h",
+  "InspectorParametricEyedropper": "Cuentagotas L/C/h",
+  "InspectorParametricEyedropperActive": "Haz clic en la imagen para muestrear L/C/h (Clic derecho/Esc para cancelar)",
   "InspectorParametricFeather": "Suavizado",
   "InspectorParametricHue": "Tono (H°)",
   "InspectorParametricLuma": "Luminancia (Y)",

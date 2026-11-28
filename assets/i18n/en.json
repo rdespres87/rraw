@@ -705,6 +705,8 @@
   "InspectorParametricCombineAnd": "Intersect (AND)",
   "InspectorParametricCombineSubtract": "Subtract",
   "InspectorParametricEnable": "Enable L/C/h range",
+  "InspectorParametricEyedropper": "Pick L/C/h",
+  "InspectorParametricEyedropperActive": "Click image to sample L/C/h (Right-click/Esc to cancel)",
   "InspectorParametricFeather": "Feather",
   "InspectorParametricHue": "Hue (H°)",
   "InspectorParametricLuma": "Luminance (Y)",

@@ -705,6 +705,8 @@
   "InspectorParametricCombineAnd": "Intersection (ET)",
   "InspectorParametricCombineSubtract": "Soustraire",
   "InspectorParametricEnable": "Activer plage L/C/h",
+  "InspectorParametricEyedropper": "Pipette L/C/h",
+  "InspectorParametricEyedropperActive": "Cliquez sur l'image pour échantillonner L/C/h (Clic droit/Échap pour annuler)",
   "InspectorParametricFeather": "Progressivité",
   "InspectorParametricHue": "Teinte (H°)",
   "InspectorParametricLuma": "Luminance (Y)",
