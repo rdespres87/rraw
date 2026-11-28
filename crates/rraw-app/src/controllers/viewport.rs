@@ -188,6 +188,8 @@ pub struct ViewportController {
     pub clipping_overlay: ClippingOverlay,
     /// Live RGB histogram.
     pub histogram: HistogramData,
+    /// When `true`, displays the Rec.709 Cb/Cr vectorscope instead of the RGB histogram.
+    pub show_vectorscope: bool,
     /// Horizon & parallel-lines tools.
     pub geometry_tools: GeometryToolsState,
     /// Crop frame tool.
@@ -211,6 +213,7 @@ impl ViewportController {
             split: SplitCompareState::default(),
             clipping_overlay: ClippingOverlay::default(),
             histogram: HistogramData::default(),
+            show_vectorscope: false,
             geometry_tools: GeometryToolsState::default(),
             crop: CropToolState::default(),
             curve_editor: CurveEditorState::default(),

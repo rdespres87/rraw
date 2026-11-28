@@ -27,6 +27,7 @@ pub struct Stage7IoBuffers<'a> {
     pub output: &'a wgpu::Buffer,
     pub histogram: &'a wgpu::Buffer,
     pub clipping: &'a wgpu::Buffer,
+    pub vectorscope: &'a wgpu::Buffer,
 }
 
 /// Headless GPU compute pipeline for Stage 7.
@@ -94,6 +95,16 @@ impl Stage7Pipeline {
                         },
                         wgpu::BindGroupLayoutEntry {
                             binding: 4,
+                            visibility: wgpu::ShaderStages::COMPUTE,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: false },
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 5,
                             visibility: wgpu::ShaderStages::COMPUTE,
                             ty: wgpu::BindingType::Buffer {
                                 ty: wgpu::BufferBindingType::Storage { read_only: false },
@@ -178,6 +189,10 @@ impl Stage7Pipeline {
                     binding: 4,
                     resource: buffers.clipping.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: buffers.vectorscope.as_entire_binding(),
+                },
             ],
         });
 
@@ -242,6 +257,15 @@ impl Stage7Pipeline {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             });
 
+        let vectorscope_zeros = vec![0_u32; 4096];
+        let vectorscope_buffer =
+            ctx.device()
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("stage7_vectorscope_buffer"),
+                    contents: bytemuck::cast_slice(&vectorscope_zeros),
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                });
+
         let staging_output = ctx.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("stage7_staging_output"),
             size: buffer_size,
@@ -277,6 +301,7 @@ impl Stage7Pipeline {
                 output: &output_buffer,
                 histogram: &hist_buffer,
                 clipping: &clip_buffer,
+                vectorscope: &vectorscope_buffer,
             },
             params,
         );

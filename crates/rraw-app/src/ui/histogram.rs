@@ -12,11 +12,26 @@ impl RrawApp {
     pub fn render_histogram_widget(&mut self, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(self.t(Key::SidebarHistogramTitle))
-                        .strong()
-                        .size(11.0),
-                );
+                if ui
+                    .selectable_label(
+                        !self.viewport.show_vectorscope,
+                        egui::RichText::new(self.t(Key::SidebarHistogramTitle))
+                            .strong()
+                            .size(11.0),
+                    )
+                    .clicked()
+                {
+                    self.viewport.show_vectorscope = false;
+                }
+                if ui
+                    .selectable_label(
+                        self.viewport.show_vectorscope,
+                        egui::RichText::new("Vect").strong().size(11.0),
+                    )
+                    .clicked()
+                {
+                    self.viewport.show_vectorscope = true;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.viewport.histogram.out_of_gamut_count > 0
                         && (self.session.grading.soft_proof.enabled
@@ -66,6 +81,15 @@ impl RrawApp {
                     }
                 });
             });
+
+            if self.viewport.show_vectorscope {
+                crate::ui::vectorscope::render_vectorscope_canvas(
+                    ui,
+                    &self.viewport.histogram.vectorscope,
+                    148.0,
+                );
+                return;
+            }
 
             let hist_height = 84.0;
             let (rect, response) = ui.allocate_exact_size(

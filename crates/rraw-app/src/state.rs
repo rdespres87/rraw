@@ -629,7 +629,7 @@ impl AppLayoutConfig {
     }
 }
 
-/// Pre-computed 256-bin RGB and Luminance histogram for live display in scopes panel.
+/// Pre-computed 256-bin RGB/Luminance histogram and 64x64 Rec.709 Cb/Cr vectorscope.
 #[derive(Debug, Clone)]
 pub struct HistogramData {
     pub r: [u32; 256],
@@ -641,6 +641,27 @@ pub struct HistogramData {
     pub highlight_clipped: u32,
     /// Number of pixels exceeding the active Soft Proof target profile gamut.
     pub out_of_gamut_count: u32,
+    /// 64x64 Rec.709 Cb/Cr vectorscope bin counts (row-major: `vy * 64 + vx`).
+    pub vectorscope: Vec<u32>,
+}
+
+impl HistogramData {
+    /// Accumulates a normalized `[0.0, 1.0]` RGB sample into a 64x64 vectorscope grid.
+    #[inline]
+    pub fn accumulate_vectorscope_bin(bins: &mut [u32], r: f32, g: f32, b: f32) {
+        let rn = r.clamp(0.0, 1.0);
+        let gn = g.clamp(0.0, 1.0);
+        let bn = b.clamp(0.0, 1.0);
+        let y = 0.2126 * rn + 0.7152 * gn + 0.0722 * bn;
+        let cb = (bn - y) / 1.8556;
+        let cr = (rn - y) / 1.5748;
+        let vx = ((cb + 0.5).clamp(0.0, 1.0) * 63.0 + 0.5) as usize;
+        let vy = ((0.5 - cr).clamp(0.0, 1.0) * 63.0 + 0.5) as usize;
+        let idx = vy.min(63) * 64 + vx.min(63);
+        if let Some(slot) = bins.get_mut(idx) {
+            *slot = slot.saturating_add(1);
+        }
+    }
 }
 
 impl Default for HistogramData {
@@ -654,6 +675,7 @@ impl Default for HistogramData {
             shadow_clipped: 0,
             highlight_clipped: 0,
             out_of_gamut_count: 0,
+            vectorscope: vec![0; 4096],
         }
     }
 }
@@ -1019,5 +1041,20 @@ mod selective_paste_tests {
         assert_eq!(target.masks.show_local_mask_overlay, Some(1));
         assert!((target.optics.vignette_amount - (initial_optics + 25.0)).abs() < 1e-6);
         assert!((target.denoise_sharpen.luma_denoise - (initial_denoise + 12.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn vectorscope_bin_neutral_and_chromatic() {
+        let mut bins = vec![0_u32; 4096];
+        HistogramData::accumulate_vectorscope_bin(&mut bins, 0.5, 0.5, 0.5);
+        assert_eq!(bins[32 * 64 + 32], 1);
+
+        let mut red_bins = vec![0_u32; 4096];
+        HistogramData::accumulate_vectorscope_bin(&mut red_bins, 1.0, 0.0, 0.0);
+        // Pure red has Cr = +0.5 -> vy = 0
+        let total: u32 = red_bins.iter().sum();
+        assert_eq!(total, 1);
+        let top_row_sum: u32 = red_bins[0..64].iter().sum();
+        assert_eq!(top_row_sum, 1);
     }
 }

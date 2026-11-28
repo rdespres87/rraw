@@ -10,6 +10,7 @@ struct Stage7Uniforms {
 @group(0) @binding(2) var<storage, read_write> rgb_output: array<f32>;
 @group(0) @binding(3) var<storage, read_write> histogram: array<atomic<u32>, 256>;
 @group(0) @binding(4) var<storage, read_write> clipping_alert: atomic<u32>;
+@group(0) @binding(5) var<storage, read_write> vectorscope: array<atomic<u32>, 4096>;
 
 // Parametric analytical AgX shoulder bounded by display headroom H
 // Matches `rraw_color::apply_agx_edr` bit-for-bit.
@@ -57,4 +58,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let bin = clamp(u32(normalized_lum * 255.0), 0u, 255u);
 
     atomicAdd(&histogram[bin], 1u);
+
+    // 64x64 Rec.709 Cb/Cr vectorscope bin accumulation
+    let rn = clamp(r_out / h, 0.0, 1.0);
+    let gn = clamp(g_out / h, 0.0, 1.0);
+    let bn = clamp(b_out / h, 0.0, 1.0);
+    let y_n = 0.2126 * rn + 0.7152 * gn + 0.0722 * bn;
+    let cb = (bn - y_n) / 1.8556;
+    let cr = (rn - y_n) / 1.5748;
+    let vx = clamp(u32(clamp(cb + 0.5, 0.0, 1.0) * 63.0 + 0.5), 0u, 63u);
+    let vy = clamp(u32(clamp(0.5 - cr, 0.0, 1.0) * 63.0 + 0.5), 0u, 63u);
+    atomicAdd(&vectorscope[vy * 64u + vx], 1u);
 }

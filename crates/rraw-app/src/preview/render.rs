@@ -79,6 +79,7 @@ pub fn render_preview_from_base_profiled(
         hist_g: [u32; 256],
         hist_b: [u32; 256],
         hist_lum: [u32; 256],
+        vs: Vec<u32>,
         shadow_clipped: u32,
         highlight_clipped: u32,
         out_of_gamut_count: u32,
@@ -101,6 +102,7 @@ pub fn render_preview_from_base_profiled(
             let mut row_g = [0_u32; 256];
             let mut row_b = [0_u32; 256];
             let mut row_lum = [0_u32; 256];
+            let mut row_vs = vec![0_u32; 4096];
             let mut row_sc = 0_u32;
             let mut row_hc = 0_u32;
             let mut row_oog = 0_u32;
@@ -176,6 +178,12 @@ pub fn render_preview_from_base_profiled(
                 row_r[u8_r as usize] += 1;
                 row_g[u8_g as usize] += 1;
                 row_b[u8_b as usize] += 1;
+                HistogramData::accumulate_vectorscope_bin(
+                    &mut row_vs,
+                    u8_r as f32 / 255.0,
+                    u8_g as f32 / 255.0,
+                    u8_b as f32 / 255.0,
+                );
 
                 let lum = (((u8_r as u32 * 54) + (u8_g as u32 * 183) + (u8_b as u32 * 19)) >> 8)
                     .min(255) as usize;
@@ -196,6 +204,7 @@ pub fn render_preview_from_base_profiled(
                 hist_g: row_g,
                 hist_b: row_b,
                 hist_lum: row_lum,
+                vs: row_vs,
                 shadow_clipped: row_sc,
                 highlight_clipped: row_hc,
                 out_of_gamut_count: row_oog,
@@ -214,6 +223,7 @@ pub fn render_preview_from_base_profiled(
     let mut hist_g = [0_u32; 256];
     let mut hist_b = [0_u32; 256];
     let mut hist_lum = [0_u32; 256];
+    let mut vectorscope = vec![0_u32; 4096];
     let mut shadow_clipped = 0_u32;
     let mut highlight_clipped = 0_u32;
     let mut out_of_gamut_count = 0_u32;
@@ -224,6 +234,9 @@ pub fn render_preview_from_base_profiled(
             hist_g[i] += row.hist_g[i];
             hist_b[i] += row.hist_b[i];
             hist_lum[i] += row.hist_lum[i];
+        }
+        for (dst, src) in vectorscope.iter_mut().zip(row.vs.iter()) {
+            *dst = dst.saturating_add(*src);
         }
         shadow_clipped += row.shadow_clipped;
         highlight_clipped += row.highlight_clipped;
@@ -241,6 +254,7 @@ pub fn render_preview_from_base_profiled(
         shadow_clipped,
         highlight_clipped,
         out_of_gamut_count,
+        vectorscope,
     };
 
     t_edr.finish_and_record(&mut timing);

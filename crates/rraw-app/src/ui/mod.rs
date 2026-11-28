@@ -19,4 +19,5 @@ pub mod selective_paste;
 pub mod shortcuts;
 pub mod timelapse_export;
 pub mod tone_curves;
+pub mod vectorscope;
 pub mod viewport;

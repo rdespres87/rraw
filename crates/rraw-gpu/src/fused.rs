@@ -28,6 +28,7 @@ pub struct FusedPreviewOutput {
     pub drt_rgb: Vec<f32>,
     pub histogram_lum: Vec<u32>,
     pub has_clipping: bool,
+    pub vectorscope: Vec<u32>,
 }
 
 /// Validates fused preview buffer lengths and stage dimension consistency.
@@ -74,14 +75,17 @@ fn map_and_readback_fused(
     staging_output: &wgpu::Buffer,
     staging_hist: &wgpu::Buffer,
     staging_clip: &wgpu::Buffer,
+    staging_vectorscope: &wgpu::Buffer,
 ) -> Result<FusedPreviewOutput, GpuError> {
     let out_slice = staging_output.slice(..);
     let hist_slice = staging_hist.slice(..);
     let clip_slice = staging_clip.slice(..);
+    let vs_slice = staging_vectorscope.slice(..);
 
     let (tx_out, rx_out) = mpsc::channel();
     let (tx_hist, rx_hist) = mpsc::channel();
     let (tx_clip, rx_clip) = mpsc::channel();
+    let (tx_vs, rx_vs) = mpsc::channel();
 
     out_slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx_out.send(res);
@@ -91,6 +95,9 @@ fn map_and_readback_fused(
     });
     clip_slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx_clip.send(res);
+    });
+    vs_slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx_vs.send(res);
     });
 
     let _ = ctx.device().poll(wgpu::PollType::Wait {
@@ -110,6 +117,10 @@ fn map_and_readback_fused(
         .recv()
         .map_err(|e| GpuError::BufferMapFailed(e.to_string()))?
         .map_err(|e| GpuError::BufferMapFailed(format!("{e:?}")))?;
+    rx_vs
+        .recv()
+        .map_err(|e| GpuError::BufferMapFailed(e.to_string()))?
+        .map_err(|e| GpuError::BufferMapFailed(format!("{e:?}")))?;
 
     let out_mapped = out_slice
         .get_mapped_range()
@@ -120,24 +131,31 @@ fn map_and_readback_fused(
     let clip_mapped = clip_slice
         .get_mapped_range()
         .map_err(|e| GpuError::BufferMapFailed(format!("{e:?}")))?;
+    let vs_mapped = vs_slice
+        .get_mapped_range()
+        .map_err(|e| GpuError::BufferMapFailed(format!("{e:?}")))?;
 
     let drt_rgb: Vec<f32> = bytemuck::cast_slice(&out_mapped).to_vec();
     let histogram_lum: Vec<u32> = bytemuck::cast_slice(&hist_mapped).to_vec();
     let clip_vals: &[u32] = bytemuck::cast_slice(&clip_mapped);
     let has_clipping = clip_vals.first().is_some_and(|&v| v > 0);
+    let vectorscope: Vec<u32> = bytemuck::cast_slice(&vs_mapped).to_vec();
 
     drop(out_mapped);
     drop(hist_mapped);
     drop(clip_mapped);
+    drop(vs_mapped);
 
     staging_output.unmap();
     staging_hist.unmap();
     staging_clip.unmap();
+    staging_vectorscope.unmap();
 
     Ok(FusedPreviewOutput {
         drt_rgb,
         histogram_lum,
         has_clipping,
+        vectorscope,
     })
 }
 
@@ -156,6 +174,7 @@ pub fn execute_stages5_to_7_fused(
             drt_rgb: Vec::new(),
             histogram_lum: vec![0_u32; 256],
             has_clipping: false,
+            vectorscope: vec![0_u32; 4096],
         });
     }
 
@@ -168,6 +187,7 @@ pub fn execute_stages5_to_7_fused(
         })?;
     let hist_bytes = (256 * std::mem::size_of::<u32>()) as u64;
     let clip_bytes = std::mem::size_of::<u32>() as u64;
+    let vs_bytes = (4096 * std::mem::size_of::<u32>()) as u64;
 
     let buf_a = ctx
         .device()
@@ -202,6 +222,15 @@ pub fn execute_stages5_to_7_fused(
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         });
 
+    let vs_zeros = vec![0_u32; 4096];
+    let vs_buffer = ctx
+        .device()
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fused_vectorscope_buffer"),
+            contents: bytemuck::cast_slice(&vs_zeros),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        });
+
     let staging_output = ctx.device().create_buffer(&wgpu::BufferDescriptor {
         label: Some("fused_staging_output"),
         size: pixel_bytes,
@@ -219,6 +248,13 @@ pub fn execute_stages5_to_7_fused(
     let staging_clip = ctx.device().create_buffer(&wgpu::BufferDescriptor {
         label: Some("fused_staging_clip"),
         size: clip_bytes,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
+    let staging_vs = ctx.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("fused_staging_vectorscope"),
+        size: vs_bytes,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -268,6 +304,7 @@ pub fn execute_stages5_to_7_fused(
             output: stage7_out,
             histogram: &hist_buffer,
             clipping: &clip_buffer,
+            vectorscope: &vs_buffer,
         },
         &req.stage7,
     );
@@ -275,10 +312,17 @@ pub fn execute_stages5_to_7_fused(
     encoder.copy_buffer_to_buffer(stage7_out, 0, &staging_output, 0, pixel_bytes);
     encoder.copy_buffer_to_buffer(&hist_buffer, 0, &staging_hist, 0, hist_bytes);
     encoder.copy_buffer_to_buffer(&clip_buffer, 0, &staging_clip, 0, clip_bytes);
+    encoder.copy_buffer_to_buffer(&vs_buffer, 0, &staging_vs, 0, vs_bytes);
 
     ctx.queue().submit(Some(encoder.finish()));
 
-    map_and_readback_fused(ctx, &staging_output, &staging_hist, &staging_clip)
+    map_and_readback_fused(
+        ctx,
+        &staging_output,
+        &staging_hist,
+        &staging_clip,
+        &staging_vs,
+    )
 }
 
 #[cfg(test)]
@@ -359,6 +403,8 @@ mod tests {
         }
         assert_eq!(fused.histogram_lum, seq_hist);
         assert_eq!(fused.has_clipping, seq_clip);
+        assert_eq!(fused.vectorscope.len(), 4096);
+        assert_eq!(fused.vectorscope.iter().sum::<u32>(), width * height);
         Ok(())
     }
 }

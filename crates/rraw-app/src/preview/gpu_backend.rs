@@ -408,6 +408,7 @@ struct RowHist {
     g: [u32; 256],
     b: [u32; 256],
     lum: [u32; 256],
+    vs: Vec<u32>,
     sc: u32,
     hc: u32,
 }
@@ -495,6 +496,7 @@ fn merge_row_histograms(row_hists: Vec<RowHist>) -> HistogramData {
     let mut hist_g = [0_u32; 256];
     let mut hist_b = [0_u32; 256];
     let mut hist_lum = [0_u32; 256];
+    let mut vectorscope = vec![0_u32; 4096];
     let mut shadow_clipped = 0_u32;
     let mut highlight_clipped = 0_u32;
     for row in row_hists {
@@ -503,6 +505,9 @@ fn merge_row_histograms(row_hists: Vec<RowHist>) -> HistogramData {
             hist_g[i] += row.g[i];
             hist_b[i] += row.b[i];
             hist_lum[i] += row.lum[i];
+        }
+        for (dst, src) in vectorscope.iter_mut().zip(row.vs.iter()) {
+            *dst = dst.saturating_add(*src);
         }
         shadow_clipped += row.sc;
         highlight_clipped += row.hc;
@@ -518,6 +523,7 @@ fn merge_row_histograms(row_hists: Vec<RowHist>) -> HistogramData {
         shadow_clipped,
         highlight_clipped,
         out_of_gamut_count: 0,
+        vectorscope,
     }
 }
 
@@ -567,6 +573,7 @@ fn finalize_post_drt_display(
             let mut hg = [0_u32; 256];
             let mut hb = [0_u32; 256];
             let mut hl = [0_u32; 256];
+            let mut vs = vec![0_u32; 4096];
             let mut sc = 0_u32;
             let mut hc = 0_u32;
             let v_norm = ((py as f32 + 0.5) * inv_h).clamp(0.0, 1.0);
@@ -653,6 +660,12 @@ fn finalize_post_drt_display(
                 hr[u8_rgb[0] as usize] += 1;
                 hg[u8_rgb[1] as usize] += 1;
                 hb[u8_rgb[2] as usize] += 1;
+                HistogramData::accumulate_vectorscope_bin(
+                    &mut vs,
+                    u8_rgb[0] as f32 / 255.0,
+                    u8_rgb[1] as f32 / 255.0,
+                    u8_rgb[2] as f32 / 255.0,
+                );
                 let lum =
                     (((u8_rgb[0] as u32 * 54) + (u8_rgb[1] as u32 * 183) + (u8_rgb[2] as u32 * 19))
                         >> 8)
@@ -672,6 +685,7 @@ fn finalize_post_drt_display(
                 g: hg,
                 b: hb,
                 lum: hl,
+                vs,
                 sc,
                 hc,
             }
