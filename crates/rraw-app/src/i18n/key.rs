@@ -235,6 +235,8 @@ define_i18n_keys!(
     ExportResizeHeading,
     ExportScale2048,
     ExportScaleCustom,
+    ExportScaleCustomLongEdge,
+    ExportScaleCustomPercent,
     ExportScaleFull,
     ExportScaleHalf,
     ExportScaleOriginal,

@@ -190,6 +190,8 @@
   "ExportResizeHeading": "Redimensionamiento",
   "ExportScale2048": "2048 px (Formato Web óptimo)",
   "ExportScaleCustom": "Personalizado",
+  "ExportScaleCustomLongEdge": "Borde largo personalizado (px)",
+  "ExportScaleCustomPercent": "Porcentaje personalizado (%)",
   "ExportScaleFull": "100% (Resolución completa)",
   "ExportScaleHalf": "50% (Media resolución)",
   "ExportScaleOriginal": "100% (Resolución completa)",

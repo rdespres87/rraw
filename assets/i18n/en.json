@@ -190,6 +190,8 @@
   "ExportResizeHeading": "Resizing",
   "ExportScale2048": "2048 px (Optimal Web size)",
   "ExportScaleCustom": "Custom dimensions...",
+  "ExportScaleCustomLongEdge": "Custom long edge (px)",
+  "ExportScaleCustomPercent": "Custom percentage (%)",
   "ExportScaleFull": "Full resolution (100%)",
   "ExportScaleHalf": "50% (Half resolution)",
   "ExportScaleOriginal": "100% (Full resolution)",
