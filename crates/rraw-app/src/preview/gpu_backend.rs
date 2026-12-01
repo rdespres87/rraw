@@ -100,7 +100,8 @@ pub fn gpu_fallback_reason(
 /// ($\Delta E_{00} < 1.0$) with the CPU reference pipeline.
 #[must_use]
 pub fn can_use_gpu_fast_path(base: &BaseRgbPreview, grading: &DarkroomGradingState) -> bool {
-    gpu_fallback_reason(base, grading).is_none()
+    let resolved = grading.resolved_for_render();
+    gpu_fallback_reason(base, resolved.as_ref()).is_none()
 }
 
 struct CachedGpuPipelines {
@@ -190,6 +191,8 @@ impl GpuPreviewEngine {
         PipelineTiming,
         PreviewBackendKind,
     ) {
+        let resolved = grading.resolved_for_render();
+        let grading = resolved.as_ref();
         if !gpu_enabled {
             self.last_fallback_reason = Some("disabled by user");
             self.last_gpu_clipping = false;

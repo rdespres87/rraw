@@ -20,6 +20,11 @@ pub fn render(
     let mut out = SectionOutput::nothing();
     let t = |key: Key| key.translate(cur_lang);
 
+    if !geometry.straighten_enabled {
+        *horizon_tool_active = false;
+        *horizon_start_point = None;
+    }
+
     ui.label(t(Key::InspectorParamStraightenAngle));
     let r_rot = ui.add(
         egui::Slider::new(&mut geometry.rotation_degrees, -45.0..=45.0)

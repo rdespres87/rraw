@@ -402,6 +402,11 @@ impl DarkroomSection {
     ];
 
     #[must_use]
+    pub const fn is_toggleable(self) -> bool {
+        !matches!(self, Self::Timelapse | Self::LegacyOther)
+    }
+
+    #[must_use]
     pub const fn family(self) -> ToolFamily {
         match self {
             Self::ExposureTone | Self::ToneCurves | Self::Effects => ToolFamily::Light,
@@ -512,6 +517,9 @@ pub struct AppLayoutConfig {
     /// Persisted open Darkroom inspector sections across language switches and restarts.
     #[serde(default = "default_open_sections")]
     pub open_sections: Vec<DarkroomSection>,
+    /// Persisted collapsed sections per dedicated tool family tab (default open unless listed).
+    #[serde(default)]
+    pub family_closed_sections: Vec<(ToolFamily, DarkroomSection)>,
     /// Persisted open/collapsed state of Explorer Quick Access section.
     #[serde(default = "default_true")]
     pub explorer_quick_access_open: bool,
@@ -588,6 +596,7 @@ impl Default for AppLayoutConfig {
             window_width: None,
             window_height: None,
             open_sections: default_open_sections(),
+            family_closed_sections: Vec::new(),
             explorer_quick_access_open: true,
             explorer_recent_folders_open: false,
             exif_detailed_tags_open: true,
@@ -617,6 +626,35 @@ impl AppLayoutConfig {
             }
         } else {
             self.open_sections.retain(|s| *s != section);
+        }
+    }
+
+    /// Returns whether `section` is persisted as open for the given `family` tab.
+    #[must_use]
+    pub fn is_section_open_in_family(&self, family: ToolFamily, section: DarkroomSection) -> bool {
+        if family == ToolFamily::All {
+            self.is_section_open(section)
+        } else {
+            !self.family_closed_sections.contains(&(family, section))
+        }
+    }
+
+    /// Updates the persisted open/collapsed state of `section` for the given `family` tab.
+    pub fn set_section_open_in_family(
+        &mut self,
+        family: ToolFamily,
+        section: DarkroomSection,
+        open: bool,
+    ) {
+        if family == ToolFamily::All {
+            self.set_section_open(section, open);
+            return;
+        }
+        if open {
+            self.family_closed_sections
+                .retain(|entry| *entry != (family, section));
+        } else if !self.family_closed_sections.contains(&(family, section)) {
+            self.family_closed_sections.push((family, section));
         }
     }
     #[must_use]
@@ -685,6 +723,7 @@ impl AppLayoutConfig {
             window_width: loaded.window_width,
             window_height: loaded.window_height,
             open_sections,
+            family_closed_sections: loaded.family_closed_sections,
             explorer_quick_access_open: loaded.explorer_quick_access_open,
             explorer_recent_folders_open: loaded.explorer_recent_folders_open,
             exif_detailed_tags_open: loaded.exif_detailed_tags_open,
@@ -777,6 +816,59 @@ pub struct CustomClutState {
     pub strength: f32,
 }
 
+/// Per-section enable/disable toggles for non-destructive single-click bypass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionToggles {
+    #[serde(default = "default_true_bool")]
+    pub exposure_tone: bool,
+    #[serde(default = "default_true_bool")]
+    pub tone_curves: bool,
+    #[serde(default = "default_true_bool")]
+    pub white_balance: bool,
+    #[serde(default = "default_true_bool")]
+    pub detail_denoise: bool,
+    #[serde(default = "default_true_bool")]
+    pub optics: bool,
+    #[serde(default = "default_true_bool")]
+    pub effects: bool,
+    #[serde(default = "default_true_bool")]
+    pub spots: bool,
+    #[serde(default = "default_true_bool")]
+    pub masks: bool,
+}
+
+impl Default for SectionToggles {
+    fn default() -> Self {
+        Self {
+            exposure_tone: true,
+            tone_curves: true,
+            white_balance: true,
+            detail_denoise: true,
+            optics: true,
+            effects: true,
+            spots: true,
+            masks: true,
+        }
+    }
+}
+
+impl SectionToggles {
+    /// Returns all section toggles disabled for untouched raw baseline.
+    #[must_use]
+    pub const fn untouched_raw() -> Self {
+        Self {
+            exposure_tone: false,
+            tone_curves: false,
+            white_balance: false,
+            detail_denoise: false,
+            optics: false,
+            effects: false,
+            spots: false,
+            masks: false,
+        }
+    }
+}
+
 /// Darkroom grading parameters bound to reactive egui sliders.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DarkroomGradingState {
@@ -792,6 +884,7 @@ pub struct DarkroomGradingState {
     pub masks: MaskGradingState,
     pub soft_proof: rraw_color::SoftProofConfig,
     pub smart_lighting: rraw_core::SmartLightingParams,
+    pub section_toggles: SectionToggles,
 }
 
 impl DarkroomGradingState {
@@ -818,7 +911,92 @@ impl DarkroomGradingState {
                 custom_shadow_lift: 0.0,
                 custom_highlight_compression: 0.0,
             },
+            section_toggles: SectionToggles::default(),
         }
+    }
+
+    /// Returns whether the given darkroom section is currently enabled.
+    #[must_use]
+    pub const fn is_section_enabled(&self, section: DarkroomSection) -> bool {
+        match section {
+            DarkroomSection::ExposureTone => self.section_toggles.exposure_tone,
+            DarkroomSection::ToneCurves => self.section_toggles.tone_curves,
+            DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance,
+            DarkroomSection::SoftProofing => self.soft_proof.enabled,
+            DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise,
+            DarkroomSection::Crop => self.geometry.crop_enabled,
+            DarkroomSection::Straighten => self.geometry.straighten_enabled,
+            DarkroomSection::Geometry => self.geometry.geometry_enabled,
+            DarkroomSection::OpticalCorrections => self.section_toggles.optics,
+            DarkroomSection::Effects => self.section_toggles.effects,
+            DarkroomSection::Spots => self.section_toggles.spots,
+            DarkroomSection::AiSemanticMasks => self.section_toggles.masks,
+            DarkroomSection::Timelapse | DarkroomSection::LegacyOther => true,
+        }
+    }
+
+    /// Enables or disables the given darkroom section without discarding its slider values.
+    pub fn set_section_enabled(&mut self, section: DarkroomSection, enabled: bool) {
+        match section {
+            DarkroomSection::ExposureTone => self.section_toggles.exposure_tone = enabled,
+            DarkroomSection::ToneCurves => self.section_toggles.tone_curves = enabled,
+            DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance = enabled,
+            DarkroomSection::SoftProofing => self.soft_proof.enabled = enabled,
+            DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise = enabled,
+            DarkroomSection::Crop => self.geometry.crop_enabled = enabled,
+            DarkroomSection::Straighten => self.geometry.straighten_enabled = enabled,
+            DarkroomSection::Geometry => self.geometry.geometry_enabled = enabled,
+            DarkroomSection::OpticalCorrections => self.section_toggles.optics = enabled,
+            DarkroomSection::Effects => self.section_toggles.effects = enabled,
+            DarkroomSection::Spots => self.section_toggles.spots = enabled,
+            DarkroomSection::AiSemanticMasks => self.section_toggles.masks = enabled,
+            DarkroomSection::Timelapse | DarkroomSection::LegacyOther => {}
+        }
+    }
+
+    /// Resolves a render-ready grading state with any disabled sections bypassed.
+    #[must_use]
+    pub fn resolved_for_render(&self) -> std::borrow::Cow<'_, Self> {
+        if self.section_toggles == SectionToggles::default() && self.geometry.straighten_enabled {
+            return std::borrow::Cow::Borrowed(self);
+        }
+
+        let mut out = self.clone();
+
+        if !self.section_toggles.exposure_tone {
+            out.tone = ToneGradingParams::untouched_raw();
+            out.smart_lighting = Self::untouched_raw().smart_lighting;
+        }
+        if !self.section_toggles.tone_curves {
+            out.tone_curves = rraw_core::curves::ToneCurvesRecipe::default();
+        }
+        if !self.section_toggles.white_balance {
+            out.color = ColorGradingParams::untouched_raw();
+            out.custom_clut = None;
+        }
+        if !self.section_toggles.detail_denoise {
+            out.denoise_sharpen = DenoiseSharpenParams::untouched_raw();
+        }
+        if !self.geometry.straighten_enabled {
+            out.geometry.rotation_degrees = 0.0;
+            out.geometry.flip_horizontal = false;
+            out.geometry.flip_vertical = false;
+        }
+        if !self.section_toggles.optics {
+            out.optics = OpticsGradingParams::untouched_raw();
+        }
+        if !self.section_toggles.effects {
+            out.effects = EffectsGradingParams::untouched_raw();
+        }
+        if !self.section_toggles.spots {
+            out.masks.spots.clear();
+        }
+        if !self.section_toggles.masks {
+            out.masks.local_masks.clear();
+            out.masks.semantic_masks.clear();
+        }
+
+        std::borrow::Cow::Owned(out)
     }
 
     /// Returns a mutable reference to the semantic mask layer for `category`, creating it if absent.
@@ -945,6 +1123,7 @@ impl Default for DarkroomGradingState {
                 custom_shadow_lift: 0.0,
                 custom_highlight_compression: 0.0,
             },
+            section_toggles: SectionToggles::default(),
         }
     }
 }
@@ -1053,13 +1232,16 @@ impl GradingRecipeClipboard {
             grading.preset = self.snapshot.preset;
             grading.tone = self.snapshot.tone.clone();
             grading.smart_lighting = self.snapshot.smart_lighting.clone();
+            grading.section_toggles.exposure_tone = self.snapshot.section_toggles.exposure_tone;
         }
         if mask.color_and_lut {
             grading.color = self.snapshot.color.clone();
             grading.custom_clut = self.snapshot.custom_clut.clone();
+            grading.section_toggles.white_balance = self.snapshot.section_toggles.white_balance;
         }
         if mask.tone_curves {
             grading.tone_curves = self.snapshot.tone_curves.clone();
+            grading.section_toggles.tone_curves = self.snapshot.section_toggles.tone_curves;
         }
         if mask.effects {
             grading.effects.creative_vignette_amount =
@@ -1070,18 +1252,23 @@ impl GradingRecipeClipboard {
                 self.snapshot.effects.creative_vignette_feather;
             grading.effects.creative_vignette_roundness =
                 self.snapshot.effects.creative_vignette_roundness;
+            grading.section_toggles.effects = self.snapshot.section_toggles.effects;
         }
         if mask.denoise_sharpen {
             grading.denoise_sharpen = self.snapshot.denoise_sharpen.clone();
+            grading.section_toggles.detail_denoise = self.snapshot.section_toggles.detail_denoise;
         }
         if mask.optics {
             grading.optics = self.snapshot.optics.clone();
+            grading.section_toggles.optics = self.snapshot.section_toggles.optics;
         }
         if mask.geometry {
             grading.geometry = self.snapshot.geometry.clone();
         }
         if mask.masks {
             grading.masks = self.snapshot.masks.clone();
+            grading.section_toggles.spots = self.snapshot.section_toggles.spots;
+            grading.section_toggles.masks = self.snapshot.section_toggles.masks;
         }
     }
 
@@ -1148,5 +1335,127 @@ mod selective_paste_tests {
         assert_eq!(total, 1);
         let top_row_sum: u32 = red_bins[0..64].iter().sum();
         assert_eq!(top_row_sum, 1);
+    }
+}
+
+#[cfg(test)]
+mod section_toggle_tests {
+    use super::*;
+
+    #[test]
+    fn test_all_adjustment_sections_are_toggleable() {
+        for section in DarkroomSection::ALL {
+            if section == DarkroomSection::Timelapse {
+                assert!(!section.is_toggleable());
+                continue;
+            }
+            assert!(
+                section.is_toggleable(),
+                "expected {section:?} to be toggleable"
+            );
+        }
+        assert!(!DarkroomSection::LegacyOther.is_toggleable());
+
+        let mut state = DarkroomGradingState::default();
+        for section in DarkroomSection::ALL {
+            if !section.is_toggleable() {
+                continue;
+            }
+            state.set_section_enabled(section, false);
+            assert!(!state.is_section_enabled(section));
+            state.set_section_enabled(section, true);
+            assert!(state.is_section_enabled(section));
+        }
+    }
+
+    #[test]
+    fn test_resolved_for_render_borrows_when_all_enabled() {
+        let state = DarkroomGradingState::default();
+        assert!(matches!(
+            state.resolved_for_render(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn test_resolved_for_render_bypasses_disabled_sections_non_destructively() {
+        let mut state = DarkroomGradingState::default();
+        state.tone.exposure_ev = 1.5;
+        state.color.kelvin = 7200.0;
+        state.geometry.rotation_degrees = 12.0;
+        state.geometry.flip_horizontal = true;
+        state.effects.creative_vignette_amount = -40.0;
+        state.denoise_sharpen.luma_denoise = 30.0;
+        state.optics.distortion_amount = 15.0;
+
+        for section in [
+            DarkroomSection::Straighten,
+            DarkroomSection::ExposureTone,
+            DarkroomSection::WhiteBalanceColor,
+            DarkroomSection::DetailDenoise,
+            DarkroomSection::OpticalCorrections,
+            DarkroomSection::Effects,
+            DarkroomSection::ToneCurves,
+            DarkroomSection::Spots,
+            DarkroomSection::AiSemanticMasks,
+        ] {
+            state.set_section_enabled(section, false);
+        }
+
+        let resolved = state.resolved_for_render();
+        assert_eq!(resolved.geometry.rotation_degrees, 0.0);
+        assert!(!resolved.geometry.flip_horizontal);
+        assert_eq!(resolved.tone.exposure_ev, 0.0);
+        assert_eq!(
+            resolved.smart_lighting.mode,
+            rraw_core::SmartLightingMode::Off
+        );
+        assert_eq!(resolved.color, ColorGradingParams::untouched_raw());
+        assert_eq!(
+            resolved.denoise_sharpen,
+            DenoiseSharpenParams::untouched_raw()
+        );
+        assert_eq!(resolved.optics, OpticsGradingParams::untouched_raw());
+        assert_eq!(resolved.effects, EffectsGradingParams::untouched_raw());
+
+        // Original slider values remain preserved when disabled.
+        assert_eq!(state.tone.exposure_ev, 1.5);
+        assert_eq!(state.geometry.rotation_degrees, 12.0);
+        assert!(state.geometry.flip_horizontal);
+        assert_eq!(state.color.kelvin, 7200.0);
+        assert_eq!(state.effects.creative_vignette_amount, -40.0);
+        assert_eq!(state.denoise_sharpen.luma_denoise, 30.0);
+        assert_eq!(state.optics.distortion_amount, 15.0);
+    }
+
+    #[test]
+    fn test_section_toggles_untouched_raw_preserves_enabled_defaults() {
+        let toggles = SectionToggles::untouched_raw();
+        assert!(!toggles.exposure_tone);
+        assert!(!toggles.tone_curves);
+        assert!(!toggles.white_balance);
+        assert!(!toggles.detail_denoise);
+        assert!(!toggles.optics);
+        assert!(!toggles.effects);
+        assert!(!toggles.spots);
+        assert!(!toggles.masks);
+
+        let state = DarkroomGradingState::untouched_raw();
+        assert_eq!(state.section_toggles, SectionToggles::default());
+        assert!(state.geometry.straighten_enabled);
+    }
+
+    #[test]
+    fn test_family_section_open_state_persists_across_serialization() {
+        let mut cfg = AppLayoutConfig::default();
+        assert!(cfg.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Crop));
+        cfg.set_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Crop, false);
+        assert!(!cfg.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Crop));
+        assert!(cfg.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Straighten));
+
+        let json = serde_json::to_string(&cfg).unwrap_or_default();
+        let loaded: AppLayoutConfig = serde_json::from_str(&json).unwrap_or_default();
+        assert!(!loaded.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Crop));
+        assert!(loaded.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Straighten));
     }
 }

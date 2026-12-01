@@ -21,6 +21,7 @@ pub struct GeometryGradingParams {
     pub crop_top: f32,
     pub crop_right: f32,
     pub crop_bottom: f32,
+    pub straighten_enabled: bool,
     pub rotation_degrees: f32,
     pub flip_horizontal: bool,
     pub flip_vertical: bool,
@@ -40,6 +41,7 @@ impl Default for GeometryGradingParams {
             crop_top: 0.0,
             crop_right: 1.0,
             crop_bottom: 1.0,
+            straighten_enabled: true,
             rotation_degrees: 0.0,
             flip_horizontal: false,
             flip_vertical: false,
@@ -63,6 +65,7 @@ impl GeometryGradingParams {
             crop_top: 0.0,
             crop_right: 1.0,
             crop_bottom: 1.0,
+            straighten_enabled: true,
             rotation_degrees: 0.0,
             flip_horizontal: false,
             flip_vertical: false,
@@ -154,6 +157,8 @@ pub struct GeometryRecipeParams {
     pub crop_right: f32,
     #[serde(default = "default_one_f32")]
     pub crop_bottom: f32,
+    #[serde(default = "default_true_bool")]
+    pub straighten_enabled: bool,
     #[serde(default)]
     pub rotation_degrees: f32,
     #[serde(default)]
@@ -178,6 +183,7 @@ impl From<&GeometryGradingParams> for GeometryRecipeParams {
             crop_top: g.crop_top,
             crop_right: g.crop_right,
             crop_bottom: g.crop_bottom,
+            straighten_enabled: g.straighten_enabled,
             rotation_degrees: g.rotation_degrees,
             flip_horizontal: g.flip_horizontal,
             flip_vertical: g.flip_vertical,
@@ -214,6 +220,7 @@ impl GeometryRecipeParams {
         } else {
             self.crop_bottom
         };
+        target.straighten_enabled = self.straighten_enabled;
         target.rotation_degrees = self.rotation_degrees;
         target.flip_horizontal = self.flip_horizontal;
         target.flip_vertical = self.flip_vertical;

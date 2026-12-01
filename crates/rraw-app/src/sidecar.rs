@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::grading::*;
 use crate::mask_layers::{LocalMaskLayer, SemanticMaskLayer};
 use crate::presets::GradingPreset;
-use crate::state::{CustomClutState, DarkroomGradingState};
+use crate::state::{CustomClutState, DarkroomGradingState, SectionToggles};
 
 /// Serialized recipe saved into adjacent `<photo>.rraw.json` sidecar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +51,8 @@ pub struct SidecarRecipe {
     pub soft_proof: rraw_color::SoftProofConfig,
     #[serde(default)]
     pub smart_lighting: rraw_core::SmartLightingParams,
+    #[serde(default)]
+    pub section_toggles: SectionToggles,
 }
 
 impl SidecarRecipe {
@@ -94,6 +96,7 @@ impl SidecarRecipe {
             spots: grading.masks.spots.clone(),
             soft_proof: grading.soft_proof,
             smart_lighting: grading.smart_lighting.clone(),
+            section_toggles: grading.section_toggles,
         }
     }
 
@@ -132,6 +135,7 @@ impl SidecarRecipe {
         grading.masks.spots = self.spots.clone();
         grading.soft_proof = self.soft_proof;
         grading.smart_lighting = self.smart_lighting.clone();
+        grading.section_toggles = self.section_toggles;
         if let Some(ref pid) = self.preset {
             if let Some(preset) = GradingPreset::from_id_str(pid) {
                 grading.preset = preset;

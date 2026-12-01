@@ -40,6 +40,9 @@ impl RrawApp {
     /// Returns true if a darkroom section contains non-default adjustment values.
     #[must_use]
     pub fn is_section_active(&self, section: DarkroomSection) -> bool {
+        if !self.session.grading.is_section_enabled(section) {
+            return false;
+        }
         match section {
             DarkroomSection::ExposureTone => {
                 self.session.grading.tone.exposure_ev != 0.0
@@ -167,6 +170,7 @@ impl RrawApp {
                 self.session.grading.geometry.crop_bottom = 1.0;
             }
             DarkroomSection::Straighten => {
+                self.session.grading.geometry.straighten_enabled = true;
                 self.session.grading.geometry.rotation_degrees = 0.0;
                 self.session.grading.geometry.flip_horizontal = false;
                 self.session.grading.geometry.flip_vertical = false;
@@ -208,6 +212,12 @@ impl RrawApp {
                 self.session.grading.masks.active_brush_mask_idx = None;
             }
             DarkroomSection::Timelapse | DarkroomSection::LegacyOther => {}
+        }
+        if !matches!(
+            section,
+            DarkroomSection::Crop | DarkroomSection::SoftProofing
+        ) {
+            self.session.grading.set_section_enabled(section, true);
         }
 
         self.session.grading.preset = GradingPreset::Custom;
@@ -379,29 +389,35 @@ impl RrawApp {
         let is_first = idx == 0;
         let is_last = idx + 1 == self.layout_config.section_order.len();
         let is_active = self.is_section_active(section);
+        let is_toggleable = section.is_toggleable();
+        let mut section_enabled = self.session.grading.is_section_enabled(section);
 
         let cur_lang = self.lang();
         let t = |key: Key| key.translate(cur_lang);
-        let header_title = egui::RichText::new(section.title_lang(cur_lang)).strong();
+        let header_title = if section_enabled {
+            egui::RichText::new(section.title_lang(cur_lang)).strong()
+        } else {
+            egui::RichText::new(section.title_lang(cur_lang))
+                .strong()
+                .color(egui::Color32::GRAY)
+        };
 
-        let is_specific_family = self.active_tool_family != ToolFamily::All;
-        let persisted_open = self.layout_config.is_section_open(section);
+        let persisted_open = self
+            .layout_config
+            .is_section_open_in_family(self.active_tool_family, section);
 
         egui::Frame::group(ui.style())
             .fill(egui::Color32::from_rgb(20, 22, 27))
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
-                let id = ui.make_persistent_id(format!("sec_{section:?}"));
+                let id =
+                    ui.make_persistent_id(format!("sec_{:?}_{section:?}", self.active_tool_family));
                 let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
                     ui.ctx(),
                     id,
                     persisted_open,
                 );
-                state.set_open(if is_specific_family {
-                    true
-                } else {
-                    persisted_open
-                });
+                state.set_open(persisted_open);
                 let is_section_open = state.is_open();
                 if section == DarkroomSection::AiSemanticMasks && !is_section_open {
                     self.session.grading.masks.active_brush_mask_idx = None;
@@ -409,6 +425,46 @@ impl RrawApp {
 
                 state
                     .show_header(ui, |ui| {
+                        if is_toggleable
+                            && ui
+                                .checkbox(&mut section_enabled, "")
+                                .on_hover_text(t(Key::InspectorToggleModuleTooltip))
+                                .changed()
+                        {
+                            let pre_toggle = self.session.grading.clone();
+                            self.session
+                                .grading
+                                .set_section_enabled(section, section_enabled);
+                            if !section_enabled {
+                                match section {
+                                    DarkroomSection::Crop => {
+                                        self.viewport.crop.is_editing = false;
+                                    }
+                                    DarkroomSection::Straighten => {
+                                        self.viewport.geometry_tools.horizon_active = false;
+                                        self.viewport.geometry_tools.horizon_start_point = None;
+                                    }
+                                    DarkroomSection::Geometry => {
+                                        self.viewport.geometry_tools.parallel_phase =
+                                            crate::state::ParallelToolPhase::Inactive;
+                                        self.viewport.geometry_tools.parallel_line1 = None;
+                                        self.viewport.geometry_tools.parallel_line2 = None;
+                                        self.viewport.geometry_tools.parallel_drag_start = None;
+                                    }
+                                    DarkroomSection::Spots => {
+                                        self.session.grading.masks.spot_tool_active = false;
+                                    }
+                                    DarkroomSection::AiSemanticMasks => {
+                                        self.session.grading.masks.active_brush_mask_idx = None;
+                                        self.session.grading.masks.active_parametric_picker = None;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            self.notify_grading_edited(pre_toggle, false);
+                            self.session.needs_preview_update = true;
+                            ui.ctx().request_repaint();
+                        }
                         if is_active {
                             ui.label(
                                 egui::RichText::new("●")
@@ -453,19 +509,27 @@ impl RrawApp {
                         let pre_edit_grading = self.session.grading.clone();
                         let pointer_down = ui.ctx().input(|i| i.pointer.any_down());
 
-                        let out = self.render_darkroom_section_body(ui, section, cur_lang);
+                        let out = if !is_toggleable || section_enabled {
+                            self.render_darkroom_section_body(ui, section, cur_lang)
+                        } else {
+                            ui.add_enabled_ui(false, |ui| {
+                                self.render_darkroom_section_body(ui, section, cur_lang)
+                            })
+                            .inner
+                        };
                         self.apply_section_output(ui, section, pre_edit_grading, pointer_down, out);
                     });
 
-                if !is_specific_family {
-                    if let Some(updated) =
-                        egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
-                    {
-                        let now_open = updated.is_open();
-                        if now_open != persisted_open {
-                            self.layout_config.set_section_open(section, now_open);
-                            self.layout_config.save();
-                        }
+                if let Some(updated) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
+                {
+                    let now_open = updated.is_open();
+                    if now_open != persisted_open {
+                        self.layout_config.set_section_open_in_family(
+                            self.active_tool_family,
+                            section,
+                            now_open,
+                        );
+                        self.layout_config.save();
                     }
                 }
             });

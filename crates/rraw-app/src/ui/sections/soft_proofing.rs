@@ -19,17 +19,6 @@ pub fn render(
     let mut sp_changed = false;
     let t = |key: Key| key.translate(cur_lang);
 
-    if ui
-        .checkbox(
-            &mut soft_proof.enabled,
-            egui::RichText::new(t(Key::InspectorEnableSoftProof)).strong(),
-        )
-        .changed()
-    {
-        sp_changed = true;
-    }
-
-    ui.add_space(2.0);
     ui.label(t(Key::InspectorParamSoftProofProfile));
     let combo_w = (ui.available_width() - 8.0).max(100.0);
     egui::ComboBox::from_id_salt("soft_proof_profile_combo")

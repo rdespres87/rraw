@@ -52,7 +52,8 @@ pub fn handle_parametric_eyedropper(
                 );
 
                 if let Some(base) = base_preview {
-                    let frame = PreparedGradingFrame::prepare(base, grading, false);
+                    let resolved = grading.resolved_for_render();
+                    let frame = PreparedGradingFrame::prepare(base, resolved.as_ref(), false);
                     let [r, g, b] = frame.sample_pre_stage6_acescg(u_norm, v_norm);
 
                     if let Some(mask) = grading.masks.local_masks.get_mut(idx) {

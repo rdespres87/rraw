@@ -60,6 +60,8 @@ pub fn render_preview_from_base_profiled(
     base: &BaseRgbPreview,
     grading: &DarkroomGradingState,
 ) -> (egui::ColorImage, HistogramData, PipelineTiming) {
+    let resolved = grading.resolved_for_render();
+    let grading = resolved.as_ref();
     let mut timing = PipelineTiming::new();
     let preview_w = base.width;
     let preview_h = base.height;
@@ -309,6 +311,8 @@ fn render_export_image_internal(
     scale: f32,
     bit_depth: Option<ExportBitDepth>,
 ) -> (usize, usize, Vec<u8>, Vec<u16>) {
+    let resolved = grading.resolved_for_render();
+    let grading = resolved.as_ref();
     let preview_w = base.width;
     let preview_h = base.height;
 
