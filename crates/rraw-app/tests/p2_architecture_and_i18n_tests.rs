@@ -39,7 +39,7 @@ fn test_i18n_bundle_and_multi_path_directory_discovery() {
 fn test_custom_catalog_dynamic_override_for_presets_and_soft_proof_intents(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let engine = I18nEngine::global();
-    let de = Language::custom("de", "Deutsch");
+    let de = Language::custom("de_override", "Deutsch");
 
     let catalog_json = r#"{
         "_language_name": "Deutsch",
@@ -124,7 +124,7 @@ fn test_soft_proof_profiles_and_viewport_hud_multilingual_localization(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let engine = I18nEngine::global();
     let es = Language::custom("es", "Español");
-    let de = Language::custom("de", "Deutsch");
+    let de = Language::custom("de_softproof", "Deutsch");
 
     let de_json = r#"{
         "_language_name": "Deutsch",
