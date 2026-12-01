@@ -25,7 +25,7 @@ impl RrawApp {
                         .clicked()
                     {
                         self.viewport.show_vectorscope = false;
-                        self.layout_config.show_vectorscope = false;
+                        self.layout_config.viewport.show_vectorscope = false;
                         self.layout_config.save();
                     }
                     if ui
@@ -36,7 +36,7 @@ impl RrawApp {
                         .clicked()
                     {
                         self.viewport.show_vectorscope = true;
-                        self.layout_config.show_vectorscope = true;
+                        self.layout_config.viewport.show_vectorscope = true;
                         self.layout_config.save();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -67,7 +67,7 @@ impl RrawApp {
                             .clicked()
                         {
                             self.viewport.clipping_overlay.highlights = !hl_on;
-                            self.layout_config.clipping_highlights =
+                            self.layout_config.viewport.clipping_highlights =
                                 self.viewport.clipping_overlay.highlights;
                             self.layout_config.save();
                             self.session.needs_preview_update = true;
@@ -87,7 +87,7 @@ impl RrawApp {
                             .clicked()
                         {
                             self.viewport.clipping_overlay.shadows = !sh_on;
-                            self.layout_config.clipping_shadows =
+                            self.layout_config.viewport.clipping_shadows =
                                 self.viewport.clipping_overlay.shadows;
                             self.layout_config.save();
                             self.session.needs_preview_update = true;

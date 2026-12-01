@@ -11,6 +11,7 @@ fn test_escape_dismisses_shortcuts_dialog_first() {
     app.export.show_export_dialog = true;
     app.viewport.crop.is_editing = true;
     app.library
+        .selection
         .selected_photos
         .insert(PathBuf::from("/test/photo.dng"));
 
@@ -21,26 +22,26 @@ fn test_escape_dismisses_shortcuts_dialog_first() {
     // Other states must remain untouched
     assert!(app.export.show_export_dialog);
     assert!(app.viewport.crop.is_editing);
-    assert_eq!(app.library.selected_photos.len(), 1);
+    assert_eq!(app.library.selection.selected_photos.len(), 1);
 
     // Press Escape again -> Should dismiss export dialog
     let dismissed2 = app.handle_escape_key();
     assert!(dismissed2);
     assert!(!app.export.show_export_dialog);
     assert!(app.viewport.crop.is_editing);
-    assert_eq!(app.library.selected_photos.len(), 1);
+    assert_eq!(app.library.selection.selected_photos.len(), 1);
 
     // Press Escape again -> Should cancel crop editing
     let dismissed3 = app.handle_escape_key();
     assert!(dismissed3);
     assert!(!app.viewport.crop.is_editing);
     assert_eq!(app.viewport.crop.drag_handle, CropDragHandle::None);
-    assert_eq!(app.library.selected_photos.len(), 1);
+    assert_eq!(app.library.selection.selected_photos.len(), 1);
 
     // Press Escape again -> Should clear selected photos
     let dismissed4 = app.handle_escape_key();
     assert!(dismissed4);
-    assert!(app.library.selected_photos.is_empty());
+    assert!(app.library.selection.selected_photos.is_empty());
 
     // Press Escape again -> Nothing to dismiss, returns false
     let dismissed5 = app.handle_escape_key();
@@ -52,6 +53,7 @@ fn test_escape_cancels_perspective_and_brush_tools() {
     let mut app = RrawApp::new_headless();
     app.viewport.geometry_tools.parallel_phase = ParallelToolPhase::DrawingLine1;
     app.library
+        .selection
         .selected_photos
         .insert(PathBuf::from("/test/photo.dng"));
 
@@ -61,17 +63,17 @@ fn test_escape_cancels_perspective_and_brush_tools() {
         app.viewport.geometry_tools.parallel_phase,
         ParallelToolPhase::Inactive
     );
-    assert_eq!(app.library.selected_photos.len(), 1);
+    assert_eq!(app.library.selection.selected_photos.len(), 1);
 
     app.session.grading.masks.active_brush_mask_idx = Some(0);
     let dismissed_brush = app.handle_escape_key();
     assert!(dismissed_brush);
     assert!(app.session.grading.masks.active_brush_mask_idx.is_none());
-    assert_eq!(app.library.selected_photos.len(), 1);
+    assert_eq!(app.library.selection.selected_photos.len(), 1);
 
     let dismissed_sel = app.handle_escape_key();
     assert!(dismissed_sel);
-    assert!(app.library.selected_photos.is_empty());
+    assert!(app.library.selection.selected_photos.is_empty());
 }
 
 #[test]

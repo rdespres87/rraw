@@ -35,6 +35,7 @@ fn open_directory_skips_eager_ui_sidecar_loop_and_refreshes_subdirectories(
     app.copy_recipe_for_path(&b_path);
     assert_eq!(
         app.library
+            .selection
             .recipe_clipboard
             .as_ref()
             .map(|c| c.snapshot.tone.exposure_ev),

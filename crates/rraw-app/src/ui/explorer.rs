@@ -154,7 +154,7 @@ impl RrawApp {
                 // Hierarchical lazy-loaded subdirectories tree (keeps tree_root stable)
                 self.library.folder_tree.ensure_children_loaded(
                     &tree_root,
-                    &self.layout_config.ignored_folder_patterns,
+                    &self.layout_config.explorer.ignored_folder_patterns,
                 );
                 let subdirs = self.library.folder_tree.visible_children(&tree_root);
                 if !subdirs.is_empty() {
@@ -175,26 +175,27 @@ impl RrawApp {
                 ui.add_space(8.0);
                 ui.separator();
                 let mut cleanup_msgs = Vec::new();
-                if let Ok(rx) = self.library.cleanup_rx.lock() {
+                if let Ok(rx) = self.library.cleanup.cleanup_rx.lock() {
                     while let Ok(msg) = rx.try_recv() {
                         cleanup_msgs.push(msg);
                     }
                 }
                 for msg in cleanup_msgs {
-                    self.library.is_cleanup_busy = false;
+                    self.library.cleanup.is_cleanup_busy = false;
                     match msg {
                         crate::controllers::library::CleanupWorkerMsg::ScanDone(Ok((
                             scope,
                             plan,
                         ))) => {
-                            self.library.pending_cleanup_plan = Some((scope, plan));
+                            self.library.cleanup.pending_cleanup_plan = Some((scope, plan));
                         }
                         crate::controllers::library::CleanupWorkerMsg::ScanDone(Err(err)) => {
-                            self.library.last_cleanup_status = Some(format!("Erreur : {err}"));
+                            self.library.cleanup.last_cleanup_status =
+                                Some(format!("Erreur : {err}"));
                         }
                         crate::controllers::library::CleanupWorkerMsg::ExecDone(Ok(removed)) => {
                             self.reset_cleaned_folder_state(&dir);
-                            self.library.last_cleanup_status = if removed > 0 {
+                            self.library.cleanup.last_cleanup_status = if removed > 0 {
                                 Some(
                                     "Dossier nettoyé (retouches et étoiles réinitialisées)."
                                         .to_owned(),
@@ -204,12 +205,13 @@ impl RrawApp {
                             };
                         }
                         crate::controllers::library::CleanupWorkerMsg::ExecDone(Err(err)) => {
-                            self.library.last_cleanup_status = Some(format!("Erreur : {err}"));
+                            self.library.cleanup.last_cleanup_status =
+                                Some(format!("Erreur : {err}"));
                         }
                     }
                 }
                 ui.horizontal(|ui| {
-                    let busy = self.library.is_cleanup_busy;
+                    let busy = self.library.cleanup.is_cleanup_busy;
                     if ui
                         .add_enabled(
                             !busy,
@@ -219,10 +221,10 @@ impl RrawApp {
                         .on_hover_text(crate::i18n::tc(lang, "Explorer.CleanFolderTooltip"))
                         .clicked()
                     {
-                        self.library.is_cleanup_busy = true;
-                        self.library.last_cleanup_status = None;
+                        self.library.cleanup.is_cleanup_busy = true;
+                        self.library.cleanup.last_cleanup_status = None;
                         let scan_dir = dir.clone();
-                        let tx = self.library.cleanup_tx.clone();
+                        let tx = self.library.cleanup.cleanup_tx.clone();
                         let ctx = ui.ctx().clone();
                         std::thread::spawn(move || {
                             let res = rraw_storage::scan_cleanup_targets(
@@ -238,16 +240,17 @@ impl RrawApp {
                         });
                     }
                 });
-                if self.library.is_cleanup_busy {
+                if self.library.cleanup.is_cleanup_busy {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new("Analyse en cours…").small());
                         if ui.small_button("Annuler").clicked() {
                             self.library
+                                .cleanup
                                 .cleanup_cancel
                                 .store(true, std::sync::atomic::Ordering::Release);
                         }
                     });
-                } else if let Some((_, plan)) = &self.library.pending_cleanup_plan {
+                } else if let Some((_, plan)) = &self.library.cleanup.pending_cleanup_plan {
                     let files = plan.cache_files.len() + plan.sidecar_files.len();
                     let dirs = plan.rraw_dirs.len();
                     if dirs == 0 && files == 0 {
@@ -270,12 +273,14 @@ impl RrawApp {
                                 if let Some(dam) = self.library.session_dam.take() {
                                     let _ = dam.query_pragma_string("wal_checkpoint(TRUNCATE)");
                                 }
-                                if let Some((_, p)) = self.library.pending_cleanup_plan.take() {
-                                    self.library.is_cleanup_busy = true;
+                                if let Some((_, p)) =
+                                    self.library.cleanup.pending_cleanup_plan.take()
+                                {
+                                    self.library.cleanup.is_cleanup_busy = true;
                                     let cancel =
-                                        std::sync::Arc::clone(&self.library.cleanup_cancel);
+                                        std::sync::Arc::clone(&self.library.cleanup.cleanup_cancel);
                                     cancel.store(false, std::sync::atomic::Ordering::Release);
-                                    let tx = self.library.cleanup_tx.clone();
+                                    let tx = self.library.cleanup.cleanup_tx.clone();
                                     let ctx = ui.ctx().clone();
                                     std::thread::spawn(move || {
                                         let res = rraw_storage::execute_cleanup_plan(&p, &cancel)
@@ -290,12 +295,12 @@ impl RrawApp {
                                 }
                             }
                             if ui.small_button("Annuler").clicked() {
-                                self.library.pending_cleanup_plan = None;
+                                self.library.cleanup.pending_cleanup_plan = None;
                             }
                         });
                     }
                 }
-                if let Some(msg) = &self.library.last_cleanup_status {
+                if let Some(msg) = &self.library.cleanup.last_cleanup_status {
                     ui.label(egui::RichText::new(msg).small().color(Color32::GRAY));
                 }
             } else {
@@ -315,7 +320,7 @@ impl RrawApp {
 
         if let Some(new_root) = tree_root_to_set {
             self.library.folder_tree.tree_root = Some(new_root.clone());
-            self.layout_config.explorer_tree_root = Some(new_root);
+            self.layout_config.explorer.explorer_tree_root = Some(new_root);
             self.layout_config.save();
         }
         if let Some(d) = dir_to_open {
@@ -331,12 +336,12 @@ impl RrawApp {
         tree_root_to_set: &mut Option<PathBuf>,
     ) {
         let lang = self.lang();
-        let mut quick_open = self.layout_config.explorer_quick_access_open;
-        let mut recent_open = self.layout_config.explorer_recent_folders_open;
+        let mut quick_open = self.layout_config.explorer.explorer_quick_access_open;
+        let mut recent_open = self.layout_config.explorer.explorer_recent_folders_open;
         let mut quick_changed = false;
         let mut recent_changed = false;
-        let pinned_folders = self.layout_config.pinned_folders.clone();
-        let recent_folders = self.layout_config.recent_folders.clone();
+        let pinned_folders = self.layout_config.explorer.pinned_folders.clone();
+        let recent_folders = self.layout_config.explorer.recent_folders.clone();
         let quick_entries = self.library.folder_tree.quick_access_dirs().to_vec();
         let mut unpin_path: Option<PathBuf> = None;
 
@@ -409,12 +414,12 @@ impl RrawApp {
 
         let mut layout_changed = quick_changed || recent_changed;
         if let Some(path) = unpin_path {
-            toggle_pinned_folder(&mut self.layout_config.pinned_folders, &path);
+            toggle_pinned_folder(&mut self.layout_config.explorer.pinned_folders, &path);
             layout_changed = true;
         }
         if layout_changed {
-            self.layout_config.explorer_quick_access_open = quick_open;
-            self.layout_config.explorer_recent_folders_open = recent_open;
+            self.layout_config.explorer.explorer_quick_access_open = quick_open;
+            self.layout_config.explorer.explorer_recent_folders_open = recent_open;
             self.layout_config.save();
         }
     }
@@ -438,8 +443,8 @@ impl RrawApp {
                 let expanded_now = self
                     .library
                     .folder_tree
-                    .toggle_expand(dir, &self.layout_config.ignored_folder_patterns);
-                self.layout_config.explorer_expanded_folders =
+                    .toggle_expand(dir, &self.layout_config.explorer.ignored_folder_patterns);
+                self.layout_config.explorer.explorer_expanded_folders =
                     self.library.folder_tree.expanded.iter().cloned().collect();
                 self.layout_config.save();
                 if expanded_now {
@@ -462,14 +467,19 @@ impl RrawApp {
             }
             let lang = self.lang();
             resp.context_menu(|ui| {
-                let is_pinned = self.layout_config.pinned_folders.iter().any(|p| p == dir);
+                let is_pinned = self
+                    .layout_config
+                    .explorer
+                    .pinned_folders
+                    .iter()
+                    .any(|p| p == dir);
                 let label = if is_pinned {
                     crate::i18n::tc(lang, "Explorer.UnpinFavorite")
                 } else {
                     crate::i18n::tc(lang, "Explorer.PinFavorite")
                 };
                 if ui.button(label).clicked() {
-                    toggle_pinned_folder(&mut self.layout_config.pinned_folders, dir);
+                    toggle_pinned_folder(&mut self.layout_config.explorer.pinned_folders, dir);
                     self.layout_config.save();
                 }
                 if ui
@@ -477,9 +487,10 @@ impl RrawApp {
                     .clicked()
                 {
                     self.library.folder_tree.invalidate(dir);
-                    self.library
-                        .folder_tree
-                        .ensure_children_loaded(dir, &self.layout_config.ignored_folder_patterns);
+                    self.library.folder_tree.ensure_children_loaded(
+                        dir,
+                        &self.layout_config.explorer.ignored_folder_patterns,
+                    );
                 }
                 if ui
                     .button(crate::i18n::tc(lang, "Explorer.RevealInFinder"))

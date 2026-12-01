@@ -18,15 +18,21 @@ fn test_darkroom_reset_layout_resynchronizes_active_tool_family_and_tools_only()
     app.set_active_tools_only(true);
     assert_eq!(app.active_tool_family, ToolFamily::Color);
     assert!(app.active_tools_only);
-    assert_eq!(app.layout_config.active_tool_family, ToolFamily::Color);
-    assert!(app.layout_config.active_tools_only);
+    assert_eq!(
+        app.layout_config.inspector.active_tool_family,
+        ToolFamily::Color
+    );
+    assert!(app.layout_config.inspector.active_tools_only);
 
     // Call reset_layout
     app.reset_layout();
 
     // Verify layout_config and app fields are reset to default
-    assert_eq!(app.layout_config.active_tool_family, ToolFamily::All);
-    assert!(!app.layout_config.active_tools_only);
+    assert_eq!(
+        app.layout_config.inspector.active_tool_family,
+        ToolFamily::All
+    );
+    assert!(!app.layout_config.inspector.active_tools_only);
     assert_eq!(app.active_tool_family, ToolFamily::All);
     assert!(!app.active_tools_only);
 }

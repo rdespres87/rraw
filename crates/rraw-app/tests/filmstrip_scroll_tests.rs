@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn test_scroll_filmstrip_to_active_initially_false() {
     let app = RrawApp::new_headless();
     assert!(
-        !app.library.scroll_filmstrip_to_active,
+        !app.library.grid.scroll_filmstrip_to_active,
         "scroll_filmstrip_to_active flag must be false initially"
     );
 }
@@ -25,22 +25,22 @@ fn test_scroll_filmstrip_to_active_after_navigate_relative() {
 
     app.navigate_relative(1);
     assert!(
-        app.library.scroll_filmstrip_to_active,
+        app.library.grid.scroll_filmstrip_to_active,
         "navigate_relative(1) must trigger scroll_filmstrip_to_active"
     );
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("photo1.dng").as_path())
     );
 
-    app.library.scroll_filmstrip_to_active = false;
+    app.library.grid.scroll_filmstrip_to_active = false;
     app.navigate_relative(-1);
     assert!(
-        app.library.scroll_filmstrip_to_active,
+        app.library.grid.scroll_filmstrip_to_active,
         "navigate_relative(-1) must trigger scroll_filmstrip_to_active"
     );
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("photo0.dng").as_path())
     );
 }
@@ -58,11 +58,11 @@ fn test_scroll_filmstrip_to_active_after_navigate_to_filtered_index() {
 
     app.navigate_to_filtered_index(2, false);
     assert!(
-        app.library.scroll_filmstrip_to_active,
+        app.library.grid.scroll_filmstrip_to_active,
         "navigate_to_filtered_index must trigger scroll_filmstrip_to_active"
     );
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("photo2.dng").as_path())
     );
 }
@@ -83,7 +83,7 @@ fn test_consecutive_navigate_relative_while_decoding_preserves_position() {
     // Navigate to p1
     app.navigate_relative(1);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("p1.dng").as_path())
     );
 
@@ -93,7 +93,7 @@ fn test_consecutive_navigate_relative_while_decoding_preserves_position() {
     // Navigate again immediately (user tapping Right arrow quickly)
     app.navigate_relative(1);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("p2.dng").as_path()),
         "Second navigation step must advance to p2, not fall back to p0+1=p1"
     );
@@ -102,7 +102,7 @@ fn test_consecutive_navigate_relative_while_decoding_preserves_position() {
     app.session.loaded_photo = None;
     app.navigate_relative(-1);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(base_dir.join("p1.dng").as_path()),
         "Backward navigation while decoding must retreat to p1"
     );

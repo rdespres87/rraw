@@ -176,12 +176,15 @@ fn directory_scanner_filters_images() {
 fn app_layout_config_serialization_roundtrips() {
     use app::{AppLayoutConfig, DarkroomSection};
     let mut config = AppLayoutConfig::default();
-    config.section_order.swap(0, 1);
+    config.inspector.section_order.swap(0, 1);
     let serialized = serde_json::to_string(&config).unwrap_or_default();
     assert!(serialized.contains("ExposureTone") || serialized.contains("WhiteBalanceColor"));
 
     let deserialized: AppLayoutConfig = serde_json::from_str(&serialized).unwrap_or_default();
-    assert_eq!(deserialized.section_order.len(), DarkroomSection::ALL.len());
+    assert_eq!(
+        deserialized.inspector.section_order.len(),
+        DarkroomSection::ALL.len()
+    );
 }
 
 #[test]
@@ -239,22 +242,23 @@ fn test_layout_config_family_and_active_tools_persistence() -> Result<(), Box<dy
     use app::{AppLayoutConfig, DarkroomSection, ToolFamily};
 
     let mut config = AppLayoutConfig::default();
-    assert_eq!(config.active_tool_family, ToolFamily::All);
-    assert!(!config.active_tools_only);
+    assert_eq!(config.inspector.active_tool_family, ToolFamily::All);
+    assert!(!config.inspector.active_tools_only);
 
-    config.active_tool_family = ToolFamily::Light;
-    config.active_tools_only = true;
+    config.inspector.active_tool_family = ToolFamily::Light;
+    config.inspector.active_tools_only = true;
 
     // Serialize to JSON and deserialize back
     let json = serde_json::to_string(&config)?;
     let restored: AppLayoutConfig = serde_json::from_str(&json)?;
 
-    assert_eq!(restored.active_tool_family, ToolFamily::Light);
-    assert!(restored.active_tools_only);
-    assert_eq!(restored.section_order.len(), 13);
+    assert_eq!(restored.inspector.active_tool_family, ToolFamily::Light);
+    assert!(restored.inspector.active_tools_only);
+    assert_eq!(restored.inspector.section_order.len(), 13);
 
     // Verify sections matching the Light family
     let light_sections: Vec<_> = restored
+        .inspector
         .section_order
         .iter()
         .filter(|s| s.family() == ToolFamily::Light)
@@ -1351,18 +1355,21 @@ fn test_layout_config_view_toggles_default_and_legacy_compat(
     use app::AppLayoutConfig;
 
     let defaults = AppLayoutConfig::default();
-    assert!(defaults.filmstrip_visible);
-    assert!(defaults.show_canvas_hud);
+    assert!(defaults.workspace.filmstrip_visible);
+    assert!(defaults.workspace.show_canvas_hud);
 
     // A layout.json written before the view toggles existed must keep them enabled.
     let legacy = r#"{"section_order":[],"active_tool_family":"All","active_tools_only":false}"#;
     let restored: AppLayoutConfig = serde_json::from_str(legacy)?;
-    assert!(restored.filmstrip_visible);
-    assert!(restored.show_canvas_hud);
+    assert!(restored.workspace.filmstrip_visible);
+    assert!(restored.workspace.show_canvas_hud);
 
     let hidden = AppLayoutConfig {
-        filmstrip_visible: false,
-        show_canvas_hud: false,
+        workspace: app::WorkspaceLayoutConfig {
+            filmstrip_visible: false,
+            show_canvas_hud: false,
+            ..Default::default()
+        },
         ..AppLayoutConfig::default()
     };
     let round_trip: AppLayoutConfig = serde_json::from_str(&serde_json::to_string(&hidden)?)?;
@@ -1386,7 +1393,8 @@ fn app_layout_config_persists_open_sections_roundtrip() -> Result<(), Box<dyn st
     assert!(cfg.is_section_open(DarkroomSection::Effects));
     assert!(!cfg.is_section_open(DarkroomSection::ToneCurves));
     assert_eq!(
-        cfg.open_sections
+        cfg.inspector
+            .open_sections
             .iter()
             .filter(|s| **s == DarkroomSection::Effects)
             .count(),
@@ -1395,7 +1403,10 @@ fn app_layout_config_persists_open_sections_roundtrip() -> Result<(), Box<dyn st
 
     let json = serde_json::to_string(&cfg)?;
     let restored: AppLayoutConfig = serde_json::from_str(&json)?;
-    assert_eq!(restored.open_sections, cfg.open_sections);
+    assert_eq!(
+        restored.inspector.open_sections,
+        cfg.inspector.open_sections
+    );
     assert!(restored.is_section_open(DarkroomSection::Effects));
     assert!(!restored.is_section_open(DarkroomSection::ToneCurves));
     Ok(())
@@ -1421,16 +1432,27 @@ fn app_layout_config_persists_all_panel_toggles_and_filters_roundtrip(
     use app::{AppLayoutConfig, CurveChannel, PickFilter, RatingFilter};
 
     let cfg = AppLayoutConfig {
-        explorer_quick_access_open: false,
-        explorer_recent_folders_open: true,
-        exif_detailed_tags_open: false,
-        show_vectorscope: true,
-        clipping_highlights: true,
-        clipping_shadows: true,
-        curve_active_channel: CurveChannel::Red,
-        rating_filter: RatingFilter::MinStars(3),
-        pick_filter: PickFilter::PicksOnly,
-        label_filter: Some(rraw_core::ColorLabel::Blue),
+        inspector: app::InspectorLayoutConfig {
+            exif_detailed_tags_open: false,
+            ..Default::default()
+        },
+        explorer: app::ExplorerLayoutConfig {
+            explorer_quick_access_open: false,
+            explorer_recent_folders_open: true,
+            ..Default::default()
+        },
+        viewport: app::ViewportOverlayConfig {
+            show_vectorscope: true,
+            clipping_highlights: true,
+            clipping_shadows: true,
+            curve_active_channel: CurveChannel::Red,
+        },
+        filters: app::FilterLayoutConfig {
+            rating_filter: RatingFilter::MinStars(3),
+            pick_filter: PickFilter::PicksOnly,
+            label_filter: Some(rraw_core::ColorLabel::Blue),
+            ..Default::default()
+        },
         ..AppLayoutConfig::default()
     };
 
@@ -1446,15 +1468,15 @@ fn app_layout_config_legacy_json_defaults_new_ui_toggles() -> Result<(), Box<dyn
     use app::{AppLayoutConfig, CurveChannel, PickFilter, RatingFilter};
 
     let cfg: AppLayoutConfig = serde_json::from_str(r#"{"section_order":[]}"#)?;
-    assert!(cfg.explorer_quick_access_open);
-    assert!(!cfg.explorer_recent_folders_open);
-    assert!(cfg.exif_detailed_tags_open);
-    assert!(!cfg.show_vectorscope);
-    assert!(!cfg.clipping_highlights);
-    assert!(!cfg.clipping_shadows);
-    assert_eq!(cfg.curve_active_channel, CurveChannel::CombinedRgb);
-    assert_eq!(cfg.rating_filter, RatingFilter::All);
-    assert_eq!(cfg.pick_filter, PickFilter::All);
-    assert!(cfg.label_filter.is_none());
+    assert!(cfg.explorer.explorer_quick_access_open);
+    assert!(!cfg.explorer.explorer_recent_folders_open);
+    assert!(cfg.inspector.exif_detailed_tags_open);
+    assert!(!cfg.viewport.show_vectorscope);
+    assert!(!cfg.viewport.clipping_highlights);
+    assert!(!cfg.viewport.clipping_shadows);
+    assert_eq!(cfg.viewport.curve_active_channel, CurveChannel::CombinedRgb);
+    assert_eq!(cfg.filters.rating_filter, RatingFilter::All);
+    assert_eq!(cfg.filters.pick_filter, PickFilter::All);
+    assert!(cfg.filters.label_filter.is_none());
     Ok(())
 }

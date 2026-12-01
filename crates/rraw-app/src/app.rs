@@ -75,11 +75,12 @@ impl RrawApp {
         let _ = i18n_engine.discover_default_catalogs(cfg_path.as_deref());
 
         let layout_config = AppLayoutConfig::load();
-        let active_tool_family = layout_config.active_tool_family;
-        let active_tools_only = layout_config.active_tools_only;
+        let active_tool_family = layout_config.inspector.active_tool_family;
+        let active_tools_only = layout_config.inspector.active_tools_only;
 
         // Restore previous working directory if valid, otherwise fallback to user's Desktop
         let initial_dir = match layout_config
+            .explorer
             .last_open_directory
             .as_ref()
             .filter(|p| p.is_dir())
@@ -109,41 +110,46 @@ impl RrawApp {
                     .is_some_and(crate::preview::is_raw_extension)
             })
             .count();
-        let raw_only_filter = layout_config.raw_only_filter.unwrap_or(raw_count > 0);
+        let raw_only_filter = layout_config
+            .filters
+            .raw_only_filter
+            .unwrap_or(raw_count > 0);
 
         let mut library = LibraryController::new();
         library.current_directory = Some(initial_dir.clone());
         library.directory_entries = initial_entries;
-        library.raw_only_filter = raw_only_filter;
-        library.rating_filter = layout_config.rating_filter;
-        library.pick_filter = layout_config.pick_filter;
-        library.label_filter = layout_config.label_filter;
-        library.view_mode = layout_config.view_mode;
-        if let Some(sz) = layout_config.grid_thumb_size {
-            library.grid_thumb_size = sz.clamp(130.0, 280.0);
+        library.filters.raw_only_filter = raw_only_filter;
+        library.filters.rating_filter = layout_config.filters.rating_filter;
+        library.filters.pick_filter = layout_config.filters.pick_filter;
+        library.filters.label_filter = layout_config.filters.label_filter;
+        library.grid.view_mode = layout_config.workspace.view_mode;
+        if let Some(sz) = layout_config.workspace.grid_thumb_size {
+            library.grid.grid_thumb_size = sz.clamp(130.0, 280.0);
         }
         library.refresh_subdirectories();
-        library.filter_ignored_subdirectories(&layout_config.ignored_folder_patterns);
+        library.filter_ignored_subdirectories(&layout_config.explorer.ignored_folder_patterns);
         library.folder_tree.tree_root = layout_config
+            .explorer
             .explorer_tree_root
             .clone()
             .filter(|p| p.is_dir())
             .or_else(|| Some(initial_dir.clone()));
-        for expanded_dir in &layout_config.explorer_expanded_folders {
+        for expanded_dir in &layout_config.explorer.explorer_expanded_folders {
             if expanded_dir.is_dir() {
-                library
-                    .folder_tree
-                    .ensure_children_loaded(expanded_dir, &layout_config.ignored_folder_patterns);
+                library.folder_tree.ensure_children_loaded(
+                    expanded_dir,
+                    &layout_config.explorer.ignored_folder_patterns,
+                );
                 library.folder_tree.expanded.insert(expanded_dir.clone());
             }
         }
-        let left_panel_tab = layout_config.left_panel_tab;
+        let left_panel_tab = layout_config.workspace.left_panel_tab;
 
         let mut viewport = ViewportController::new();
-        viewport.show_vectorscope = layout_config.show_vectorscope;
-        viewport.clipping_overlay.highlights = layout_config.clipping_highlights;
-        viewport.clipping_overlay.shadows = layout_config.clipping_shadows;
-        viewport.curve_editor.active_channel = layout_config.curve_active_channel;
+        viewport.show_vectorscope = layout_config.viewport.show_vectorscope;
+        viewport.clipping_overlay.highlights = layout_config.viewport.clipping_highlights;
+        viewport.clipping_overlay.shadows = layout_config.viewport.clipping_shadows;
+        viewport.curve_editor.active_channel = layout_config.viewport.curve_active_channel;
 
         let mut app = Self {
             headroom_provider,
@@ -170,6 +176,7 @@ impl RrawApp {
         // Restore previous photo if available, valid and matching active filters, otherwise open first filtered photo in directory
         let photo_to_open = app
             .layout_config
+            .explorer
             .last_open_photo
             .as_ref()
             .filter(|p| {
@@ -231,35 +238,36 @@ impl RrawApp {
     /// Returns the currently active application UI language.
     #[must_use]
     pub fn lang(&self) -> Language {
-        self.layout_config.language
+        self.layout_config.workspace.language
     }
 
-    /// Sets the active left panel tab and synchronizes `layout_config.left_panel_tab`.
+    /// Sets the active left panel tab and synchronizes `layout_config.workspace.left_panel_tab`.
     pub fn set_left_panel_tab(&mut self, tab: LeftPanelTab) {
         self.left_panel_tab = tab;
-        self.layout_config.left_panel_tab = tab;
+        self.layout_config.workspace.left_panel_tab = tab;
     }
 
     /// Resynchronizes and resets the darkroom inspector layout configuration and its active filters.
     pub fn reset_layout(&mut self) {
         self.layout_config = AppLayoutConfig::default();
-        self.active_tool_family = self.layout_config.active_tool_family;
-        self.active_tools_only = self.layout_config.active_tools_only;
-        self.viewport.show_vectorscope = self.layout_config.show_vectorscope;
-        self.viewport.clipping_overlay.highlights = self.layout_config.clipping_highlights;
-        self.viewport.clipping_overlay.shadows = self.layout_config.clipping_shadows;
-        self.viewport.curve_editor.active_channel = self.layout_config.curve_active_channel;
-        self.library.rating_filter = self.layout_config.rating_filter;
-        self.library.pick_filter = self.layout_config.pick_filter;
-        self.library.label_filter = self.layout_config.label_filter;
+        self.active_tool_family = self.layout_config.inspector.active_tool_family;
+        self.active_tools_only = self.layout_config.inspector.active_tools_only;
+        self.viewport.show_vectorscope = self.layout_config.viewport.show_vectorscope;
+        self.viewport.clipping_overlay.highlights = self.layout_config.viewport.clipping_highlights;
+        self.viewport.clipping_overlay.shadows = self.layout_config.viewport.clipping_shadows;
+        self.viewport.curve_editor.active_channel =
+            self.layout_config.viewport.curve_active_channel;
+        self.library.filters.rating_filter = self.layout_config.filters.rating_filter;
+        self.library.filters.pick_filter = self.layout_config.filters.pick_filter;
+        self.library.filters.label_filter = self.layout_config.filters.label_filter;
         self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::None);
         self.layout_config.save();
     }
 
-    /// Sets the active darkroom tool family filter and synchronizes `layout_config.active_tool_family`.
+    /// Sets the active darkroom tool family filter and synchronizes `layout_config.inspector.active_tool_family`.
     pub fn set_active_tool_family(&mut self, family: ToolFamily) {
         self.active_tool_family = family;
-        self.layout_config.active_tool_family = family;
+        self.layout_config.inspector.active_tool_family = family;
 
         if !matches!(family, ToolFamily::All | ToolFamily::LocalMasks) {
             self.session.grading.masks.active_brush_mask_idx = None;
@@ -274,10 +282,10 @@ impl RrawApp {
         }
     }
 
-    /// Sets the active-tools-only filter and synchronizes `layout_config.active_tools_only`.
+    /// Sets the active-tools-only filter and synchronizes `layout_config.inspector.active_tools_only`.
     pub fn set_active_tools_only(&mut self, active_only: bool) {
         self.active_tools_only = active_only;
-        self.layout_config.active_tools_only = active_only;
+        self.layout_config.inspector.active_tools_only = active_only;
     }
 
     /// Returns the currently active interactive canvas tool in the central viewport.
@@ -375,7 +383,7 @@ impl RrawApp {
     /// Translates a UI text key into the currently active language.
     #[must_use]
     pub fn t(&self, key: Key) -> &'static str {
-        key.translate(self.layout_config.language)
+        key.translate(self.layout_config.workspace.language)
     }
 
     /// Queries the current active display headroom (e.g. 1.0 on SDR, up to 4.0 or 16.0 on EDR).
@@ -390,7 +398,7 @@ impl RrawApp {
             let (mut preview, hist, _timing, backend) = self.gpu_engine.render_preview_profiled(
                 base,
                 &self.session.grading,
-                self.layout_config.gpu_preview_enabled,
+                self.layout_config.workspace.gpu_preview_enabled,
             );
             self.active_preview_backend = backend;
 
@@ -548,7 +556,7 @@ impl RrawApp {
             .map(|p| p.path.clone())
             .or_else(|| {
                 if self.workers.is_decoding {
-                    self.layout_config.last_open_photo.clone()
+                    self.layout_config.explorer.last_open_photo.clone()
                 } else {
                     None
                 }
@@ -557,10 +565,17 @@ impl RrawApp {
 
     /// Copies the active (or single-selected in Grid) photo's grading parameters into the clipboard.
     pub fn copy_active_recipe(&mut self) {
-        if self.library.view_mode == crate::state::AppViewMode::Grid
-            && self.library.selected_photos.len() == 1
+        if self.library.grid.view_mode == crate::state::AppViewMode::Grid
+            && self.library.selection.selected_photos.len() == 1
         {
-            if let Some(selected) = self.library.selected_photos.iter().next().cloned() {
+            if let Some(selected) = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .next()
+                .cloned()
+            {
                 self.copy_recipe_for_path(&selected);
                 return;
             }
@@ -568,11 +583,18 @@ impl RrawApp {
         if self.session.loaded_photo.is_some() {
             let clipboard = GradingRecipeClipboard::from_grading(&self.session.grading);
             let summary = clipboard.summary(self.lang());
-            self.library.recipe_clipboard = Some(clipboard);
+            self.library.selection.recipe_clipboard = Some(clipboard);
             self.status_message = format!("📋 Rendu copié dans le presse-papiers ({summary})");
         } else if let Some(path) = self.resolve_active_photo_path() {
             self.copy_recipe_for_path(&path);
-        } else if let Some(selected) = self.library.selected_photos.iter().next().cloned() {
+        } else if let Some(selected) = self
+            .library
+            .selection
+            .selected_photos
+            .iter()
+            .next()
+            .cloned()
+        {
             self.copy_recipe_for_path(&selected);
         } else {
             self.status_message = "Presse-papiers : aucune photo active à copier".to_string();
@@ -596,26 +618,26 @@ impl RrawApp {
 
         let clipboard = GradingRecipeClipboard::from_grading(&grading);
         let summary = clipboard.summary(self.lang());
-        self.library.recipe_clipboard = Some(clipboard);
+        self.library.selection.recipe_clipboard = Some(clipboard);
         self.status_message = format!("📋 Rendu copié dans le presse-papiers ({summary})");
     }
 
     /// Opens the selective paste modal dialog (`Cmd+Shift+V`), or reports an empty clipboard.
     pub fn open_selective_paste_dialog(&mut self, target: Option<PathBuf>) {
-        if self.library.recipe_clipboard.is_none() {
+        if self.library.selection.recipe_clipboard.is_none() {
             self.status_message =
                 crate::i18n::tc(self.lang(), "SelectivePaste.EmptyClipboard").to_string();
             return;
         }
         if target.is_none()
-            && self.library.selected_photos.is_empty()
+            && self.library.selection.selected_photos.is_empty()
             && self.resolve_active_photo_path().is_none()
         {
             self.status_message = "Presse-papiers : aucune photo sélectionnée".to_string();
             return;
         }
-        self.library.selective_paste_target = target;
-        self.library.show_selective_paste_dialog = true;
+        self.library.selection.selective_paste_target = target;
+        self.library.selection.show_selective_paste_dialog = true;
     }
 
     /// Pastes the in-memory clipboard recipe onto a single target photograph.
@@ -634,7 +656,7 @@ impl RrawApp {
         mask: crate::state::SelectivePasteMask,
         ctx: &egui::Context,
     ) {
-        let clipboard = match self.library.recipe_clipboard.clone() {
+        let clipboard = match self.library.selection.recipe_clipboard.clone() {
             Some(c) => c,
             None => {
                 self.status_message =
@@ -659,7 +681,7 @@ impl RrawApp {
         mask: crate::state::SelectivePasteMask,
         ctx: &egui::Context,
     ) {
-        let clipboard = match self.library.recipe_clipboard.clone() {
+        let clipboard = match self.library.selection.recipe_clipboard.clone() {
             Some(c) => c,
             None => {
                 self.status_message =
@@ -668,8 +690,13 @@ impl RrawApp {
             }
         };
 
-        let targets: Vec<PathBuf> = if !self.library.selected_photos.is_empty() {
-            self.library.selected_photos.iter().cloned().collect()
+        let targets: Vec<PathBuf> = if !self.library.selection.selected_photos.is_empty() {
+            self.library
+                .selection
+                .selected_photos
+                .iter()
+                .cloned()
+                .collect()
         } else if let Some(path) = self.resolve_active_photo_path() {
             vec![path]
         } else {
@@ -816,6 +843,7 @@ impl RrawApp {
                 .is_current(payload.epoch, payload.is_prefetch)
                 && self
                     .layout_config
+                    .explorer
                     .last_open_photo
                     .as_ref()
                     .is_some_and(|target| target == &payload.path);
@@ -890,7 +918,7 @@ impl RrawApp {
                                 )
                             }
                             crate::state::ExportTargetMode::BatchSelection => {
-                                let count = self.library.selected_photos.len().max(1);
+                                let count = self.library.selection.selected_photos.len().max(1);
                                 crate::i18n::tc(self.lang(), "Export.BatchSuccess")
                                     .replace("{count}", &count.to_string())
                             }
@@ -987,8 +1015,8 @@ impl eframe::App for RrawApp {
         self.render_status_bar(ui);
 
         // 3. Bottom Filmstrip Panel (redundant with the Lighttable Grid, so hidden in Grid mode)
-        if self.layout_config.filmstrip_visible
-            && self.library.view_mode != crate::state::AppViewMode::Grid
+        if self.layout_config.workspace.filmstrip_visible
+            && self.library.grid.view_mode != crate::state::AppViewMode::Grid
         {
             self.render_filmstrip_panel(ui);
         }
@@ -1022,17 +1050,17 @@ impl eframe::App for RrawApp {
         if let Some(rect) = ui.ctx().input(|i| i.viewport().inner_rect) {
             let sz = rect.size();
             if sz.x >= 960.0 && sz.y >= 600.0 {
-                self.layout_config.window_width = Some(sz.x);
-                self.layout_config.window_height = Some(sz.y);
+                self.layout_config.workspace.window_width = Some(sz.x);
+                self.layout_config.workspace.window_height = Some(sz.y);
             }
         }
     }
 
     fn on_exit(&mut self) {
-        self.layout_config.view_mode = self.library.view_mode;
-        self.layout_config.grid_thumb_size = Some(self.library.grid_thumb_size);
+        self.layout_config.workspace.view_mode = self.library.grid.view_mode;
+        self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         if let Some(loaded) = &self.session.loaded_photo {
-            self.layout_config.last_open_photo = Some(loaded.path.clone());
+            self.layout_config.explorer.last_open_photo = Some(loaded.path.clone());
             if self.session.sidecar_dirty {
                 let rating = match self.library.photo_ratings.get(&loaded.path).copied() {
                     Some(r) => r,
@@ -1050,7 +1078,7 @@ impl eframe::App for RrawApp {
             let _ = global.checkpoint_and_close();
         }
         if let Some(dir) = &self.library.current_directory {
-            self.layout_config.last_open_directory = Some(dir.clone());
+            self.layout_config.explorer.last_open_directory = Some(dir.clone());
         }
         self.layout_config.save();
     }

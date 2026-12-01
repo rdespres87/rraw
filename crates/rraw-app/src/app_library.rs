@@ -14,8 +14,8 @@ impl RrawApp {
     /// preloads indexed ratings for `abs_dir`, and imports legacy `.rraw/cache.db` read-only if present.
     pub fn initialize_session_dam(&mut self, abs_dir: &Path) {
         self.library.session_dam = None;
-        self.library.session_read_only =
-            self.layout_config.session_read_only || rraw_storage::is_path_read_only(abs_dir);
+        self.library.session_read_only = self.layout_config.workspace.session_read_only
+            || rraw_storage::is_path_read_only(abs_dir);
 
         if self.library.global_library.is_none() {
             let db_path_opt = self
@@ -33,7 +33,7 @@ impl RrawApp {
 
         if let Some(global) = &self.library.global_library {
             let legacy_db = abs_dir.join(".rraw").join("cache.db");
-            if legacy_db.exists() && !self.layout_config.session_read_only {
+            if legacy_db.exists() && !self.layout_config.workspace.session_read_only {
                 let _ = global.import_legacy_cache_db(&legacy_db);
             }
 
@@ -68,7 +68,7 @@ impl RrawApp {
                 .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
                 .wrapping_add(1);
             let global_clone = global.clone();
-            let read_only = self.layout_config.session_read_only;
+            let read_only = self.layout_config.workspace.session_read_only;
             std::thread::spawn(move || {
                 for path in entries {
                     if epoch_handle.load(std::sync::atomic::Ordering::Acquire) != current_epoch {
@@ -111,22 +111,22 @@ impl RrawApp {
         };
 
         self.library.current_directory = Some(abs_dir.clone());
-        self.library.pending_cleanup_plan = None;
-        self.library.last_cleanup_status = None;
+        self.library.cleanup.pending_cleanup_plan = None;
+        self.library.cleanup.last_cleanup_status = None;
         self.library.directory_entries = scan_directory_for_images(&abs_dir);
         self.library.refresh_subdirectories();
         self.library
-            .filter_ignored_subdirectories(&self.layout_config.ignored_folder_patterns);
+            .filter_ignored_subdirectories(&self.layout_config.explorer.ignored_folder_patterns);
 
         if self.library.directory_entries.is_empty() {
             self.clear_loaded_photo();
-            self.layout_config.last_open_photo = None;
+            self.layout_config.explorer.last_open_photo = None;
         }
         self.workers
             .prune_thumbnails(&self.library.directory_entries);
-        self.library.scroll_filmstrip_to_active = true;
+        self.library.grid.scroll_filmstrip_to_active = true;
         crate::controllers::folder_tree::push_recent_folder(
-            &mut self.layout_config.recent_folders,
+            &mut self.layout_config.explorer.recent_folders,
             &abs_dir,
             8,
         );
@@ -141,10 +141,14 @@ impl RrawApp {
                     .is_some_and(crate::preview::is_raw_extension)
             })
             .count();
-        self.library.raw_only_filter = self.layout_config.raw_only_filter.unwrap_or(raw_count > 0);
+        self.library.filters.raw_only_filter = self
+            .layout_config
+            .filters
+            .raw_only_filter
+            .unwrap_or(raw_count > 0);
 
         // Track last opened directory in persistent layout configuration
-        self.layout_config.last_open_directory = Some(abs_dir.clone());
+        self.layout_config.explorer.last_open_directory = Some(abs_dir.clone());
         self.layout_config.save();
 
         // 1. Open SQLite session database (creates .rraw/cache.db) with WAL pragmas and preload Frame-0 ratings
@@ -158,7 +162,7 @@ impl RrawApp {
             .loaded_photo
             .as_ref()
             .map(|p| p.path.clone())
-            .or_else(|| self.layout_config.last_open_photo.clone())
+            .or_else(|| self.layout_config.explorer.last_open_photo.clone())
         {
             if active_path.parent() == Some(abs_dir.as_path()) {
                 let (grading_opt, rating_opt) = load_photo_sidecars(&active_path);
@@ -199,7 +203,10 @@ impl RrawApp {
                 }
             }
         }
-        self.library.selected_photos.retain(|p| latest.contains(p));
+        self.library
+            .selection
+            .selected_photos
+            .retain(|p| latest.contains(p));
         self.library.directory_entries = latest;
         self.library.refresh_subdirectories();
         true
@@ -308,9 +315,9 @@ impl RrawApp {
             self.session.grading.masks.spot_tool_active = false;
             self.status_message = self.t(Key::EscapeSpotDeactivated).to_string();
             true
-        } else if !self.library.selected_photos.is_empty() {
-            let prev = self.library.selected_photos.len();
-            self.library.selected_photos.clear();
+        } else if !self.library.selection.selected_photos.is_empty() {
+            let prev = self.library.selection.selected_photos.len();
+            self.library.selection.selected_photos.clear();
             self.status_message = self.t(Key::EscapeSelectionReset).to_string();
             prev > 0
         } else {
@@ -387,7 +394,7 @@ impl RrawApp {
         );
 
         // Upsert to global library.db via single-writer channel (unless user-enforced read-only)
-        if !self.layout_config.session_read_only {
+        if !self.layout_config.workspace.session_read_only {
             if let Some(global) = &self.library.global_library {
                 let _ = global.upsert_rating(photo_path, rating, None, None);
             }
@@ -414,13 +421,19 @@ impl RrawApp {
 
     /// Applies `pick` to all selected photos, or to the loaded photo if none selected.
     pub fn set_current_photo_pick(&mut self, pick: rraw_core::PickStatus) {
-        if self.library.selected_photos.is_empty() {
+        if self.library.selection.selected_photos.is_empty() {
             if let Some(photo) = &self.session.loaded_photo {
                 let path = photo.path.clone();
                 self.set_photo_pick_for_path(&path, pick);
             }
         } else {
-            let paths: Vec<PathBuf> = self.library.selected_photos.iter().cloned().collect();
+            let paths: Vec<PathBuf> = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .cloned()
+                .collect();
             for p in paths {
                 self.set_photo_pick_for_path(&p, pick);
             }
@@ -459,7 +472,7 @@ impl RrawApp {
             label,
             self.library.session_read_only,
         );
-        if !self.layout_config.session_read_only {
+        if !self.layout_config.workspace.session_read_only {
             if let Some(global) = &self.library.global_library {
                 let _ = global.upsert_rating(photo_path, rating, Some(pick), None);
             }
@@ -473,13 +486,19 @@ impl RrawApp {
 
     /// Applies `label` to all selected photos, or to the loaded photo if none selected.
     pub fn set_current_photo_label(&mut self, label: rraw_core::ColorLabel) {
-        if self.library.selected_photos.is_empty() {
+        if self.library.selection.selected_photos.is_empty() {
             if let Some(photo) = &self.session.loaded_photo {
                 let path = photo.path.clone();
                 self.set_photo_label_for_path(&path, label);
             }
         } else {
-            let paths: Vec<PathBuf> = self.library.selected_photos.iter().cloned().collect();
+            let paths: Vec<PathBuf> = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .cloned()
+                .collect();
             for p in paths {
                 self.set_photo_label_for_path(&p, label);
             }
@@ -518,7 +537,7 @@ impl RrawApp {
             label,
             self.library.session_read_only,
         );
-        if !self.layout_config.session_read_only {
+        if !self.layout_config.workspace.session_read_only {
             if let Some(global) = &self.library.global_library {
                 let _ = global.upsert_rating(photo_path, rating, None, Some(label));
             }
@@ -568,22 +587,22 @@ impl RrawApp {
     #[must_use]
     pub fn matches_active_filter(&self, path: &Path) -> bool {
         let rating = self.library.photo_ratings.get(path).copied().unwrap_or(0);
-        let rating_match = self.library.rating_filter.matches(rating);
+        let rating_match = self.library.filters.rating_filter.matches(rating);
         let pick = self
             .library
             .photo_picks
             .get(path)
             .copied()
             .unwrap_or_default();
-        let pick_match = self.library.pick_filter.matches(pick);
+        let pick_match = self.library.filters.pick_filter.matches(pick);
         let label = self
             .library
             .photo_labels
             .get(path)
             .copied()
             .unwrap_or_default();
-        let label_match = color_label_matches(self.library.label_filter, label);
-        let raw_match = !self.library.raw_only_filter
+        let label_match = color_label_matches(self.library.filters.label_filter, label);
+        let raw_match = !self.library.filters.raw_only_filter
             || path
                 .extension()
                 .and_then(|s| s.to_str())
@@ -670,12 +689,11 @@ impl RrawApp {
             return;
         }
 
-        let current_path = self
-            .session
-            .loaded_photo
-            .as_ref()
-            .map(|p| &p.path)
-            .or(self.layout_config.last_open_photo.as_ref());
+        let current_path = self.session.loaded_photo.as_ref().map(|p| &p.path).or(self
+            .layout_config
+            .explorer
+            .last_open_photo
+            .as_ref());
         let current_idx = current_path
             .and_then(|cp| filtered.iter().position(|p| p == cp))
             .unwrap_or(0);
@@ -684,20 +702,24 @@ impl RrawApp {
         let target = filtered[new_idx].clone();
 
         if shift {
-            let anchor = self.library.last_selected_index.unwrap_or(current_idx);
+            let anchor = self
+                .library
+                .selection
+                .last_selected_index
+                .unwrap_or(current_idx);
             let min_i = anchor.min(new_idx);
             let max_i = anchor.max(new_idx);
             for i in min_i..=max_i {
                 if let Some(p) = filtered.get(i) {
-                    self.library.selected_photos.insert(p.clone());
+                    self.library.selection.selected_photos.insert(p.clone());
                 }
             }
         } else {
-            self.library.last_selected_index = Some(new_idx);
+            self.library.selection.last_selected_index = Some(new_idx);
         }
 
-        self.library.scroll_filmstrip_to_active = true;
-        self.library.scroll_grid_to_active = true;
+        self.library.grid.scroll_filmstrip_to_active = true;
+        self.library.grid.scroll_grid_to_active = true;
         self.open_raw_file(&target);
     }
 
@@ -713,13 +735,13 @@ impl RrawApp {
         if filtered.is_empty() {
             return;
         }
-        let cols = self.library.grid_cols.max(1);
+        let cols = self.library.grid.grid_cols.max(1);
         let current_idx = self
             .session
             .loaded_photo
             .as_ref()
             .map(|p| &p.path)
-            .or(self.layout_config.last_open_photo.as_ref())
+            .or(self.layout_config.explorer.last_open_photo.as_ref())
             .and_then(|cp| filtered.iter().position(|p| p == cp))
             .unwrap_or(0);
         let new_idx = if row_delta < 0 {
@@ -763,28 +785,31 @@ impl RrawApp {
         let target = filtered[new_idx].clone();
 
         if shift {
-            let current_path = self
-                .session
-                .loaded_photo
-                .as_ref()
-                .map(|p| &p.path)
-                .or(self.layout_config.last_open_photo.as_ref());
+            let current_path = self.session.loaded_photo.as_ref().map(|p| &p.path).or(self
+                .layout_config
+                .explorer
+                .last_open_photo
+                .as_ref());
             let current_idx = current_path
                 .and_then(|cp| filtered.iter().position(|p| p == cp))
                 .unwrap_or(0);
-            let anchor = self.library.last_selected_index.unwrap_or(current_idx);
+            let anchor = self
+                .library
+                .selection
+                .last_selected_index
+                .unwrap_or(current_idx);
             let min_i = anchor.min(new_idx);
             let max_i = anchor.max(new_idx);
             for i in min_i..=max_i {
                 if let Some(p) = filtered.get(i) {
-                    self.library.selected_photos.insert(p.clone());
+                    self.library.selection.selected_photos.insert(p.clone());
                 }
             }
         } else {
-            self.library.last_selected_index = Some(new_idx);
+            self.library.selection.last_selected_index = Some(new_idx);
         }
 
-        self.library.scroll_filmstrip_to_active = true;
+        self.library.grid.scroll_filmstrip_to_active = true;
         self.open_raw_file(&target);
     }
 
@@ -820,8 +845,8 @@ impl RrawApp {
 
     /// Decodes and loads a RAW file at `path`, utilizing in-memory MRU cache or async worker thread.
     pub fn open_raw_file(&mut self, path: &Path) {
-        self.library.scroll_filmstrip_to_active = true;
-        self.library.scroll_grid_to_active = true;
+        self.library.grid.scroll_filmstrip_to_active = true;
+        self.library.grid.scroll_grid_to_active = true;
         let abs_path = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -844,17 +869,17 @@ impl RrawApp {
             .extension()
             .and_then(|s| s.to_str())
             .is_some_and(crate::preview::is_raw_extension);
-        if !is_raw && self.library.raw_only_filter {
-            self.library.raw_only_filter = false;
-            self.layout_config.raw_only_filter = Some(false);
+        if !is_raw && self.library.filters.raw_only_filter {
+            self.library.filters.raw_only_filter = false;
+            self.layout_config.filters.raw_only_filter = Some(false);
             self.layout_config.save();
         }
 
         // Track last opened photo and directory in persistent layout configuration
-        self.layout_config.last_open_photo = Some(abs_path.clone());
+        self.layout_config.explorer.last_open_photo = Some(abs_path.clone());
         if let Some(parent) = abs_path.parent() {
             if parent.is_dir() {
-                self.layout_config.last_open_directory = Some(parent.to_path_buf());
+                self.layout_config.explorer.last_open_directory = Some(parent.to_path_buf());
             }
         }
         self.layout_config.save();

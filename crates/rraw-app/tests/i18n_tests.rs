@@ -36,16 +36,19 @@ fn test_layout_config_language_serde_backward_compat() -> Result<(), Box<dyn std
     // When `language` is missing from JSON (e.g. legacy layout.json), it must default to Fr
     let legacy_json = r#"{"section_order":[]}"#;
     let config: AppLayoutConfig = serde_json::from_str(legacy_json)?;
-    assert_eq!(config.language, Language::Fr);
+    assert_eq!(config.workspace.language, Language::Fr);
 
     // Serialization and deserialization roundtrip with English
     let config_en = AppLayoutConfig {
-        language: Language::En,
+        workspace: rraw_app::state::WorkspaceLayoutConfig {
+            language: Language::En,
+            ..Default::default()
+        },
         ..AppLayoutConfig::default()
     };
     let serialized = serde_json::to_string(&config_en)?;
     let deserialized: AppLayoutConfig = serde_json::from_str(&serialized)?;
-    assert_eq!(deserialized.language, Language::En);
+    assert_eq!(deserialized.workspace.language, Language::En);
     Ok(())
 }
 
@@ -71,12 +74,12 @@ fn test_rraw_app_headless_language_toggle() {
     assert_eq!(app.t(Key::TopBarExport), "💾 Exporter...");
 
     // Switch dynamically to English
-    app.layout_config.language = Language::En;
+    app.layout_config.workspace.language = Language::En;
     assert_eq!(app.lang(), Language::En);
     assert_eq!(app.t(Key::TopBarExport), "💾 Export...");
 
     // Switch back to French
-    app.layout_config.language = Language::Fr;
+    app.layout_config.workspace.language = Language::Fr;
     assert_eq!(app.lang(), Language::Fr);
     assert_eq!(app.t(Key::TopBarExport), "💾 Exporter...");
 }

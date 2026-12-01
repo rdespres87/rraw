@@ -230,7 +230,7 @@ impl RrawApp {
     pub fn render_darkroom_panel(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
         let t = |key: Key| key.translate(lang);
-        let order = self.layout_config.section_order.clone();
+        let order = self.layout_config.inspector.section_order.clone();
 
         egui::Panel::right("darkroom_panel_fixed")
             .resizable(false)
@@ -371,10 +371,16 @@ impl RrawApp {
     /// Moves a darkroom section up or down in the persistent layout order.
     pub fn move_section(&mut self, idx: usize, up: bool) {
         if up && idx > 0 {
-            self.layout_config.section_order.swap(idx, idx - 1);
+            self.layout_config
+                .inspector
+                .section_order
+                .swap(idx, idx - 1);
             self.layout_config.save();
-        } else if !up && idx + 1 < self.layout_config.section_order.len() {
-            self.layout_config.section_order.swap(idx, idx + 1);
+        } else if !up && idx + 1 < self.layout_config.inspector.section_order.len() {
+            self.layout_config
+                .inspector
+                .section_order
+                .swap(idx, idx + 1);
             self.layout_config.save();
         }
     }
@@ -387,7 +393,7 @@ impl RrawApp {
         idx: usize,
     ) {
         let is_first = idx == 0;
-        let is_last = idx + 1 == self.layout_config.section_order.len();
+        let is_last = idx + 1 == self.layout_config.inspector.section_order.len();
         let is_active = self.is_section_active(section);
         let is_toggleable = section.is_toggleable();
         let mut section_enabled = self.session.grading.is_section_enabled(section);
@@ -796,7 +802,7 @@ mod panel_width_tests {
     #[test]
     fn darkroom_panel_width_stays_fixed_across_all_families_in_french() {
         let mut app = RrawApp::new_headless();
-        app.layout_config.language = Language::Fr;
+        app.layout_config.workspace.language = Language::Fr;
 
         let families = [
             ToolFamily::All,

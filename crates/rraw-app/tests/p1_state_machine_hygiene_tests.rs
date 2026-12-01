@@ -137,13 +137,19 @@ fn test_p1_4_layout_config_strict_synchronization_with_app_state() {
 
     app.set_left_panel_tab(LeftPanelTab::Exif);
     assert_eq!(app.left_panel_tab, LeftPanelTab::Exif);
-    assert_eq!(app.layout_config.left_panel_tab, LeftPanelTab::Exif);
+    assert_eq!(
+        app.layout_config.workspace.left_panel_tab,
+        LeftPanelTab::Exif
+    );
 
     app.set_active_tool_family(ToolFamily::Detail);
     assert_eq!(app.active_tool_family, ToolFamily::Detail);
-    assert_eq!(app.layout_config.active_tool_family, ToolFamily::Detail);
+    assert_eq!(
+        app.layout_config.inspector.active_tool_family,
+        ToolFamily::Detail
+    );
 
     app.set_active_tools_only(true);
     assert!(app.active_tools_only);
-    assert!(app.layout_config.active_tools_only);
+    assert!(app.layout_config.inspector.active_tools_only);
 }

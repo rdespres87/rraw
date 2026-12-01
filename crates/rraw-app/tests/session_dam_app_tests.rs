@@ -232,12 +232,19 @@ fn test_w2_decoupled_browse_preserves_loaded_photo() -> Result<(), Box<dyn std::
     std::fs::create_dir_all(&dir_a)?;
     std::fs::create_dir_all(&dir_b)?;
     let mut app = RrawApp::new_headless();
-    assert!(!app.layout_config.auto_open_first_photo_on_folder_change);
-    assert!(!app.layout_config.left_panel_collapsed);
+    assert!(
+        !app.layout_config
+            .explorer
+            .auto_open_first_photo_on_folder_change
+    );
+    assert!(!app.layout_config.workspace.left_panel_collapsed);
     app.workers.thumbnail_pending.insert(dir_a.join("p.dng"));
     app.open_directory(&dir_b);
     assert_eq!(app.library.current_directory, Some(dir_b.clone()));
-    assert_eq!(app.layout_config.recent_folders.first(), Some(&dir_b));
+    assert_eq!(
+        app.layout_config.explorer.recent_folders.first(),
+        Some(&dir_b)
+    );
     assert!(!app.workers.thumbnail_pending.contains(&dir_a.join("p.dng")));
     let _ = std::fs::remove_dir_all(&root);
     Ok(())
@@ -297,21 +304,21 @@ fn test_w3_pick_label_persistence_filtering_and_cleanup() -> Result<(), Box<dyn 
     assert_eq!(sc.pick_status, rraw_core::PickStatus::Pick);
     assert_eq!(sc.color_label, rraw_core::ColorLabel::Green);
 
-    app.library.pick_filter = rraw_app::state::PickFilter::PicksOnly;
-    app.library.label_filter = None;
+    app.library.filters.pick_filter = rraw_app::state::PickFilter::PicksOnly;
+    app.library.filters.label_filter = None;
     assert!(app.matches_active_filter(&a));
     assert!(!app.matches_active_filter(&b));
 
-    app.library.pick_filter = rraw_app::state::PickFilter::HideRejected;
+    app.library.filters.pick_filter = rraw_app::state::PickFilter::HideRejected;
     assert!(app.matches_active_filter(&a));
     assert!(!app.matches_active_filter(&b));
 
-    app.library.pick_filter = rraw_app::state::PickFilter::RejectedOnly;
+    app.library.filters.pick_filter = rraw_app::state::PickFilter::RejectedOnly;
     assert!(!app.matches_active_filter(&a));
     assert!(app.matches_active_filter(&b));
 
-    app.library.pick_filter = rraw_app::state::PickFilter::All;
-    app.library.label_filter = Some(rraw_core::ColorLabel::Red);
+    app.library.filters.pick_filter = rraw_app::state::PickFilter::All;
+    app.library.filters.label_filter = Some(rraw_core::ColorLabel::Red);
     assert!(!app.matches_active_filter(&a));
     assert!(app.matches_active_filter(&b));
 

@@ -120,8 +120,8 @@ fn test_filmstrip_headless_render_10k_entries_is_virtualized_and_scrolls_to_offs
         .map(|i| PathBuf::from(format!("/virtual/library/IMG_{i:05}.CR3")))
         .collect();
     // Set active photo far offscreen at index 7,500 and request scroll-to-active
-    app.layout_config.last_open_photo = Some(app.library.directory_entries[7_500].clone());
-    app.library.scroll_filmstrip_to_active = true;
+    app.layout_config.explorer.last_open_photo = Some(app.library.directory_entries[7_500].clone());
+    app.library.grid.scroll_filmstrip_to_active = true;
 
     let ctx = egui::Context::default();
     let raw_input = egui::RawInput {
@@ -139,7 +139,7 @@ fn test_filmstrip_headless_render_10k_entries_is_virtualized_and_scrolls_to_offs
 
     // Virtualization guarantees scroll_filmstrip_to_active is handled even for offscreen index 7,500
     assert!(
-        !app.library.scroll_filmstrip_to_active,
+        !app.library.grid.scroll_filmstrip_to_active,
         "scroll_filmstrip_to_active must be resolved even when the active card starts offscreen"
     );
     // Only visible cards + overscan should have requested thumbnails, never all 10,000

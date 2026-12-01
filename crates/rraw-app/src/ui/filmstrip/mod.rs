@@ -142,7 +142,7 @@ impl RrawApp {
             .loaded_photo
             .as_ref()
             .map(|p| p.path.clone())
-            .or_else(|| self.layout_config.last_open_photo.clone());
+            .or_else(|| self.layout_config.explorer.last_open_photo.clone());
         let filtered_indices: Vec<usize> = self
             .library
             .directory_entries
@@ -153,7 +153,7 @@ impl RrawApp {
         let total_cards = filtered_indices.len();
         let strip_origin = ui.cursor().min;
 
-        if self.library.scroll_filmstrip_to_active {
+        if self.library.grid.scroll_filmstrip_to_active {
             if let Some(active) = active_path.as_deref() {
                 if let Some(active_pos) = filtered_indices.iter().position(|&dir_idx| {
                     self.library.directory_entries[dir_idx].as_path() == active
@@ -167,7 +167,7 @@ impl RrawApp {
                     ui.scroll_to_rect(target_rect, None);
                 }
             }
-            self.library.scroll_filmstrip_to_active = false;
+            self.library.grid.scroll_filmstrip_to_active = false;
         }
 
         let range = visible_filmstrip_range(
@@ -194,9 +194,10 @@ impl RrawApp {
             ui.allocate_space(egui::vec2(leading_w, FILMSTRIP_CARD_HEIGHT));
         }
 
-        let has_clipboard = self.library.recipe_clipboard.is_some();
+        let has_clipboard = self.library.selection.recipe_clipboard.is_some();
         let clipboard_summary = self
             .library
+            .selection
             .recipe_clipboard
             .as_ref()
             .map(|c| c.summary(lang));
@@ -247,7 +248,7 @@ impl RrawApp {
             .copied()
             .unwrap_or_default();
         let is_selected = strip.active_path == Some(entry);
-        let is_multi_selected = self.library.selected_photos.contains(entry);
+        let is_multi_selected = self.library.selection.selected_photos.contains(entry);
         let is_cached = self.photo_cache.iter().any(|e| e.path == entry);
         let file_name = entry
             .file_name()
@@ -268,7 +269,7 @@ impl RrawApp {
             entry,
             lang: strip.lang,
             is_in_selection: is_multi_selected,
-            selection_len: self.library.selected_photos.len(),
+            selection_len: self.library.selection.selected_photos.len(),
             has_clipboard: strip.has_clipboard,
             clipboard_summary: strip.clipboard_summary,
             rating,
@@ -310,7 +311,7 @@ impl RrawApp {
         let mut toggle_select = clicked_chk;
         if response.clicked() && clicked_star.is_none() && !clicked_chk {
             if ui.input(|i| i.modifiers.shift) {
-                let anchor = self.library.last_selected_index.unwrap_or(0);
+                let anchor = self.library.selection.last_selected_index.unwrap_or(0);
                 let (min_i, max_i) = (anchor.min(entry_idx), anchor.max(entry_idx));
                 for &dir_idx in strip
                     .filtered_indices
@@ -319,27 +320,30 @@ impl RrawApp {
                     .take(max_i - min_i + 1)
                 {
                     if let Some(p) = self.library.directory_entries.get(dir_idx) {
-                        self.library.selected_photos.insert(p.clone());
+                        self.library.selection.selected_photos.insert(p.clone());
                     }
                 }
                 actions.file_to_open = Some(entry.to_path_buf());
             } else if ui.input(|i| i.modifiers.command || i.modifiers.ctrl) {
                 toggle_select = true;
-                self.library.last_selected_index = Some(entry_idx);
+                self.library.selection.last_selected_index = Some(entry_idx);
             } else {
-                self.library.selected_photos.clear();
-                self.library.last_selected_index = Some(entry_idx);
+                self.library.selection.selected_photos.clear();
+                self.library.selection.last_selected_index = Some(entry_idx);
                 actions.file_to_open = Some(entry.to_path_buf());
             }
         }
 
         if toggle_select {
-            if self.library.selected_photos.contains(entry) {
-                self.library.selected_photos.remove(entry);
+            if self.library.selection.selected_photos.contains(entry) {
+                self.library.selection.selected_photos.remove(entry);
             } else {
-                self.library.selected_photos.insert(entry.to_path_buf());
+                self.library
+                    .selection
+                    .selected_photos
+                    .insert(entry.to_path_buf());
             }
-            self.library.last_selected_index = Some(entry_idx);
+            self.library.selection.last_selected_index = Some(entry_idx);
         }
     }
 
@@ -360,8 +364,15 @@ impl RrawApp {
     /// Returns the batch of paths a card action applies to: the whole selection when the
     /// clicked card belongs to a multi-photo selection, otherwise only the clicked card.
     fn card_action_targets(&self, path: &Path) -> Vec<PathBuf> {
-        if self.library.selected_photos.contains(path) && self.library.selected_photos.len() > 1 {
-            self.library.selected_photos.iter().cloned().collect()
+        if self.library.selection.selected_photos.contains(path)
+            && self.library.selection.selected_photos.len() > 1
+        {
+            self.library
+                .selection
+                .selected_photos
+                .iter()
+                .cloned()
+                .collect()
         } else {
             vec![path.to_path_buf()]
         }
@@ -377,8 +388,8 @@ impl RrawApp {
             self.copy_recipe_for_path(&path);
         }
         if let Some(path) = actions.paste_recipe_path {
-            if self.library.selected_photos.contains(&path)
-                && self.library.selected_photos.len() > 1
+            if self.library.selection.selected_photos.contains(&path)
+                && self.library.selection.selected_photos.len() > 1
             {
                 self.paste_recipe_to_selection(ctx);
             } else {
@@ -386,8 +397,8 @@ impl RrawApp {
             }
         }
         if let Some(path) = actions.paste_selective_path {
-            if self.library.selected_photos.contains(&path)
-                && self.library.selected_photos.len() > 1
+            if self.library.selection.selected_photos.contains(&path)
+                && self.library.selection.selected_photos.len() > 1
             {
                 self.open_selective_paste_dialog(None);
             } else {
@@ -395,14 +406,14 @@ impl RrawApp {
             }
         }
         if let Some(path) = actions.toggle_export_path {
-            if self.library.selected_photos.contains(&path) {
-                self.library.selected_photos.remove(&path);
+            if self.library.selection.selected_photos.contains(&path) {
+                self.library.selection.selected_photos.remove(&path);
             } else {
-                self.library.selected_photos.insert(path);
+                self.library.selection.selected_photos.insert(path);
             }
         }
         if actions.clear_selection {
-            self.library.selected_photos.clear();
+            self.library.selection.selected_photos.clear();
         }
         let mut metadata_changed = false;
         if let Some((path, rating)) = actions.set_rating {
@@ -430,7 +441,7 @@ impl RrawApp {
 
     /// Renders the left sidebar panel containing the reference histogram, folder explorer, styles, and EXIF.
     pub fn render_left_panel(&mut self, ui: &mut egui::Ui) {
-        if self.layout_config.left_panel_collapsed {
+        if self.layout_config.workspace.left_panel_collapsed {
             return;
         }
         let lang = self.lang();

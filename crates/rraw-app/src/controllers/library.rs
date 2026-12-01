@@ -16,17 +16,9 @@ pub enum CleanupWorkerMsg {
     ExecDone(Result<usize, String>),
 }
 
-/// Image library navigation, ratings and multi-selection controller.
+/// Active filmstrip, Lighttable Grid, and EXIF metadata filter criteria.
 #[derive(Debug, Clone)]
-pub struct LibraryController {
-    /// Currently selected directory in file explorer.
-    pub current_directory: Option<PathBuf>,
-    /// Active SQLite DAM session index for currently opened directory.
-    pub session_dam: Option<SqliteDamIndex>,
-    /// Image files discovered in `current_directory`.
-    pub directory_entries: Vec<PathBuf>,
-    /// Cached and alphabetically sorted subdirectories of `current_directory` (eliminating per-frame `read_dir` syscalls).
-    pub cached_subdirectories: Vec<PathBuf>,
+pub struct FilterState {
     /// Filter displaying only genuine RAW files in the filmstrip.
     pub raw_only_filter: bool,
     /// Active rating filter applied to bottom filmstrip.
@@ -35,18 +27,25 @@ pub struct LibraryController {
     pub pick_filter: crate::state::PickFilter,
     /// Active color label filter (`None` shows all labels).
     pub label_filter: Option<rraw_core::ColorLabel>,
-    /// Active workspace view mode (`Develop` darkroom vs `Grid` lighttable).
-    pub view_mode: crate::state::AppViewMode,
-    /// Card width in points for the Lighttable Grid view.
-    pub grid_thumb_size: f32,
-    /// Per-photo darkroom grading state persisted by photo path.
-    pub photo_gradings: HashMap<PathBuf, DarkroomGradingState>,
-    /// Per-photo star ratings persisted by photo path (0 to 5).
-    pub photo_ratings: HashMap<PathBuf, u8>,
-    /// Per-photo culling pick status persisted by photo path.
-    pub photo_picks: HashMap<PathBuf, rraw_core::PickStatus>,
-    /// Per-photo color label persisted by photo path.
-    pub photo_labels: HashMap<PathBuf, rraw_core::ColorLabel>,
+    /// Search query for filtering EXIF metadata tags table.
+    pub exif_search_query: String,
+}
+
+impl Default for FilterState {
+    fn default() -> Self {
+        Self {
+            raw_only_filter: false,
+            rating_filter: RatingFilter::All,
+            pick_filter: crate::state::PickFilter::All,
+            label_filter: None,
+            exif_search_query: String::new(),
+        }
+    }
+}
+
+/// Multi-selection, recipe clipboard, and selective-paste dialog state.
+#[derive(Debug, Clone, Default)]
+pub struct SelectionState {
     /// Set of photos selected for batch operations in the filmstrip.
     pub selected_photos: HashSet<PathBuf>,
     /// Last selected index in filmstrip for Shift-range selection.
@@ -59,22 +58,38 @@ pub struct LibraryController {
     pub selective_paste_mask: crate::state::SelectivePasteMask,
     /// Optional single-photo target path when selective paste was triggered from a card context menu.
     pub selective_paste_target: Option<PathBuf>,
-    /// Search query for filtering EXIF metadata tags table.
-    pub exif_search_query: String,
-    /// Timestamp of last automatic filesystem check for new/deleted photos in `current_directory`.
-    pub last_dir_poll: std::time::Instant,
-    /// Whether to scroll the bottom filmstrip so the active thumbnail card is brought into view.
-    pub scroll_filmstrip_to_active: bool,
+}
+
+/// Lighttable Grid and filmstrip layout / scroll state.
+#[derive(Debug, Clone)]
+pub struct GridState {
+    /// Active workspace view mode (`Develop` darkroom vs `Grid` lighttable).
+    pub view_mode: crate::state::AppViewMode,
+    /// Card width in points for the Lighttable Grid view.
+    pub grid_thumb_size: f32,
     /// Number of columns currently displayed in the Lighttable Grid.
     pub grid_cols: usize,
+    /// Whether to scroll the bottom filmstrip so the active thumbnail card is brought into view.
+    pub scroll_filmstrip_to_active: bool,
     /// Whether to scroll the Lighttable Grid so the active thumbnail card is brought into view.
     pub scroll_grid_to_active: bool,
-    /// Centralized rebuildable SQLite library index (`library.db`).
-    pub global_library: Option<GlobalLibraryDb>,
-    /// Optional override path for `library.db` (used by headless tests to avoid touching user data).
-    pub custom_library_db_path: Option<PathBuf>,
-    /// True when the active folder is read-only or `session_read_only` is user-enforced.
-    pub session_read_only: bool,
+}
+
+impl Default for GridState {
+    fn default() -> Self {
+        Self {
+            view_mode: crate::state::AppViewMode::Develop,
+            grid_thumb_size: 180.0,
+            grid_cols: 1,
+            scroll_filmstrip_to_active: false,
+            scroll_grid_to_active: false,
+        }
+    }
+}
+
+/// Background `.rraw` cleanup worker state and channels.
+#[derive(Debug, Clone)]
+pub struct CleanupState {
     /// Cooperative cancellation flag for background `.rraw` cleanup tasks.
     pub cleanup_cancel: Arc<AtomicBool>,
     /// Last dry-run cleanup plan awaiting user confirmation in the UI.
@@ -87,6 +102,57 @@ pub struct LibraryController {
     pub cleanup_tx: mpsc::Sender<CleanupWorkerMsg>,
     /// Receiver for background cleanup worker results.
     pub cleanup_rx: Arc<Mutex<mpsc::Receiver<CleanupWorkerMsg>>>,
+}
+
+impl CleanupState {
+    fn new() -> Self {
+        let (cleanup_tx, cleanup_rx) = mpsc::channel();
+        Self {
+            cleanup_cancel: Arc::new(AtomicBool::new(false)),
+            pending_cleanup_plan: None,
+            last_cleanup_status: None,
+            is_cleanup_busy: false,
+            cleanup_tx,
+            cleanup_rx: Arc::new(Mutex::new(cleanup_rx)),
+        }
+    }
+}
+
+/// Image library navigation, ratings and multi-selection controller.
+#[derive(Debug, Clone)]
+pub struct LibraryController {
+    /// Currently selected directory in file explorer.
+    pub current_directory: Option<PathBuf>,
+    /// Active SQLite DAM session index for currently opened directory.
+    pub session_dam: Option<SqliteDamIndex>,
+    /// Image files discovered in `current_directory`.
+    pub directory_entries: Vec<PathBuf>,
+    /// Cached and alphabetically sorted subdirectories of `current_directory` (eliminating per-frame `read_dir` syscalls).
+    pub cached_subdirectories: Vec<PathBuf>,
+    /// Active filmstrip, grid, and EXIF filters.
+    pub filters: FilterState,
+    /// Multi-selection and recipe clipboard state.
+    pub selection: SelectionState,
+    /// Lighttable Grid and filmstrip scroll state.
+    pub grid: GridState,
+    /// Background `.rraw` cleanup worker state.
+    pub cleanup: CleanupState,
+    /// Per-photo darkroom grading state persisted by photo path.
+    pub photo_gradings: HashMap<PathBuf, DarkroomGradingState>,
+    /// Per-photo star ratings persisted by photo path (0 to 5).
+    pub photo_ratings: HashMap<PathBuf, u8>,
+    /// Per-photo culling pick status persisted by photo path.
+    pub photo_picks: HashMap<PathBuf, rraw_core::PickStatus>,
+    /// Per-photo color label persisted by photo path.
+    pub photo_labels: HashMap<PathBuf, rraw_core::ColorLabel>,
+    /// Timestamp of last automatic filesystem check for new/deleted photos in `current_directory`.
+    pub last_dir_poll: std::time::Instant,
+    /// Centralized rebuildable SQLite library index (`library.db`).
+    pub global_library: Option<GlobalLibraryDb>,
+    /// Optional override path for `library.db` (used by headless tests to avoid touching user data).
+    pub custom_library_db_path: Option<PathBuf>,
+    /// True when the active folder is read-only or `session_read_only` is user-enforced.
+    pub session_read_only: bool,
     /// Lazy-loaded hierarchical folder tree state for the left sidebar.
     pub folder_tree: crate::controllers::folder_tree::FolderTreeState,
 }
@@ -101,42 +167,23 @@ impl LibraryController {
     /// Creates an empty initial library controller.
     #[must_use]
     pub fn new() -> Self {
-        let (cleanup_tx, cleanup_rx) = mpsc::channel();
         Self {
             current_directory: None,
             session_dam: None,
             directory_entries: Vec::new(),
             cached_subdirectories: Vec::new(),
-            raw_only_filter: false,
-            rating_filter: RatingFilter::All,
-            pick_filter: crate::state::PickFilter::All,
-            label_filter: None,
-            view_mode: crate::state::AppViewMode::Develop,
-            grid_thumb_size: 180.0,
+            filters: FilterState::default(),
+            selection: SelectionState::default(),
+            grid: GridState::default(),
+            cleanup: CleanupState::new(),
             photo_gradings: HashMap::new(),
             photo_ratings: HashMap::new(),
             photo_picks: HashMap::new(),
             photo_labels: HashMap::new(),
-            selected_photos: HashSet::new(),
-            last_selected_index: None,
-            recipe_clipboard: None,
-            show_selective_paste_dialog: false,
-            selective_paste_mask: crate::state::SelectivePasteMask::default(),
-            selective_paste_target: None,
-            exif_search_query: String::new(),
             last_dir_poll: std::time::Instant::now(),
-            scroll_filmstrip_to_active: false,
-            grid_cols: 1,
-            scroll_grid_to_active: false,
             global_library: None,
             custom_library_db_path: None,
             session_read_only: false,
-            cleanup_cancel: Arc::new(AtomicBool::new(false)),
-            pending_cleanup_plan: None,
-            last_cleanup_status: None,
-            is_cleanup_busy: false,
-            cleanup_tx,
-            cleanup_rx: Arc::new(Mutex::new(cleanup_rx)),
             folder_tree: crate::controllers::folder_tree::FolderTreeState::default(),
         }
     }
@@ -207,19 +254,20 @@ impl LibraryController {
     /// Returns true if `path` is part of the active multi-selection.
     #[must_use]
     pub fn is_selected(&self, path: &Path) -> bool {
-        self.selected_photos.contains(path)
+        self.selection.selected_photos.contains(path)
     }
 
     /// Clears the multi-selection set.
     pub fn clear_selection(&mut self) {
-        self.selected_photos.clear();
-        self.last_selected_index = None;
+        self.selection.selected_photos.clear();
+        self.selection.last_selected_index = None;
     }
 
     /// Returns the number of selected photos that currently match the active filter.
     #[must_use]
     pub fn active_selection_count(&self, filter_fn: impl Fn(&Path) -> bool) -> usize {
-        self.selected_photos
+        self.selection
+            .selected_photos
             .iter()
             .filter(|p| filter_fn(p.as_path()))
             .count()

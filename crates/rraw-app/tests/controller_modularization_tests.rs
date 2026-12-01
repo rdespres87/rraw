@@ -52,7 +52,7 @@ fn test_viewport_controller_independent_operations() {
 fn test_library_controller_selection_and_counting() {
     let mut lib = LibraryController::default();
     assert!(lib.directory_entries.is_empty());
-    assert!(lib.selected_photos.is_empty());
+    assert!(lib.selection.selected_photos.is_empty());
 
     let p1 = PathBuf::from("/photos/img1.CR2");
     let p2 = PathBuf::from("/photos/img2.CR2");
@@ -68,14 +68,14 @@ fn test_library_controller_selection_and_counting() {
     assert_eq!(lib.count_photos_unrated(), 1);
 
     // Multi-selection operations
-    lib.selected_photos.insert(p1.clone());
-    lib.selected_photos.insert(p2.clone());
+    lib.selection.selected_photos.insert(p1.clone());
+    lib.selection.selected_photos.insert(p2.clone());
     assert!(lib.is_selected(&p1));
     assert!(lib.is_selected(&p2));
     assert!(!lib.is_selected(&p3));
 
     lib.clear_selection();
-    assert!(lib.selected_photos.is_empty());
+    assert!(lib.selection.selected_photos.is_empty());
     assert!(!lib.is_selected(&p1));
 }
 

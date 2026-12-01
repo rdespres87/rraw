@@ -227,10 +227,10 @@ fn test_stress_headless_rrawapp_rapid_navigation_250_photos() {
     // 1. Rapid forward navigation (250 steps)
     for i in 0..250 {
         app.navigate_relative(1);
-        assert!(app.library.scroll_filmstrip_to_active);
+        assert!(app.library.grid.scroll_filmstrip_to_active);
         let expected_idx = (i + 1) % 250;
         assert_eq!(
-            app.layout_config.last_open_photo.as_deref(),
+            app.layout_config.explorer.last_open_photo.as_deref(),
             Some(entries[expected_idx].as_path())
         );
     }
@@ -238,25 +238,25 @@ fn test_stress_headless_rrawapp_rapid_navigation_250_photos() {
     // 2. Rapid backward navigation (50 steps)
     for _ in 0..50 {
         app.navigate_relative(-1);
-        assert!(app.library.scroll_filmstrip_to_active);
+        assert!(app.library.grid.scroll_filmstrip_to_active);
     }
 
     // 3. Absolute jumps to boundaries
     app.navigate_to_filtered_index(0, false);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(entries[0].as_path())
     );
 
     app.navigate_to_filtered_index(249, false);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(entries[249].as_path())
     );
 
     app.navigate_to_filtered_index(120, false);
     assert_eq!(
-        app.layout_config.last_open_photo.as_deref(),
+        app.layout_config.explorer.last_open_photo.as_deref(),
         Some(entries[120].as_path())
     );
 }
@@ -274,9 +274,9 @@ fn test_stress_batch_clipboard_consistency_200_photos() -> Result<(), Box<dyn st
 
     // Select all 200 photos for batch grading
     for p in &entries {
-        app.library.selected_photos.insert(p.clone());
+        app.library.selection.selected_photos.insert(p.clone());
     }
-    assert_eq!(app.library.selected_photos.len(), 200);
+    assert_eq!(app.library.selection.selected_photos.len(), 200);
 
     // Configure recipe clipboard with distinct exposure & temperature
     let mut grading = DarkroomGradingState::default();
@@ -285,7 +285,7 @@ fn test_stress_batch_clipboard_consistency_200_photos() -> Result<(), Box<dyn st
     grading.color.tint = 12.0;
 
     let clipboard = GradingRecipeClipboard::from_grading(&grading);
-    app.library.recipe_clipboard = Some(clipboard);
+    app.library.selection.recipe_clipboard = Some(clipboard);
 
     let ctx = egui::Context::default();
     app.paste_recipe_to_selection(&ctx);

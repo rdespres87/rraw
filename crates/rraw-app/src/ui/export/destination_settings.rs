@@ -23,6 +23,7 @@ impl RrawApp {
         ui.heading(t(Key::ExportTargetHeading));
         let sel_count = self
             .library
+            .selection
             .selected_photos
             .iter()
             .filter(|p| self.matches_active_filter(p))

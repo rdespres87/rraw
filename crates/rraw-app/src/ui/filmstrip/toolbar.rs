@@ -30,7 +30,7 @@ impl RrawApp {
     /// Returns the active base photo count (respecting `raw_only_filter` when enabled).
     #[must_use]
     pub(crate) fn active_base_total(&self) -> usize {
-        if self.library.raw_only_filter {
+        if self.library.filters.raw_only_filter {
             self.library
                 .directory_entries
                 .iter()
@@ -50,7 +50,7 @@ impl RrawApp {
             .directory_entries
             .iter()
             .filter(|p| {
-                !self.library.raw_only_filter
+                !self.library.filters.raw_only_filter
                     || p.extension()
                         .and_then(|s| s.to_str())
                         .is_some_and(crate::preview::is_raw_extension)
@@ -63,10 +63,10 @@ impl RrawApp {
     /// painted color-label circles, and a quick clear-selection button.
     pub(crate) fn render_library_filters(&mut self, ui: &mut egui::Ui, lang: Language) {
         let before = (
-            self.library.rating_filter,
-            self.library.pick_filter,
-            self.library.label_filter,
-            self.library.raw_only_filter,
+            self.library.filters.rating_filter,
+            self.library.filters.pick_filter,
+            self.library.filters.label_filter,
+            self.library.filters.raw_only_filter,
         );
 
         let total = self.library.directory_entries.len();
@@ -85,10 +85,13 @@ impl RrawApp {
 
         let all_label = crate::i18n::filmstrip_filter_all(lang, base_total);
         if ui
-            .selectable_label(self.library.rating_filter == RatingFilter::All, all_label)
+            .selectable_label(
+                self.library.filters.rating_filter == RatingFilter::All,
+                all_label,
+            )
             .clicked()
         {
-            self.library.rating_filter = RatingFilter::All;
+            self.library.filters.rating_filter = RatingFilter::All;
         }
 
         for stars in 1..=5_u8 {
@@ -98,12 +101,12 @@ impl RrawApp {
                 .count();
             if ui
                 .selectable_label(
-                    self.library.rating_filter == RatingFilter::MinStars(stars),
+                    self.library.filters.rating_filter == RatingFilter::MinStars(stars),
                     format!("★ {stars}+ ({count})"),
                 )
                 .clicked()
             {
-                self.library.rating_filter = RatingFilter::MinStars(stars);
+                self.library.filters.rating_filter = RatingFilter::MinStars(stars);
             }
         }
 
@@ -113,23 +116,26 @@ impl RrawApp {
             .count();
         if ui
             .selectable_label(
-                self.library.rating_filter == RatingFilter::Unrated,
+                self.library.filters.rating_filter == RatingFilter::Unrated,
                 format!("0★ ({unrated_count})"),
             )
             .clicked()
         {
-            self.library.rating_filter = RatingFilter::Unrated;
+            self.library.filters.rating_filter = RatingFilter::Unrated;
         }
 
         if raw_count < total
             && raw_count > 0
             && ui
-                .selectable_label(self.library.raw_only_filter, format!("RAW ({raw_count})"))
+                .selectable_label(
+                    self.library.filters.raw_only_filter,
+                    format!("RAW ({raw_count})"),
+                )
                 .on_hover_text(crate::i18n::filmstrip_raw_only_tooltip(lang))
                 .clicked()
         {
-            self.library.raw_only_filter = !self.library.raw_only_filter;
-            self.layout_config.raw_only_filter = Some(self.library.raw_only_filter);
+            self.library.filters.raw_only_filter = !self.library.filters.raw_only_filter;
+            self.layout_config.filters.raw_only_filter = Some(self.library.filters.raw_only_filter);
             self.layout_config.save();
         }
 
@@ -175,17 +181,17 @@ impl RrawApp {
         ];
         for (filter, text) in pick_opts {
             if ui
-                .selectable_label(self.library.pick_filter == filter, text)
+                .selectable_label(self.library.filters.pick_filter == filter, text)
                 .clicked()
             {
-                self.library.pick_filter = filter;
+                self.library.filters.pick_filter = filter;
             }
         }
 
         ui.separator();
 
         for (label, key, _) in COLOR_LABEL_CHOICES {
-            let active = self.library.label_filter == Some(label);
+            let active = self.library.filters.label_filter == Some(label);
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
             let painter = ui.painter_at(rect);
             let center = rect.center();
@@ -196,32 +202,32 @@ impl RrawApp {
                 painter.circle_stroke(center, 7.0, egui::Stroke::new(1.5, Color32::WHITE));
             }
             if resp.on_hover_text(tc(lang, key)).clicked() {
-                self.library.label_filter = if active { None } else { Some(label) };
+                self.library.filters.label_filter = if active { None } else { Some(label) };
             }
         }
 
-        if !self.library.selected_photos.is_empty() {
+        if !self.library.selection.selected_photos.is_empty() {
             ui.separator();
             let clear_txt = format!(
                 "{} ({})",
                 tc(lang, "Filters.ClearSelection"),
-                self.library.selected_photos.len()
+                self.library.selection.selected_photos.len()
             );
             if ui.button(clear_txt).clicked() {
-                self.library.selected_photos.clear();
+                self.library.selection.selected_photos.clear();
             }
         }
 
         let after = (
-            self.library.rating_filter,
-            self.library.pick_filter,
-            self.library.label_filter,
-            self.library.raw_only_filter,
+            self.library.filters.rating_filter,
+            self.library.filters.pick_filter,
+            self.library.filters.label_filter,
+            self.library.filters.raw_only_filter,
         );
         if before != after {
-            self.layout_config.rating_filter = self.library.rating_filter;
-            self.layout_config.pick_filter = self.library.pick_filter;
-            self.layout_config.label_filter = self.library.label_filter;
+            self.layout_config.filters.rating_filter = self.library.filters.rating_filter;
+            self.layout_config.filters.pick_filter = self.library.filters.pick_filter;
+            self.layout_config.filters.label_filter = self.library.filters.label_filter;
             self.layout_config.save();
             self.prune_selection_to_active_filter();
         }
@@ -231,19 +237,20 @@ impl RrawApp {
     pub fn prune_selection_to_active_filter(&mut self) {
         let to_remove: Vec<PathBuf> = self
             .library
+            .selection
             .selected_photos
             .iter()
             .filter(|p| !self.matches_active_filter(p))
             .cloned()
             .collect();
         for p in to_remove {
-            self.library.selected_photos.remove(&p);
+            self.library.selection.selected_photos.remove(&p);
         }
         if let Some(loaded_path) = self.session.loaded_photo.as_ref().map(|p| p.path.clone()) {
             if !self.matches_active_filter(&loaded_path) {
                 if let Some(next) = self.next_filtered_entry_after(&loaded_path) {
                     self.open_raw_file(&next);
-                    self.library.scroll_filmstrip_to_active = true;
+                    self.library.grid.scroll_filmstrip_to_active = true;
                 } else {
                     self.clear_loaded_photo();
                 }
@@ -256,6 +263,7 @@ impl RrawApp {
     fn render_selection_controls(&mut self, ui: &mut egui::Ui, lang: Language) -> usize {
         let sel_count = self
             .library
+            .selection
             .selected_photos
             .iter()
             .filter(|p| self.matches_active_filter(p))
@@ -278,21 +286,24 @@ impl RrawApp {
         {
             for entry in &self.library.directory_entries {
                 if self.matches_active_filter(entry) {
-                    self.library.selected_photos.insert(entry.clone());
+                    self.library.selection.selected_photos.insert(entry.clone());
                 }
             }
         }
         if sel_count > 0 && ui.small_button(self.t(Key::FilmstripDeselectAll)).clicked() {
-            self.library.selected_photos.clear();
+            self.library.selection.selected_photos.clear();
         }
         if let Some(photo) = &self.session.loaded_photo {
-            if !self.library.selected_photos.contains(&photo.path)
+            if !self.library.selection.selected_photos.contains(&photo.path)
                 && ui
                     .small_button(crate::i18n::filmstrip_check_active_button(lang))
                     .on_hover_text(crate::i18n::filmstrip_check_active_tooltip(lang))
                     .clicked()
             {
-                self.library.selected_photos.insert(photo.path.clone());
+                self.library
+                    .selection
+                    .selected_photos
+                    .insert(photo.path.clone());
             }
         }
 
@@ -329,7 +340,7 @@ impl RrawApp {
             self.copy_active_recipe();
         }
 
-        if let Some(clip) = &self.library.recipe_clipboard {
+        if let Some(clip) = &self.library.selection.recipe_clipboard {
             let clip_summary = clip.summary(self.lang());
             let paste_label = if sel_count > 0 {
                 format!(

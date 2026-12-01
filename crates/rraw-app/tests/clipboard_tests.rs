@@ -342,11 +342,12 @@ fn test_copy_and_selective_paste_work_while_decoding_and_in_grid_selection() {
     // 1. Simulate async decode in flight (`loaded_photo` is None, `last_open_photo` is p1)
     app.session.loaded_photo = None;
     app.workers.is_decoding = true;
-    app.layout_config.last_open_photo = Some(p1.clone());
+    app.layout_config.explorer.last_open_photo = Some(p1.clone());
 
     app.copy_active_recipe();
     let clip_ev = app
         .library
+        .selection
         .recipe_clipboard
         .as_ref()
         .map(|c| c.snapshot.tone.exposure_ev);
@@ -354,15 +355,16 @@ fn test_copy_and_selective_paste_work_while_decoding_and_in_grid_selection() {
 
     // 2. Selective paste modal opens even while decoding is still in flight
     app.open_selective_paste_dialog(None);
-    assert!(app.library.show_selective_paste_dialog);
-    app.library.show_selective_paste_dialog = false;
+    assert!(app.library.selection.show_selective_paste_dialog);
+    app.library.selection.show_selective_paste_dialog = false;
 
     // 3. In Grid mode with 1 selected photo (`p2`), `copy_active_recipe` copies `p2`
-    app.library.view_mode = rraw_app::state::AppViewMode::Grid;
-    app.library.selected_photos.insert(p2);
+    app.library.grid.view_mode = rraw_app::state::AppViewMode::Grid;
+    app.library.selection.selected_photos.insert(p2);
     app.copy_active_recipe();
     let clip_ev_grid = app
         .library
+        .selection
         .recipe_clipboard
         .as_ref()
         .map(|c| c.snapshot.tone.exposure_ev);

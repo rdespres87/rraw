@@ -11,8 +11,8 @@ use crate::state::*;
 impl RrawApp {
     /// Handles global keyboard shortcuts (navigation, undo/redo, recipe clipboard, modal dialogs, ratings).
     pub fn handle_global_keyboard_shortcuts(&mut self, ui: &mut egui::Ui) {
-        let wants_keyboard =
-            ui.ctx().egui_wants_keyboard_input() || self.library.show_selective_paste_dialog;
+        let wants_keyboard = ui.ctx().egui_wants_keyboard_input()
+            || self.library.selection.show_selective_paste_dialog;
 
         if !wants_keyboard {
             self.handle_navigation_shortcuts(ui);
@@ -28,12 +28,12 @@ impl RrawApp {
             && (self.export.show_shortcuts_dialog
                 || self.export.show_export_dialog
                 || self.export.show_about_dialog
-                || self.library.show_selective_paste_dialog
+                || self.library.selection.show_selective_paste_dialog
                 || !wants_keyboard)
         {
-            if self.library.show_selective_paste_dialog {
-                self.library.show_selective_paste_dialog = false;
-                self.library.selective_paste_target = None;
+            if self.library.selection.show_selective_paste_dialog {
+                self.library.selection.show_selective_paste_dialog = false;
+                self.library.selection.selective_paste_target = None;
             } else {
                 self.handle_escape_key();
             }
@@ -64,9 +64,9 @@ impl RrawApp {
             self.navigate_relative_with_shift(-1, shift);
         } else if nav_next {
             self.navigate_relative_with_shift(1, shift);
-        } else if nav_up && self.library.view_mode == AppViewMode::Grid {
+        } else if nav_up && self.library.grid.view_mode == AppViewMode::Grid {
             self.navigate_grid_vertical(-1, shift);
-        } else if nav_down && self.library.view_mode == AppViewMode::Grid {
+        } else if nav_down && self.library.grid.view_mode == AppViewMode::Grid {
             self.navigate_grid_vertical(1, shift);
         } else if nav_home {
             self.navigate_to_filtered_index(0, shift);
@@ -206,11 +206,12 @@ impl RrawApp {
             if (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::A) {
                 for entry in &self.library.directory_entries {
                     if self.matches_active_filter(entry) {
-                        self.library.selected_photos.insert(entry.clone());
+                        self.library.selection.selected_photos.insert(entry.clone());
                     }
                 }
                 let sel_count = self
                     .library
+                    .selection
                     .selected_photos
                     .iter()
                     .filter(|p| self.matches_active_filter(p))
@@ -220,18 +221,20 @@ impl RrawApp {
             }
             let cmd = i.modifiers.command || i.modifiers.ctrl;
             if cmd && i.key_pressed(egui::Key::Backslash) {
-                self.layout_config.left_panel_collapsed = !self.layout_config.left_panel_collapsed;
+                self.layout_config.workspace.left_panel_collapsed =
+                    !self.layout_config.workspace.left_panel_collapsed;
                 self.layout_config.save();
             } else if !cmd && i.key_pressed(egui::Key::Backslash) {
                 self.session.is_comparing_original = !self.session.is_comparing_original;
             }
             if !wants_kb && i.key_pressed(egui::Key::Tab) {
-                self.layout_config.left_panel_collapsed = !self.layout_config.left_panel_collapsed;
+                self.layout_config.workspace.left_panel_collapsed =
+                    !self.layout_config.workspace.left_panel_collapsed;
                 self.layout_config.save();
             }
             if (i.modifiers.command || i.modifiers.ctrl) && i.key_pressed(egui::Key::D) {
-                let prev = self.library.selected_photos.len();
-                self.library.selected_photos.clear();
+                let prev = self.library.selection.selected_photos.len();
+                self.library.selection.selected_photos.clear();
                 self.session.grading.masks.active_brush_mask_idx = None;
                 self.status_message = crate::i18n::batch_deselection_message(self.lang(), prev);
             }
@@ -239,19 +242,22 @@ impl RrawApp {
                 // In Darkroom with brush active, Space is reserved for panning zoomed image
                 if self.session.grading.masks.active_brush_mask_idx.is_none() {
                     if let Some(photo) = &self.session.loaded_photo {
-                        if self.library.selected_photos.contains(&photo.path) {
-                            self.library.selected_photos.remove(&photo.path);
+                        if self.library.selection.selected_photos.contains(&photo.path) {
+                            self.library.selection.selected_photos.remove(&photo.path);
                             self.status_message = crate::i18n::batch_toggle_photo_message(
                                 self.lang(),
                                 false,
-                                self.library.selected_photos.len(),
+                                self.library.selection.selected_photos.len(),
                             );
                         } else {
-                            self.library.selected_photos.insert(photo.path.clone());
+                            self.library
+                                .selection
+                                .selected_photos
+                                .insert(photo.path.clone());
                             self.status_message = crate::i18n::batch_toggle_photo_message(
                                 self.lang(),
                                 true,
-                                self.library.selected_photos.len(),
+                                self.library.selection.selected_photos.len(),
                             );
                         }
                     }
@@ -273,11 +279,13 @@ impl RrawApp {
                 )
             });
         if toggle_filmstrip {
-            self.layout_config.filmstrip_visible = !self.layout_config.filmstrip_visible;
+            self.layout_config.workspace.filmstrip_visible =
+                !self.layout_config.workspace.filmstrip_visible;
             self.layout_config.save();
         }
         if toggle_hud {
-            self.layout_config.show_canvas_hud = !self.layout_config.show_canvas_hud;
+            self.layout_config.workspace.show_canvas_hud =
+                !self.layout_config.workspace.show_canvas_hud;
             self.layout_config.save();
         }
         if toggle_split {
@@ -310,22 +318,29 @@ impl RrawApp {
             }
 
             if ui.input(|i| i.key_pressed(egui::Key::G)) {
-                let next = match self.library.view_mode {
+                let next = match self.library.grid.view_mode {
                     AppViewMode::Grid => AppViewMode::Develop,
                     AppViewMode::Develop => AppViewMode::Grid,
                 };
                 self.set_view_mode(next);
             }
-            if self.library.view_mode == AppViewMode::Grid
+            if self.library.grid.view_mode == AppViewMode::Grid
                 && !self.export.show_export_dialog
                 && !self.export.show_shortcuts_dialog
                 && !self.export.show_about_dialog
                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {
                 if self.session.loaded_photo.is_none()
-                    && self.layout_config.last_open_photo.is_none()
+                    && self.layout_config.explorer.last_open_photo.is_none()
                 {
-                    if let Some(path) = self.library.selected_photos.iter().next().cloned() {
+                    if let Some(path) = self
+                        .library
+                        .selection
+                        .selected_photos
+                        .iter()
+                        .next()
+                        .cloned()
+                    {
                         self.open_raw_file(&path);
                     }
                 }
@@ -394,7 +409,7 @@ impl RrawApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let is_develop = self.library.view_mode == AppViewMode::Develop;
+                    let is_develop = self.library.grid.view_mode == AppViewMode::Develop;
                     self.render_top_bar_file_and_history_controls(ui, headroom);
                     ui.add_enabled_ui(is_develop, |ui| {
                         self.render_top_bar_zoom_controls(ui);
@@ -436,7 +451,7 @@ impl RrawApp {
         self.render_view_mode_switch(ui);
         ui.separator();
 
-        let is_develop = self.library.view_mode == AppViewMode::Develop;
+        let is_develop = self.library.grid.view_mode == AppViewMode::Develop;
         let can_undo = is_develop && self.session.can_undo();
         let can_redo = is_develop && self.session.can_redo();
         let undo_tip = crate::i18n::tc(self.lang(), "TopBar.UndoTooltip");
@@ -708,7 +723,7 @@ impl RrawApp {
                             .gpu_engine
                             .adapter_name()
                             .unwrap_or("CPU Rayon fallback");
-                        let backend_tooltip = if self.layout_config.gpu_preview_enabled {
+                        let backend_tooltip = if self.layout_config.workspace.gpu_preview_enabled {
                             if let Some(reason) = self.gpu_engine.last_fallback_reason() {
                                 format!(
                                     "Preview backend: {backend_label} (fallback: {reason}) — click to force CPU"
@@ -724,7 +739,7 @@ impl RrawApp {
                         };
                         if ui
                             .selectable_label(
-                                self.layout_config.gpu_preview_enabled,
+                                self.layout_config.workspace.gpu_preview_enabled,
                                 egui::RichText::new(backend_label)
                                     .small()
                                     .strong()
@@ -733,8 +748,8 @@ impl RrawApp {
                             .on_hover_text(backend_tooltip)
                             .clicked()
                         {
-                            self.layout_config.gpu_preview_enabled =
-                                !self.layout_config.gpu_preview_enabled;
+                            self.layout_config.workspace.gpu_preview_enabled =
+                                !self.layout_config.workspace.gpu_preview_enabled;
                             self.layout_config.save();
                             self.session.needs_preview_update = true;
                             ui.ctx().request_repaint();
@@ -744,7 +759,7 @@ impl RrawApp {
                         ui.label(egui::RichText::new("·").weak());
 
                         // Dynamic language selector from all registered catalogs
-                        let cur_lang = self.layout_config.language;
+                        let cur_lang = self.layout_config.workspace.language;
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
                             let available = I18nEngine::global().available_languages();
@@ -758,7 +773,7 @@ impl RrawApp {
                                     .clicked()
                                     && cur_lang != lang
                                 {
-                                    self.layout_config.language = lang;
+                                    self.layout_config.workspace.language = lang;
                                     self.layout_config.save();
                                 }
                             }
@@ -769,8 +784,8 @@ impl RrawApp {
     }
 
     pub(crate) fn set_view_mode(&mut self, mode: AppViewMode) {
-        self.library.view_mode = mode;
-        self.layout_config.view_mode = mode;
+        self.library.grid.view_mode = mode;
+        self.layout_config.workspace.view_mode = mode;
         self.layout_config.save();
     }
 
@@ -779,7 +794,7 @@ impl RrawApp {
             ui.spacing_mut().item_spacing.x = 6.0;
 
             let lang = self.lang();
-            let is_develop = self.library.view_mode == AppViewMode::Develop;
+            let is_develop = self.library.grid.view_mode == AppViewMode::Develop;
 
             let mode_label = |text: &str, active: bool| {
                 let color = if active {
@@ -925,11 +940,11 @@ mod tests {
         };
 
         click_at(&mut app, center);
-        assert_eq!(app.library.view_mode, AppViewMode::Develop);
-        assert_eq!(app.layout_config.view_mode, AppViewMode::Develop);
+        assert_eq!(app.library.grid.view_mode, AppViewMode::Develop);
+        assert_eq!(app.layout_config.workspace.view_mode, AppViewMode::Develop);
 
         click_at(&mut app, center);
-        assert_eq!(app.library.view_mode, AppViewMode::Grid);
-        assert_eq!(app.layout_config.view_mode, AppViewMode::Grid);
+        assert_eq!(app.library.grid.view_mode, AppViewMode::Grid);
+        assert_eq!(app.layout_config.workspace.view_mode, AppViewMode::Grid);
     }
 }

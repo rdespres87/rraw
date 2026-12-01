@@ -195,7 +195,7 @@ impl RrawApp {
         }
 
         ui.add_space(6.0);
-        let mut exif_open = self.layout_config.exif_detailed_tags_open;
+        let mut exif_open = self.layout_config.inspector.exif_detailed_tags_open;
         let mut exif_changed = false;
         let title = egui::RichText::new(format!(
             "{} ({})",
@@ -217,19 +217,20 @@ impl RrawApp {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("🔎").size(11.0));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.library.exif_search_query)
+                        egui::TextEdit::singleline(&mut self.library.filters.exif_search_query)
                             .hint_text(filter_hint)
                             .desired_width(140.0),
                     );
-                    if !self.library.exif_search_query.is_empty() && ui.small_button("✖").clicked()
+                    if !self.library.filters.exif_search_query.is_empty()
+                        && ui.small_button("✖").clicked()
                     {
-                        self.library.exif_search_query.clear();
+                        self.library.filters.exif_search_query.clear();
                     }
                 });
 
                 ui.add_space(4.0);
-                let query = self.library.exif_search_query.to_lowercase();
-                let lang = self.layout_config.language;
+                let query = self.library.filters.exif_search_query.to_lowercase();
+                let lang = self.layout_config.workspace.language;
                 let filtered_tags: Vec<&(String, String)> = photo
                     .exif_tags
                     .iter()
@@ -296,7 +297,7 @@ impl RrawApp {
             },
         );
         if exif_changed {
-            self.layout_config.exif_detailed_tags_open = exif_open;
+            self.layout_config.inspector.exif_detailed_tags_open = exif_open;
             self.layout_config.save();
         }
     }

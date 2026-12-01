@@ -18,7 +18,7 @@ const STAR_SPACING: f32 = 18.0;
 impl RrawApp {
     /// Compact viewport display toggles rendered in the top bar.
     pub fn render_view_toggles(&mut self, ui: &mut egui::Ui) {
-        let is_develop = self.library.view_mode == crate::state::AppViewMode::Develop;
+        let is_develop = self.library.grid.view_mode == crate::state::AppViewMode::Develop;
         ui.add_enabled_ui(is_develop, |ui| {
             if ui
                 .selectable_label(self.viewport.split.active, self.t(Key::ToggleBeforeAfter))
@@ -41,25 +41,27 @@ impl RrawApp {
 
             if ui
                 .selectable_label(
-                    self.layout_config.show_canvas_hud,
+                    self.layout_config.workspace.show_canvas_hud,
                     self.t(Key::ToggleInfoHud),
                 )
                 .on_hover_text(self.t(Key::ToggleInfoHudTooltip))
                 .clicked()
             {
-                self.layout_config.show_canvas_hud = !self.layout_config.show_canvas_hud;
+                self.layout_config.workspace.show_canvas_hud =
+                    !self.layout_config.workspace.show_canvas_hud;
                 self.layout_config.save();
             }
 
             if ui
                 .selectable_label(
-                    self.layout_config.filmstrip_visible,
+                    self.layout_config.workspace.filmstrip_visible,
                     self.t(Key::ToggleFilmstrip),
                 )
                 .on_hover_text(self.t(Key::ToggleFilmstripTooltip))
                 .clicked()
             {
-                self.layout_config.filmstrip_visible = !self.layout_config.filmstrip_visible;
+                self.layout_config.workspace.filmstrip_visible =
+                    !self.layout_config.workspace.filmstrip_visible;
                 self.layout_config.save();
             }
         });
@@ -80,7 +82,7 @@ impl RrawApp {
     /// Paints the translucent HUD (file name, shooting parameters, rating) inside `canvas`.
     /// Returns the rating clicked by the user, if any, so the caller can persist it.
     pub fn render_canvas_hud(&self, ui: &egui::Ui, canvas: Rect) -> Option<u8> {
-        if !self.layout_config.show_canvas_hud {
+        if !self.layout_config.workspace.show_canvas_hud {
             return None;
         }
         let photo = self.session.loaded_photo.as_ref()?;

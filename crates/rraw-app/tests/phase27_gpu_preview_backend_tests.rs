@@ -289,13 +289,13 @@ fn gpu_preview_engine_matches_cpu_within_delta_e_1_0() {
 #[test]
 fn layout_config_defaults_to_gpu_preview_enabled_and_deserializes_legacy_json() {
     let default_cfg = AppLayoutConfig::default();
-    assert!(default_cfg.gpu_preview_enabled);
+    assert!(default_cfg.workspace.gpu_preview_enabled);
 
     // Legacy layout.json without `gpu_preview_enabled` must default to `true`.
     let legacy_json = r#"{"section_order":[]}"#;
     let parsed: Result<AppLayoutConfig, _> = serde_json::from_str(legacy_json);
     assert!(parsed.is_ok());
     if let Ok(cfg) = parsed {
-        assert!(cfg.gpu_preview_enabled);
+        assert!(cfg.workspace.gpu_preview_enabled);
     }
 }

@@ -356,8 +356,14 @@ impl RrawApp {
     /// Returns the ordered list of photos participating in a Timelapse sequence export.
     #[must_use]
     pub fn timelapse_candidate_paths(&self) -> Vec<PathBuf> {
-        if self.library.selected_photos.len() >= 2 {
-            let mut sorted: Vec<PathBuf> = self.library.selected_photos.iter().cloned().collect();
+        if self.library.selection.selected_photos.len() >= 2 {
+            let mut sorted: Vec<PathBuf> = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .cloned()
+                .collect();
             sorted.sort();
             sorted
         } else {
@@ -367,7 +373,7 @@ impl RrawApp {
                 .iter()
                 .filter(|p| {
                     let rating = self.library.photo_ratings.get(*p).copied().unwrap_or(0);
-                    self.library.rating_filter.matches(rating)
+                    self.library.filters.rating_filter.matches(rating)
                 })
                 .cloned()
                 .collect();
@@ -416,6 +422,7 @@ impl RrawApp {
             ExportTargetMode::BatchSelection => {
                 let matching: Vec<PathBuf> = self
                     .library
+                    .selection
                     .selected_photos
                     .iter()
                     .filter(|p| self.matches_active_filter(p))

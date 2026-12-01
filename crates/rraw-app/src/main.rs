@@ -31,10 +31,12 @@ fn main() -> std::process::ExitCode {
 
     let initial_layout = rraw_app::state::AppLayoutConfig::load();
     let win_w = initial_layout
+        .workspace
         .window_width
         .unwrap_or(1440.0)
         .clamp(960.0, 4096.0);
     let win_h = initial_layout
+        .workspace
         .window_height
         .unwrap_or(900.0)
         .clamp(600.0, 2560.0);

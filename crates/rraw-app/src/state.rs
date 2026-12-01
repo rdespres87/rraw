@@ -442,14 +442,41 @@ impl DarkroomSection {
     }
 }
 
-/// Persistent user layout preferences saved to disk across sessions.
+/// Inspector section ordering and fold state persisted across sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AppLayoutConfig {
+#[serde(default)]
+pub struct InspectorLayoutConfig {
+    #[serde(default = "default_section_order")]
     pub section_order: Vec<DarkroomSection>,
-    #[serde(default)]
     pub active_tool_family: ToolFamily,
-    #[serde(default)]
     pub active_tools_only: bool,
+    /// Persisted open Darkroom inspector sections across language switches and restarts.
+    #[serde(default = "default_open_sections")]
+    pub open_sections: Vec<DarkroomSection>,
+    /// Persisted collapsed sections per dedicated tool family tab (default open unless listed).
+    pub family_closed_sections: Vec<(ToolFamily, DarkroomSection)>,
+    /// Persisted open/collapsed state of EXIF Detailed Tags section.
+    #[serde(default = "default_true")]
+    pub exif_detailed_tags_open: bool,
+}
+
+impl Default for InspectorLayoutConfig {
+    fn default() -> Self {
+        Self {
+            section_order: default_section_order(),
+            active_tool_family: ToolFamily::All,
+            active_tools_only: false,
+            open_sections: default_open_sections(),
+            family_closed_sections: Vec::new(),
+            exif_detailed_tags_open: true,
+        }
+    }
+}
+
+/// Workspace chrome, window geometry, and view-mode preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceLayoutConfig {
     /// Whether the bottom filmstrip is shown (toggled with `F9`).
     #[serde(default = "default_true")]
     pub filmstrip_visible: bool,
@@ -457,99 +484,158 @@ pub struct AppLayoutConfig {
     #[serde(default = "default_true")]
     pub show_canvas_hud: bool,
     /// Active application UI language.
-    #[serde(default)]
     pub language: Language,
-    /// Last opened directory path, persisted across application restarts.
-    #[serde(default)]
-    pub last_open_directory: Option<PathBuf>,
-    /// Last opened photo file path, persisted across application restarts.
-    #[serde(default)]
-    pub last_open_photo: Option<PathBuf>,
-    /// User preference for the raw-only filmstrip filter, persisted across sessions.
-    /// If `None`, defaults adaptively to `raw_count > 0`.
-    #[serde(default)]
-    pub raw_only_filter: Option<bool>,
     /// Active contextual tab in the left sidebar panel (toggled with `Cmd+1/2/3`).
-    #[serde(default)]
     pub left_panel_tab: LeftPanelTab,
     /// Whether live WGPU compute preview acceleration is enabled (automatically falls back to CPU/Rayon when unavailable or for CPU-only modes).
     #[serde(default = "default_true")]
     pub gpu_preview_enabled: bool,
-    /// Folder names or `.rrawignore` patterns excluded from directory browsing.
-    #[serde(default = "rraw_storage::default_ignored_folder_patterns")]
-    pub ignored_folder_patterns: Vec<String>,
     /// User-enforced read-only session mode (prevents writing `.rraw.json` or mutating `library.db`).
-    #[serde(default)]
     pub session_read_only: bool,
     /// Persisted left sidebar width in logical pixels (clamped to `240..=480`).
     #[serde(default = "default_left_panel_width")]
     pub left_panel_width: u16,
     /// Whether the left sidebar panel is collapsed (`Cmd+\`).
-    #[serde(default)]
     pub left_panel_collapsed: bool,
-    /// Whether clicking a folder in the explorer automatically opens its first photo (decoupled by default).
-    #[serde(default)]
-    pub auto_open_first_photo_on_folder_change: bool,
-    /// User-pinned favorite folders in the left sidebar Quick Access.
-    #[serde(default)]
-    pub pinned_folders: Vec<PathBuf>,
-    /// Recently visited folders in the left sidebar (MRU, capped at 8).
-    #[serde(default)]
-    pub recent_folders: Vec<PathBuf>,
-    /// Persisted root directory of the left-panel folder tree.
-    #[serde(default)]
-    pub explorer_tree_root: Option<PathBuf>,
-    /// Persisted expanded folders in the left-panel folder tree.
-    #[serde(default)]
-    pub explorer_expanded_folders: Vec<PathBuf>,
     /// Persisted active workspace view mode (`Develop` vs `Grid`).
-    #[serde(default)]
     pub view_mode: AppViewMode,
     /// Persisted thumbnail card width in the Lighttable Grid.
-    #[serde(default)]
     pub grid_thumb_size: Option<f32>,
     /// Persisted main window inner width in logical points.
-    #[serde(default)]
     pub window_width: Option<f32>,
     /// Persisted main window inner height in logical points.
-    #[serde(default)]
     pub window_height: Option<f32>,
-    /// Persisted open Darkroom inspector sections across language switches and restarts.
-    #[serde(default = "default_open_sections")]
-    pub open_sections: Vec<DarkroomSection>,
-    /// Persisted collapsed sections per dedicated tool family tab (default open unless listed).
-    #[serde(default)]
-    pub family_closed_sections: Vec<(ToolFamily, DarkroomSection)>,
+}
+
+impl Default for WorkspaceLayoutConfig {
+    fn default() -> Self {
+        Self {
+            filmstrip_visible: true,
+            show_canvas_hud: true,
+            language: Language::Fr,
+            left_panel_tab: LeftPanelTab::Explorer,
+            gpu_preview_enabled: true,
+            session_read_only: false,
+            left_panel_width: default_left_panel_width(),
+            left_panel_collapsed: false,
+            view_mode: AppViewMode::Develop,
+            grid_thumb_size: None,
+            window_width: None,
+            window_height: None,
+        }
+    }
+}
+
+/// File-explorer navigation, folder tree, and quick-access preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExplorerLayoutConfig {
+    /// Last opened directory path, persisted across application restarts.
+    pub last_open_directory: Option<PathBuf>,
+    /// Last opened photo file path, persisted across application restarts.
+    pub last_open_photo: Option<PathBuf>,
+    /// Folder names or `.rrawignore` patterns excluded from directory browsing.
+    #[serde(default = "rraw_storage::default_ignored_folder_patterns")]
+    pub ignored_folder_patterns: Vec<String>,
+    /// Whether clicking a folder in the explorer automatically opens its first photo (decoupled by default).
+    pub auto_open_first_photo_on_folder_change: bool,
+    /// User-pinned favorite folders in the left sidebar Quick Access.
+    pub pinned_folders: Vec<PathBuf>,
+    /// Recently visited folders in the left sidebar (MRU, capped at 8).
+    pub recent_folders: Vec<PathBuf>,
+    /// Persisted root directory of the left-panel folder tree.
+    pub explorer_tree_root: Option<PathBuf>,
+    /// Persisted expanded folders in the left-panel folder tree.
+    pub explorer_expanded_folders: Vec<PathBuf>,
     /// Persisted open/collapsed state of Explorer Quick Access section.
     #[serde(default = "default_true")]
     pub explorer_quick_access_open: bool,
     /// Persisted open/collapsed state of Explorer Recent Folders section.
-    #[serde(default)]
     pub explorer_recent_folders_open: bool,
-    /// Persisted open/collapsed state of EXIF Detailed Tags section.
-    #[serde(default = "default_true")]
-    pub exif_detailed_tags_open: bool,
+}
+
+impl Default for ExplorerLayoutConfig {
+    fn default() -> Self {
+        Self {
+            last_open_directory: None,
+            last_open_photo: None,
+            ignored_folder_patterns: rraw_storage::default_ignored_folder_patterns(),
+            auto_open_first_photo_on_folder_change: false,
+            pinned_folders: Vec::new(),
+            recent_folders: Vec::new(),
+            explorer_tree_root: None,
+            explorer_expanded_folders: Vec::new(),
+            explorer_quick_access_open: true,
+            explorer_recent_folders_open: false,
+        }
+    }
+}
+
+/// Viewport scope, clipping overlay, and tone-curve channel preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewportOverlayConfig {
     /// Persisted toggle between Histogram (`false`) and Vectorscope (`true`).
-    #[serde(default)]
     pub show_vectorscope: bool,
     /// Persisted highlight clipping overlay toggle.
-    #[serde(default)]
     pub clipping_highlights: bool,
     /// Persisted shadow clipping overlay toggle.
-    #[serde(default)]
     pub clipping_shadows: bool,
     /// Persisted active tone curve channel tab.
-    #[serde(default)]
     pub curve_active_channel: CurveChannel,
+}
+
+impl Default for ViewportOverlayConfig {
+    fn default() -> Self {
+        Self {
+            show_vectorscope: false,
+            clipping_highlights: false,
+            clipping_shadows: false,
+            curve_active_channel: CurveChannel::CombinedRgb,
+        }
+    }
+}
+
+/// Filmstrip and Lighttable Grid filtering preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilterLayoutConfig {
+    /// User preference for the raw-only filmstrip filter, persisted across sessions.
+    /// If `None`, defaults adaptively to `raw_count > 0`.
+    pub raw_only_filter: Option<bool>,
     /// Persisted filmstrip/grid star rating filter.
-    #[serde(default)]
     pub rating_filter: RatingFilter,
     /// Persisted filmstrip/grid pick culling filter.
-    #[serde(default)]
     pub pick_filter: PickFilter,
     /// Persisted filmstrip/grid color label filter.
-    #[serde(default)]
     pub label_filter: Option<rraw_core::ColorLabel>,
+}
+
+impl Default for FilterLayoutConfig {
+    fn default() -> Self {
+        Self {
+            raw_only_filter: None,
+            rating_filter: RatingFilter::All,
+            pick_filter: PickFilter::All,
+            label_filter: None,
+        }
+    }
+}
+
+/// Persistent user layout preferences saved to disk across sessions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppLayoutConfig {
+    #[serde(flatten, default)]
+    pub inspector: InspectorLayoutConfig,
+    #[serde(flatten, default)]
+    pub workspace: WorkspaceLayoutConfig,
+    #[serde(flatten, default)]
+    pub explorer: ExplorerLayoutConfig,
+    #[serde(flatten, default)]
+    pub viewport: ViewportOverlayConfig,
+    #[serde(flatten, default)]
+    pub filters: FilterLayoutConfig,
 }
 
 const fn default_true() -> bool {
@@ -560,6 +646,10 @@ const fn default_left_panel_width() -> u16 {
     320
 }
 
+fn default_section_order() -> Vec<DarkroomSection> {
+    DarkroomSection::ALL.to_vec()
+}
+
 fn default_open_sections() -> Vec<DarkroomSection> {
     vec![
         DarkroomSection::ExposureTone,
@@ -568,64 +658,21 @@ fn default_open_sections() -> Vec<DarkroomSection> {
     ]
 }
 
-impl Default for AppLayoutConfig {
-    fn default() -> Self {
-        Self {
-            section_order: DarkroomSection::ALL.to_vec(),
-            active_tool_family: ToolFamily::All,
-            active_tools_only: false,
-            filmstrip_visible: true,
-            show_canvas_hud: true,
-            language: Language::Fr,
-            last_open_directory: None,
-            last_open_photo: None,
-            raw_only_filter: None,
-            left_panel_tab: LeftPanelTab::Explorer,
-            gpu_preview_enabled: true,
-            ignored_folder_patterns: rraw_storage::default_ignored_folder_patterns(),
-            session_read_only: false,
-            left_panel_width: default_left_panel_width(),
-            left_panel_collapsed: false,
-            auto_open_first_photo_on_folder_change: false,
-            pinned_folders: Vec::new(),
-            recent_folders: Vec::new(),
-            explorer_tree_root: None,
-            explorer_expanded_folders: Vec::new(),
-            view_mode: AppViewMode::Develop,
-            grid_thumb_size: None,
-            window_width: None,
-            window_height: None,
-            open_sections: default_open_sections(),
-            family_closed_sections: Vec::new(),
-            explorer_quick_access_open: true,
-            explorer_recent_folders_open: false,
-            exif_detailed_tags_open: true,
-            show_vectorscope: false,
-            clipping_highlights: false,
-            clipping_shadows: false,
-            curve_active_channel: CurveChannel::CombinedRgb,
-            rating_filter: RatingFilter::All,
-            pick_filter: PickFilter::All,
-            label_filter: None,
-        }
-    }
-}
-
 impl AppLayoutConfig {
     /// Returns whether `section` is persisted as open in the inspector.
     #[must_use]
     pub fn is_section_open(&self, section: DarkroomSection) -> bool {
-        self.open_sections.contains(&section)
+        self.inspector.open_sections.contains(&section)
     }
 
     /// Updates the persisted open/collapsed state of `section` without duplicates.
     pub fn set_section_open(&mut self, section: DarkroomSection, open: bool) {
         if open {
-            if !self.open_sections.contains(&section) {
-                self.open_sections.push(section);
+            if !self.inspector.open_sections.contains(&section) {
+                self.inspector.open_sections.push(section);
             }
         } else {
-            self.open_sections.retain(|s| *s != section);
+            self.inspector.open_sections.retain(|s| *s != section);
         }
     }
 
@@ -635,7 +682,10 @@ impl AppLayoutConfig {
         if family == ToolFamily::All {
             self.is_section_open(section)
         } else {
-            !self.family_closed_sections.contains(&(family, section))
+            !self
+                .inspector
+                .family_closed_sections
+                .contains(&(family, section))
         }
     }
 
@@ -651,12 +701,20 @@ impl AppLayoutConfig {
             return;
         }
         if open {
-            self.family_closed_sections
+            self.inspector
+                .family_closed_sections
                 .retain(|entry| *entry != (family, section));
-        } else if !self.family_closed_sections.contains(&(family, section)) {
-            self.family_closed_sections.push((family, section));
+        } else if !self
+            .inspector
+            .family_closed_sections
+            .contains(&(family, section))
+        {
+            self.inspector
+                .family_closed_sections
+                .push((family, section));
         }
     }
+
     #[must_use]
     pub fn config_path() -> Option<PathBuf> {
         std::env::var_os("HOME").map(|h| {
@@ -676,12 +734,13 @@ impl AppLayoutConfig {
         let Ok(data) = std::fs::read_to_string(&path) else {
             return Self::default();
         };
-        let Ok(loaded) = serde_json::from_str::<Self>(&data) else {
+        let Ok(mut loaded) = serde_json::from_str::<Self>(&data) else {
             return Self::default();
         };
 
         // Filter out unknown legacy sections and ensure all valid sections are present
         let mut order: Vec<DarkroomSection> = loaded
+            .inspector
             .section_order
             .into_iter()
             .filter(|s| *s != DarkroomSection::LegacyOther)
@@ -691,50 +750,16 @@ impl AppLayoutConfig {
                 order.push(s);
             }
         }
-        let mut open_sections = Vec::with_capacity(loaded.open_sections.len());
-        for s in loaded.open_sections {
+        let mut open_sections = Vec::with_capacity(loaded.inspector.open_sections.len());
+        for s in loaded.inspector.open_sections {
             if s != DarkroomSection::LegacyOther && !open_sections.contains(&s) {
                 open_sections.push(s);
             }
         }
-        Self {
-            section_order: order,
-            active_tool_family: loaded.active_tool_family,
-            active_tools_only: loaded.active_tools_only,
-            filmstrip_visible: loaded.filmstrip_visible,
-            show_canvas_hud: loaded.show_canvas_hud,
-            language: loaded.language,
-            last_open_directory: loaded.last_open_directory,
-            last_open_photo: loaded.last_open_photo,
-            raw_only_filter: loaded.raw_only_filter,
-            left_panel_tab: loaded.left_panel_tab,
-            gpu_preview_enabled: loaded.gpu_preview_enabled,
-            ignored_folder_patterns: loaded.ignored_folder_patterns,
-            session_read_only: loaded.session_read_only,
-            left_panel_width: loaded.left_panel_width.clamp(240, 480),
-            left_panel_collapsed: loaded.left_panel_collapsed,
-            auto_open_first_photo_on_folder_change: loaded.auto_open_first_photo_on_folder_change,
-            pinned_folders: loaded.pinned_folders,
-            recent_folders: loaded.recent_folders,
-            explorer_tree_root: loaded.explorer_tree_root,
-            explorer_expanded_folders: loaded.explorer_expanded_folders,
-            view_mode: loaded.view_mode,
-            grid_thumb_size: loaded.grid_thumb_size,
-            window_width: loaded.window_width,
-            window_height: loaded.window_height,
-            open_sections,
-            family_closed_sections: loaded.family_closed_sections,
-            explorer_quick_access_open: loaded.explorer_quick_access_open,
-            explorer_recent_folders_open: loaded.explorer_recent_folders_open,
-            exif_detailed_tags_open: loaded.exif_detailed_tags_open,
-            show_vectorscope: loaded.show_vectorscope,
-            clipping_highlights: loaded.clipping_highlights,
-            clipping_shadows: loaded.clipping_shadows,
-            curve_active_channel: loaded.curve_active_channel,
-            rating_filter: loaded.rating_filter,
-            pick_filter: loaded.pick_filter,
-            label_filter: loaded.label_filter,
-        }
+        loaded.inspector.section_order = order;
+        loaded.inspector.open_sections = open_sections;
+        loaded.workspace.left_panel_width = loaded.workspace.left_panel_width.clamp(240, 480);
+        loaded
     }
 
     /// Persists layout configuration to disk atomically via write-temp-then-rename.
@@ -1457,5 +1482,52 @@ mod section_toggle_tests {
         let loaded: AppLayoutConfig = serde_json::from_str(&json).unwrap_or_default();
         assert!(!loaded.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Crop));
         assert!(loaded.is_section_open_in_family(ToolFamily::Geometry, DarkroomSection::Straighten));
+    }
+
+    #[test]
+    fn legacy_flat_json_deserializes_into_decomposed_layout_config() -> Result<(), serde_json::Error>
+    {
+        let legacy_flat = r#"{
+            "section_order": ["ExposureTone", "WhiteBalanceColor"],
+            "active_tool_family": "Color",
+            "active_tools_only": true,
+            "filmstrip_visible": false,
+            "show_canvas_hud": false,
+            "language": "En",
+            "last_open_directory": "/tmp/raws",
+            "left_panel_width": 410,
+            "pinned_folders": ["/tmp/fav"],
+            "show_vectorscope": true,
+            "clipping_highlights": true,
+            "rating_filter": {"MinStars": 3}
+        }"#;
+
+        let cfg: AppLayoutConfig = serde_json::from_str(legacy_flat)?;
+        assert_eq!(cfg.inspector.active_tool_family, ToolFamily::Color);
+        assert!(cfg.inspector.active_tools_only);
+        assert!(!cfg.workspace.filmstrip_visible);
+        assert!(!cfg.workspace.show_canvas_hud);
+        assert_eq!(cfg.workspace.language, Language::En);
+        assert_eq!(cfg.workspace.left_panel_width, 410);
+        assert_eq!(
+            cfg.explorer.last_open_directory,
+            Some(PathBuf::from("/tmp/raws"))
+        );
+        assert_eq!(cfg.explorer.pinned_folders, vec![PathBuf::from("/tmp/fav")]);
+        assert!(cfg.viewport.show_vectorscope);
+        assert!(cfg.viewport.clipping_highlights);
+        assert_eq!(cfg.filters.rating_filter, RatingFilter::MinStars(3));
+
+        // Verify serialization remains flat at the top level.
+        let value = serde_json::to_value(&cfg)?;
+        let obj = value.as_object();
+        assert!(obj.is_some_and(|m| m.contains_key("filmstrip_visible")
+            && m.contains_key("show_vectorscope")
+            && !m.contains_key("workspace")));
+
+        // Verify empty JSON object falls back cleanly to defaults.
+        let empty: AppLayoutConfig = serde_json::from_str("{}")?;
+        assert_eq!(empty, AppLayoutConfig::default());
+        Ok(())
     }
 }

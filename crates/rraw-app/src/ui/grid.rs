@@ -39,7 +39,7 @@ impl RrawApp {
             self.render_library_filters(ui, lang);
             ui.separator();
             ui.add(
-                egui::Slider::new(&mut self.library.grid_thumb_size, 130.0..=280.0)
+                egui::Slider::new(&mut self.library.grid.grid_thumb_size, 130.0..=280.0)
                     .show_value(false),
             )
             .on_hover_text(tc(lang, "Grid.ThumbSize"));
@@ -62,13 +62,13 @@ impl RrawApp {
             (pinch, wheel)
         });
         if (pinch - 1.0).abs() > 0.001 {
-            self.library.grid_thumb_size =
-                (self.library.grid_thumb_size * pinch).clamp(130.0, 280.0);
-            self.layout_config.grid_thumb_size = Some(self.library.grid_thumb_size);
+            self.library.grid.grid_thumb_size =
+                (self.library.grid.grid_thumb_size * pinch).clamp(130.0, 280.0);
+            self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         } else if mod_wheel.abs() > 0.1 {
-            self.library.grid_thumb_size =
-                (self.library.grid_thumb_size + mod_wheel * 0.4).clamp(130.0, 280.0);
-            self.layout_config.grid_thumb_size = Some(self.library.grid_thumb_size);
+            self.library.grid.grid_thumb_size =
+                (self.library.grid.grid_thumb_size + mod_wheel * 0.4).clamp(130.0, 280.0);
+            self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         }
 
         if filtered_indices.is_empty() {
@@ -87,24 +87,24 @@ impl RrawApp {
             .loaded_photo
             .as_ref()
             .map(|p| p.path.clone())
-            .or_else(|| self.layout_config.last_open_photo.clone());
+            .or_else(|| self.layout_config.explorer.last_open_photo.clone());
         let mut actions = GridFrameActions::default();
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show_viewport(ui, |ui, viewport| {
-                let card_w = self.library.grid_thumb_size;
+                let card_w = self.library.grid.grid_thumb_size;
                 let thumb_h = (card_w - 10.0) * 0.68;
                 let card_h = thumb_h + 44.0;
                 let spacing = 10.0;
                 let cols = ((ui.available_width() + spacing) / (card_w + spacing))
                     .floor()
                     .max(1.0) as usize;
-                self.library.grid_cols = cols;
+                self.library.grid.grid_cols = cols;
                 let total_rows = filtered_indices.len().div_ceil(cols);
                 let row_stride = card_h + spacing;
 
-                if self.library.scroll_grid_to_active {
+                if self.library.grid.scroll_grid_to_active {
                     if let Some(ap) = active_path.as_deref() {
                         if let Some(active_grid_idx) = filtered_indices
                             .iter()
@@ -123,7 +123,7 @@ impl RrawApp {
                             ui.scroll_to_rect(target_rect, None);
                         }
                     }
-                    self.library.scroll_grid_to_active = false;
+                    self.library.grid.scroll_grid_to_active = false;
                 }
 
                 let first_row = ((viewport.min.y / row_stride).floor() as isize)
@@ -176,7 +176,7 @@ impl RrawApp {
         if let Some(path) = actions.file_to_open {
             self.open_raw_file(&path);
             if actions.switch_to_develop {
-                self.library.view_mode = AppViewMode::Develop;
+                self.library.grid.view_mode = AppViewMode::Develop;
             }
         }
     }
@@ -209,7 +209,7 @@ impl RrawApp {
             .copied()
             .unwrap_or_default();
         let is_active = active_path == Some(entry);
-        let is_selected = self.library.selected_photos.contains(entry);
+        let is_selected = self.library.selection.selected_photos.contains(entry);
         let file_name = entry
             .file_name()
             .and_then(|n| n.to_str())
@@ -225,6 +225,7 @@ impl RrawApp {
         let lang = self.lang();
         let clipboard_summary = self
             .library
+            .selection
             .recipe_clipboard
             .as_ref()
             .map(|c| c.summary(lang));
@@ -232,8 +233,8 @@ impl RrawApp {
             entry,
             lang,
             is_in_selection: is_selected,
-            selection_len: self.library.selected_photos.len(),
-            has_clipboard: self.library.recipe_clipboard.is_some(),
+            selection_len: self.library.selection.selected_photos.len(),
+            has_clipboard: self.library.selection.recipe_clipboard.is_some(),
             clipboard_summary: clipboard_summary.as_deref(),
             rating,
             pick,
@@ -310,31 +311,34 @@ impl RrawApp {
             actions.switch_to_develop = true;
         } else if response.clicked() && clicked_star.is_none() && !clicked_chk {
             if ui.input(|i| i.modifiers.shift) {
-                let anchor = self.library.last_selected_index.unwrap_or(0);
+                let anchor = self.library.selection.last_selected_index.unwrap_or(0);
                 let (lo, hi) = (anchor.min(grid_idx), anchor.max(grid_idx));
                 for &idx in &filtered_indices[lo..=hi.min(filtered_indices.len().saturating_sub(1))]
                 {
                     if let Some(p) = self.library.directory_entries.get(idx) {
-                        self.library.selected_photos.insert(p.clone());
+                        self.library.selection.selected_photos.insert(p.clone());
                     }
                 }
                 actions.file_to_open = Some(entry.to_path_buf());
             } else if ui.input(|i| i.modifiers.command || i.modifiers.ctrl) {
                 toggle = true;
             } else {
-                self.library.selected_photos.clear();
-                self.library.last_selected_index = Some(grid_idx);
+                self.library.selection.selected_photos.clear();
+                self.library.selection.last_selected_index = Some(grid_idx);
                 actions.file_to_open = Some(entry.to_path_buf());
             }
         }
 
         if toggle {
-            if self.library.selected_photos.contains(entry) {
-                self.library.selected_photos.remove(entry);
+            if self.library.selection.selected_photos.contains(entry) {
+                self.library.selection.selected_photos.remove(entry);
             } else {
-                self.library.selected_photos.insert(entry.to_path_buf());
+                self.library
+                    .selection
+                    .selected_photos
+                    .insert(entry.to_path_buf());
             }
-            self.library.last_selected_index = Some(grid_idx);
+            self.library.selection.last_selected_index = Some(grid_idx);
         }
     }
 }
@@ -347,14 +351,14 @@ mod tests {
     #[test]
     fn grid_arrow_up_and_down_navigate_by_row_and_clamp() {
         let mut app = RrawApp::new_headless();
-        app.library.view_mode = AppViewMode::Grid;
-        app.library.grid_thumb_size = 180.0;
+        app.library.grid.view_mode = AppViewMode::Grid;
+        app.library.grid.grid_thumb_size = 180.0;
         let dir = PathBuf::from("/tmp/rraw_grid_nav_test");
         app.library.current_directory = Some(dir.clone());
         app.library.directory_entries = (0..10)
             .map(|i| dir.join(format!("photo_{i}.dng")))
             .collect();
-        app.layout_config.last_open_photo = Some(app.library.directory_entries[1].clone());
+        app.layout_config.explorer.last_open_photo = Some(app.library.directory_entries[1].clone());
 
         let ctx = egui::Context::default();
         let run_frame = |app: &mut RrawApp, ctx: &egui::Context, events: Vec<egui::Event>| {
@@ -374,8 +378,8 @@ mod tests {
         };
 
         run_frame(&mut app, &ctx, vec![]);
-        assert!(app.library.grid_cols >= 2);
-        let cols = app.library.grid_cols;
+        assert!(app.library.grid.grid_cols >= 2);
+        let cols = app.library.grid.grid_cols;
 
         let down = vec![egui::Event::Key {
             key: Key::ArrowDown,
@@ -386,7 +390,7 @@ mod tests {
         }];
         run_frame(&mut app, &ctx, down);
         assert_eq!(
-            app.layout_config.last_open_photo.as_ref(),
+            app.layout_config.explorer.last_open_photo.as_ref(),
             Some(&app.library.directory_entries[1 + cols])
         );
 
@@ -399,13 +403,13 @@ mod tests {
         }];
         run_frame(&mut app, &ctx, up.clone());
         assert_eq!(
-            app.layout_config.last_open_photo.as_ref(),
+            app.layout_config.explorer.last_open_photo.as_ref(),
             Some(&app.library.directory_entries[1])
         );
 
         run_frame(&mut app, &ctx, up);
         assert_eq!(
-            app.layout_config.last_open_photo.as_ref(),
+            app.layout_config.explorer.last_open_photo.as_ref(),
             Some(&app.library.directory_entries[1])
         );
 
@@ -417,7 +421,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         }];
         run_frame(&mut app, &ctx, enter);
-        assert_eq!(app.library.view_mode, AppViewMode::Develop);
-        assert_eq!(app.layout_config.view_mode, AppViewMode::Develop);
+        assert_eq!(app.library.grid.view_mode, AppViewMode::Develop);
+        assert_eq!(app.layout_config.workspace.view_mode, AppViewMode::Develop);
     }
 }
