@@ -40,6 +40,8 @@ pub fn render(
     }
 
     if geometry.crop_enabled {
+        let (orig_w, orig_h) =
+            photo_dimensions.map_or((3.0, 2.0), |dims| (dims.0 as f32, dims.1 as f32));
         ui.horizontal(|ui| {
             ui.label(t(Key::InspectorParamCropRatio));
             egui::ComboBox::from_id_salt("crop_ratio_select")
@@ -52,26 +54,8 @@ pub fn render(
                             .clicked()
                         {
                             geometry.crop_aspect = ratio;
-                            let (orig_w, orig_h) = if let Some(dims) = photo_dimensions {
-                                (dims.0 as f32, dims.1 as f32)
-                            } else {
-                                (3.0, 2.0)
-                            };
-                            if let Some(target_r) = ratio.ratio(orig_w, orig_h) {
-                                let sensor_aspect = orig_w / orig_h.max(1.0);
-                                let norm_aspect = target_r / sensor_aspect;
-                                let (crop_w, crop_h) = if norm_aspect <= 1.0 {
-                                    (norm_aspect, 1.0)
-                                } else {
-                                    (1.0, 1.0 / norm_aspect)
-                                };
-                                geometry.crop_left = ((1.0 - crop_w) * 0.5).clamp(0.0, 0.45);
-                                geometry.crop_right =
-                                    (geometry.crop_left + crop_w).clamp(0.55, 1.0);
-                                geometry.crop_top = ((1.0 - crop_h) * 0.5).clamp(0.0, 0.45);
-                                geometry.crop_bottom =
-                                    (geometry.crop_top + crop_h).clamp(0.55, 1.0);
-                            }
+                            geometry.crop_aspect_inverted = false;
+                            geometry.apply_crop_aspect_fit(orig_w, orig_h);
                             *flags.is_crop_editing = true;
                             out.needs_preview_update = true;
                             out.save_sidecar = true;
@@ -79,6 +63,20 @@ pub fn render(
                         }
                     }
                 });
+
+            if ui
+                .selectable_label(
+                    geometry.crop_aspect_inverted,
+                    t(Key::InspectorParamCropInvert),
+                )
+                .clicked()
+            {
+                geometry.invert_crop_orientation(orig_w, orig_h);
+                *flags.is_crop_editing = true;
+                out.needs_preview_update = true;
+                out.save_sidecar = true;
+                ui.ctx().request_repaint();
+            }
         });
 
         ui.add_space(4.0);
@@ -110,7 +108,8 @@ pub fn render(
                 geometry.crop_top = 0.0;
                 geometry.crop_right = 1.0;
                 geometry.crop_bottom = 1.0;
-                geometry.crop_aspect = CropAspectRatio::Free;
+                geometry.crop_aspect = CropAspectRatio::Original;
+                geometry.crop_aspect_inverted = false;
                 *flags.is_crop_editing = false;
                 out.needs_preview_update = true;
                 out.save_sidecar = true;

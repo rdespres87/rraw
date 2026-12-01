@@ -369,6 +369,7 @@
   "InspectorParamChromaDenoise": "Chroma Denoise",
   "InspectorParamContrast": "Contrast",
   "InspectorParamCropApply": "Apply Crop",
+  "InspectorParamCropInvert": "⇄ H/V",
   "InspectorParamCropLock": "Lock Aspect Ratio",
   "InspectorParamCropRatio": "Aspect Ratio:",
   "InspectorParamDefringeGreen": "Green Defringe",

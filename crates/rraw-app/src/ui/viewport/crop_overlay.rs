@@ -190,6 +190,51 @@ fn cursor_for_crop_handle(hovered: CropDragHandle, active: CropDragHandle) -> eg
     }
 }
 
+fn fit_corner_with_aspect(
+    target_w: f32,
+    target_h: f32,
+    max_w: f32,
+    max_h: f32,
+    aspect_scale: f32,
+    r: f32,
+    prefer_h: bool,
+) -> (f32, f32) {
+    let max_w = max_w.max(0.05);
+    let max_h = max_h.max(0.05);
+    if !r.is_finite()
+        || r <= f32::EPSILON
+        || !aspect_scale.is_finite()
+        || aspect_scale <= f32::EPSILON
+    {
+        return (target_w.clamp(0.05, max_w), target_h.clamp(0.05, max_h));
+    }
+    if prefer_h {
+        let mut h = target_h.clamp(0.05, max_h);
+        let mut w = h * r / aspect_scale;
+        if w > max_w {
+            w = max_w;
+            h = (w * aspect_scale / r).clamp(0.05, max_h);
+        }
+        if w < 0.05 {
+            w = 0.05_f32.min(max_w);
+            h = (w * aspect_scale / r).clamp(0.05, max_h);
+        }
+        (w, h)
+    } else {
+        let mut w = target_w.clamp(0.05, max_w);
+        let mut h = w * aspect_scale / r;
+        if h > max_h {
+            h = max_h;
+            w = (h * r / aspect_scale).clamp(0.05, max_w);
+        }
+        if h < 0.05 {
+            h = 0.05_f32.min(max_h);
+            w = (h * r / aspect_scale).clamp(0.05, max_w);
+        }
+        (w, h)
+    }
+}
+
 fn apply_corner_resize(
     geometry: &mut GeometryGradingParams,
     handle: CropDragHandle,
@@ -198,62 +243,87 @@ fn apply_corner_resize(
     aspect_scale: f32,
     target_aspect: Option<f32>,
 ) {
+    let prefer_h = dy.abs() > dx.abs();
     match handle {
         CropDragHandle::BottomRight => {
-            let new_right = (geometry.crop_right + dx).clamp(geometry.crop_left + 0.05, 1.0);
-            if let Some(r) = target_aspect {
-                let h_norm = (new_right - geometry.crop_left) * aspect_scale / r;
-                if geometry.crop_top + h_norm <= 1.0 {
-                    geometry.crop_bottom = geometry.crop_top + h_norm;
-                    geometry.crop_right = new_right;
-                }
-            } else {
-                geometry.crop_right = new_right;
-                geometry.crop_bottom =
-                    (geometry.crop_bottom + dy).clamp(geometry.crop_top + 0.05, 1.0);
-            }
+            let target_w = geometry.crop_right + dx - geometry.crop_left;
+            let target_h = geometry.crop_bottom + dy - geometry.crop_top;
+            let max_w = (1.0 - geometry.crop_left).max(0.05);
+            let max_h = (1.0 - geometry.crop_top).max(0.05);
+            let (w, h) = match target_aspect {
+                Some(r) => fit_corner_with_aspect(
+                    target_w,
+                    target_h,
+                    max_w,
+                    max_h,
+                    aspect_scale,
+                    r,
+                    prefer_h,
+                ),
+                None => (target_w.clamp(0.05, max_w), target_h.clamp(0.05, max_h)),
+            };
+            geometry.crop_right = (geometry.crop_left + w).min(1.0);
+            geometry.crop_bottom = (geometry.crop_top + h).min(1.0);
         }
         CropDragHandle::BottomLeft => {
-            let new_left = (geometry.crop_left + dx).clamp(0.0, geometry.crop_right - 0.05);
-            if let Some(r) = target_aspect {
-                let h_norm = (geometry.crop_right - new_left) * aspect_scale / r;
-                if geometry.crop_top + h_norm <= 1.0 {
-                    geometry.crop_bottom = geometry.crop_top + h_norm;
-                    geometry.crop_left = new_left;
-                }
-            } else {
-                geometry.crop_left = new_left;
-                geometry.crop_bottom =
-                    (geometry.crop_bottom + dy).clamp(geometry.crop_top + 0.05, 1.0);
-            }
+            let target_w = geometry.crop_right - (geometry.crop_left + dx);
+            let target_h = geometry.crop_bottom + dy - geometry.crop_top;
+            let max_w = geometry.crop_right.max(0.05);
+            let max_h = (1.0 - geometry.crop_top).max(0.05);
+            let (w, h) = match target_aspect {
+                Some(r) => fit_corner_with_aspect(
+                    target_w,
+                    target_h,
+                    max_w,
+                    max_h,
+                    aspect_scale,
+                    r,
+                    prefer_h,
+                ),
+                None => (target_w.clamp(0.05, max_w), target_h.clamp(0.05, max_h)),
+            };
+            geometry.crop_left = (geometry.crop_right - w).max(0.0);
+            geometry.crop_bottom = (geometry.crop_top + h).min(1.0);
         }
         CropDragHandle::TopRight => {
-            let new_right = (geometry.crop_right + dx).clamp(geometry.crop_left + 0.05, 1.0);
-            if let Some(r) = target_aspect {
-                let h_norm = (new_right - geometry.crop_left) * aspect_scale / r;
-                if geometry.crop_bottom >= h_norm {
-                    geometry.crop_top = geometry.crop_bottom - h_norm;
-                    geometry.crop_right = new_right;
-                }
-            } else {
-                geometry.crop_right = new_right;
-                geometry.crop_top =
-                    (geometry.crop_top + dy).clamp(0.0, geometry.crop_bottom - 0.05);
-            }
+            let target_w = geometry.crop_right + dx - geometry.crop_left;
+            let target_h = geometry.crop_bottom - (geometry.crop_top + dy);
+            let max_w = (1.0 - geometry.crop_left).max(0.05);
+            let max_h = geometry.crop_bottom.max(0.05);
+            let (w, h) = match target_aspect {
+                Some(r) => fit_corner_with_aspect(
+                    target_w,
+                    target_h,
+                    max_w,
+                    max_h,
+                    aspect_scale,
+                    r,
+                    prefer_h,
+                ),
+                None => (target_w.clamp(0.05, max_w), target_h.clamp(0.05, max_h)),
+            };
+            geometry.crop_right = (geometry.crop_left + w).min(1.0);
+            geometry.crop_top = (geometry.crop_bottom - h).max(0.0);
         }
         CropDragHandle::TopLeft => {
-            let new_left = (geometry.crop_left + dx).clamp(0.0, geometry.crop_right - 0.05);
-            if let Some(r) = target_aspect {
-                let h_norm = (geometry.crop_right - new_left) * aspect_scale / r;
-                if geometry.crop_bottom >= h_norm {
-                    geometry.crop_top = geometry.crop_bottom - h_norm;
-                    geometry.crop_left = new_left;
-                }
-            } else {
-                geometry.crop_left = new_left;
-                geometry.crop_top =
-                    (geometry.crop_top + dy).clamp(0.0, geometry.crop_bottom - 0.05);
-            }
+            let target_w = geometry.crop_right - (geometry.crop_left + dx);
+            let target_h = geometry.crop_bottom - (geometry.crop_top + dy);
+            let max_w = geometry.crop_right.max(0.05);
+            let max_h = geometry.crop_bottom.max(0.05);
+            let (w, h) = match target_aspect {
+                Some(r) => fit_corner_with_aspect(
+                    target_w,
+                    target_h,
+                    max_w,
+                    max_h,
+                    aspect_scale,
+                    r,
+                    prefer_h,
+                ),
+                None => (target_w.clamp(0.05, max_w), target_h.clamp(0.05, max_h)),
+            };
+            geometry.crop_left = (geometry.crop_right - w).max(0.0);
+            geometry.crop_top = (geometry.crop_bottom - h).max(0.0);
         }
         _ => {}
     }
@@ -322,6 +392,63 @@ fn apply_edge_resize(
     }
 }
 
+fn maybe_auto_invert_orientation(
+    geometry: &mut GeometryGradingParams,
+    handle: CropDragHandle,
+    dx: f32,
+    dy: f32,
+    pw: f32,
+    ph: f32,
+    pointer_norm: Option<(f32, f32)>,
+) {
+    if matches!(handle, CropDragHandle::None | CropDragHandle::Center) {
+        return;
+    }
+    let Some(base_r) = geometry.crop_aspect.ratio(pw, ph) else {
+        return;
+    };
+    if (base_r - 1.0).abs() <= 1e-4 {
+        return;
+    }
+    let raw_w = match handle {
+        CropDragHandle::Left | CropDragHandle::TopLeft | CropDragHandle::BottomLeft => {
+            let target_left = pointer_norm.map_or(geometry.crop_left + dx, |(px, _)| px);
+            geometry.crop_right - target_left
+        }
+        CropDragHandle::Right | CropDragHandle::TopRight | CropDragHandle::BottomRight => {
+            let target_right = pointer_norm.map_or(geometry.crop_right + dx, |(px, _)| px);
+            target_right - geometry.crop_left
+        }
+        CropDragHandle::Top
+        | CropDragHandle::Bottom
+        | CropDragHandle::None
+        | CropDragHandle::Center => geometry.crop_right - geometry.crop_left,
+    };
+    let raw_h = match handle {
+        CropDragHandle::Top | CropDragHandle::TopLeft | CropDragHandle::TopRight => {
+            let target_top = pointer_norm.map_or(geometry.crop_top + dy, |(_, py)| py);
+            geometry.crop_bottom - target_top
+        }
+        CropDragHandle::Bottom | CropDragHandle::BottomLeft | CropDragHandle::BottomRight => {
+            let target_bottom = pointer_norm.map_or(geometry.crop_bottom + dy, |(_, py)| py);
+            target_bottom - geometry.crop_top
+        }
+        CropDragHandle::Left
+        | CropDragHandle::Right
+        | CropDragHandle::None
+        | CropDragHandle::Center => geometry.crop_bottom - geometry.crop_top,
+    };
+    let raw_pw = raw_w.max(0.01) * pw;
+    let raw_ph = raw_h.max(0.01) * ph;
+    let currently_landscape = geometry.effective_crop_aspect(pw, ph).unwrap_or(base_r) >= 1.0;
+    if (currently_landscape && raw_ph > raw_pw * 1.08)
+        || (!currently_landscape && raw_pw > raw_ph * 1.08)
+    {
+        geometry.crop_aspect_inverted = !geometry.crop_aspect_inverted;
+    }
+}
+
+#[cfg(test)]
 fn apply_crop_drag_delta(
     geometry: &mut GeometryGradingParams,
     handle: CropDragHandle,
@@ -330,10 +457,23 @@ fn apply_crop_drag_delta(
     pw: f32,
     ph: f32,
 ) {
+    apply_crop_drag_delta_with_pointer(geometry, handle, dx, dy, pw, ph, None);
+}
+
+fn apply_crop_drag_delta_with_pointer(
+    geometry: &mut GeometryGradingParams,
+    handle: CropDragHandle,
+    dx: f32,
+    dy: f32,
+    pw: f32,
+    ph: f32,
+    pointer_norm: Option<(f32, f32)>,
+) {
     if pw <= f32::EPSILON || ph <= f32::EPSILON {
         return;
     }
-    let target_aspect = geometry.crop_aspect.ratio(pw, ph);
+    maybe_auto_invert_orientation(geometry, handle, dx, dy, pw, ph, pointer_norm);
+    let target_aspect = geometry.effective_crop_aspect(pw, ph);
     let aspect_scale = pw / ph;
 
     match handle {
@@ -407,13 +547,20 @@ fn handle_crop_drag_interaction(
         && ph > f32::EPSILON
     {
         let delta = ctx.resp.drag_delta();
-        apply_crop_drag_delta(
+        let pointer_norm = pointer_pos.map(|pos| {
+            (
+                ((pos.x - ctx.preview_rect.left()) / pw).clamp(0.0, 1.0),
+                ((pos.y - ctx.preview_rect.top()) / ph).clamp(0.0, 1.0),
+            )
+        });
+        apply_crop_drag_delta_with_pointer(
             tool_state.geometry,
             *tool_state.crop_drag_handle,
             delta.x / pw,
             delta.y / ph,
             pw,
             ph,
+            pointer_norm,
         );
         ui.ctx().request_repaint();
     }
@@ -671,5 +818,111 @@ mod tests {
         assert!(geom.crop_top >= 0.0);
         assert!(geom.crop_right <= 1.002 + 1e-5);
         assert!(geom.crop_bottom <= 1.002 + 1e-5);
+    }
+
+    #[test]
+    fn test_drag_bottom_right_auto_switches_to_portrait_and_back_to_landscape() {
+        let mut geom = GeometryGradingParams {
+            crop_enabled: true,
+            crop_aspect: crate::state::CropAspectRatio::Original,
+            crop_left: 0.0,
+            crop_right: 1.0,
+            crop_top: 0.0,
+            crop_bottom: 1.0,
+            ..GeometryGradingParams::default()
+        };
+        apply_crop_drag_delta(
+            &mut geom,
+            CropDragHandle::BottomRight,
+            -0.6,
+            0.0,
+            3000.0,
+            2000.0,
+        );
+        assert!(geom.crop_aspect_inverted);
+        let portrait_aspect = (geom.crop_right - geom.crop_left) * 3000.0
+            / ((geom.crop_bottom - geom.crop_top) * 2000.0);
+        assert!((portrait_aspect - 2.0 / 3.0).abs() < 1e-4);
+
+        apply_crop_drag_delta(
+            &mut geom,
+            CropDragHandle::BottomRight,
+            0.55,
+            0.0,
+            3000.0,
+            2000.0,
+        );
+        assert!(!geom.crop_aspect_inverted);
+        let landscape_aspect = (geom.crop_right - geom.crop_left) * 3000.0
+            / ((geom.crop_bottom - geom.crop_top) * 2000.0);
+        assert!((landscape_aspect - 3.0 / 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_drag_edge_right_auto_switches_to_portrait() {
+        let mut geom = GeometryGradingParams {
+            crop_enabled: true,
+            crop_aspect: crate::state::CropAspectRatio::Original,
+            crop_left: 0.1,
+            crop_right: 0.9,
+            crop_top: 0.1,
+            crop_bottom: 0.9,
+            ..GeometryGradingParams::default()
+        };
+        apply_crop_drag_delta(&mut geom, CropDragHandle::Right, -0.5, 0.0, 3000.0, 2000.0);
+        assert!(geom.crop_aspect_inverted);
+        let aspect = (geom.crop_right - geom.crop_left) * 3000.0
+            / ((geom.crop_bottom - geom.crop_top) * 2000.0);
+        assert!((aspect - 2.0 / 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_corner_drag_vertical_only_resizes_locked_aspect() {
+        let mut geom = GeometryGradingParams {
+            crop_enabled: true,
+            crop_aspect: crate::state::CropAspectRatio::Original,
+            crop_left: 0.0,
+            crop_right: 1.0,
+            crop_top: 0.0,
+            crop_bottom: 1.0,
+            ..GeometryGradingParams::default()
+        };
+        apply_crop_drag_delta(
+            &mut geom,
+            CropDragHandle::BottomRight,
+            0.0,
+            -0.3,
+            3000.0,
+            2000.0,
+        );
+        assert!((geom.crop_bottom - 0.7).abs() < 1e-4);
+        assert!((geom.crop_right - 0.7).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_pointer_drag_from_portrait_to_landscape_in_small_increments() {
+        let mut geom = GeometryGradingParams {
+            crop_enabled: true,
+            crop_aspect: crate::state::CropAspectRatio::Original,
+            crop_aspect_inverted: true,
+            crop_left: 0.0,
+            crop_right: 4.0 / 9.0,
+            crop_top: 0.0,
+            crop_bottom: 1.0,
+            ..GeometryGradingParams::default()
+        };
+        apply_crop_drag_delta_with_pointer(
+            &mut geom,
+            CropDragHandle::BottomRight,
+            0.02,
+            -0.2,
+            3000.0,
+            2000.0,
+            Some((0.75, 0.70)),
+        );
+        assert!(!geom.crop_aspect_inverted);
+        let aspect = (geom.crop_right - geom.crop_left) * 3000.0
+            / ((geom.crop_bottom - geom.crop_top) * 2000.0);
+        assert!((aspect - 1.5).abs() < 1e-4);
     }
 }

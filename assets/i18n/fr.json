@@ -369,6 +369,7 @@
   "InspectorParamChromaDenoise": "Débruitage chromatique",
   "InspectorParamContrast": "Contraste",
   "InspectorParamCropApply": "Appliquer le recadrage",
+  "InspectorParamCropInvert": "⇄ H/V",
   "InspectorParamCropLock": "Verrouiller le ratio",
   "InspectorParamCropRatio": "Ratio d'aspect :",
   "InspectorParamDefringeGreen": "Correction franges vertes",

@@ -372,6 +372,7 @@ define_i18n_keys!(
     InspectorParamChromaDenoise,
     InspectorParamContrast,
     InspectorParamCropApply,
+    InspectorParamCropInvert,
     InspectorParamCropLock,
     InspectorParamCropRatio,
     InspectorParamDefringeGreen,

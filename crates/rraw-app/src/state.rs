@@ -127,8 +127,8 @@ impl RatingFilter {
 /// Aspect ratio presets for the cropping tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CropAspectRatio {
-    #[default]
     Free,
+    #[default]
     Original,
     Square1x1,
     Ratio3x2,

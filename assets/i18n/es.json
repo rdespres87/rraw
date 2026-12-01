@@ -369,6 +369,7 @@
   "InspectorParamChromaDenoise": "Reducción de ruido cromático",
   "InspectorParamContrast": "Contraste",
   "InspectorParamCropApply": "Aplicar recorte",
+  "InspectorParamCropInvert": "⇄ H/V",
   "InspectorParamCropLock": "Bloquear proporción",
   "InspectorParamCropRatio": "Proporción de aspecto:",
   "InspectorParamDefringeGreen": "Supresión de halos verdes",
