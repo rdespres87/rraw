@@ -2,25 +2,23 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Release `v0.4.0` ready to commit, tag, and push to `origin/main` when authorized** (`Cargo.toml` bumped to `0.4.0`, `RELEASE_NOTES.md` updated).
-  - **Verified Baseline**: **586 tests passing across 99 suites**, 0 clippy warnings, **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, **85.00%** 4-crate CPU line coverage (`>= 85%` CI gate), multi-OS CI (`ci-macos` + `ci-linux`), `cargo audit` security workflow, 5 `cargo-fuzz` targets, and `docs/adr/` baseline.
+- **Release `v0.5.0` ready to version-bump/push/tag when authorized** (`1cd5481`..`477e33c` + `docs/agent/*` sync ahead of `origin/main`).
+  - **Verified Baseline**: **702 tests passing across 104 suites**, 0 clippy warnings, **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, **91.05%** 4-crate CPU line coverage (`>= 85%` CI gate), `cargo deny check` passing (`deny.toml`), SHA-pinned GitHub Actions, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), multi-OS CI (`ci-macos` + `ci-linux`), `cargo audit` security workflow, 5 `cargo-fuzz` targets, and `docs/adr/` baseline.
 
 ---
 
 ## Last Completed Milestone
 
-- **Post-`v0.3.0` Maturity Audit #10 Remediation (P0 + P1 + P2 Complete, 11 Local Commits Ahead of `origin/main` at `89ae601`)**:
-  - `f8ac420` — Relaxed debug/CI latency budget in preview benchmarks while keeping 120 Hz (`8.333 ms`) in local release builds.
-  - `26a4798` — Fused GPU Stages 5-7 into a single WGPU submission (`rraw-gpu/src/fused.rs`) and shared 3D CLUT via `Arc<ColorLut3d>`.
-  - `aa2500f` — Initialized session DAM on startup in `RrawApp::new()` and decoupled `dam_index_epoch` from `DecodeCoordinator`.
-  - `b6fea96` — Offloaded SQLite DAM rating writes to a bounded non-blocking background worker (`sync_channel(256)` + `Drop` flush).
-  - `0418e19` — Added `ci-linux` cross-platform job in `.github/workflows/ci.yml` and weekly/PR `cargo audit` in `.github/workflows/security.yml`.
-  - `db6e746` — Added baseline ADRs in `docs/adr/` and synced `docs/agent/{SESSION_STATE,HANDOFF}.md`.
-  - `9283967` — Decomposed `render_darkroom_section`, deduplicated `guard_constant_runs` in `jxl.rs`, and replaced residual `.xmp` thumbnail hash key with `.rraw.json`.
-  - `bdc36fd` — Removed obsolete `rraw-storage::xmp` module (`XmpEditor`, `StorageError::Xmp`, unused `quick-xml` dep) and residual sidecar `.xmp` references.
-  - `49d2196` — Wrapped 7-parameter CFA and viewport helpers in context structs and isolated ephemeral `crop_show_grid` into `ViewportController`.
-  - `b25f2ba` — Replaced `thread::sleep` in `tiling_tests.rs` and `session_dam_tests.rs` with deadlock-free `mpsc::channel` / `File::set_modified`, and expanded `recipe_dag_tests.rs` (4-crate coverage `87.68%`).
-  - P2.2 — Upgraded `rraw-macos-edr` to `#![forbid(unsafe_code)]`, removed redundant `#[allow(unsafe_code)]` in `rraw-coreml/src/engine.rs`, tightened `sysctlbyname` bounds in `rraw-coreml/src/hardware.rs`, cleaned stale comment references and stray `.DS_Store`, and synced `AGENTS.md`, `ADR-0001`, `SESSION_STATE.md`, and `HANDOFF.md`.
+- **`v0.5.0` Release Hardening & Maintainability Remediation (Complete)**:
+  - `1cd5481` — Expanded unit and integration coverage in `rraw-core`, `rraw-optics`, and `rraw-decode` (`91.05%` 4-crate CPU line coverage).
+  - `905b6b7` — Decomposed `AppLayoutConfig` and `LibraryController` into cohesive sub-structs.
+  - `6825561` — Split large `rraw-core` and `rraw-app` modules below 700 lines.
+  - `0c94c68` — Replaced positional argument lists with parameter structs in `rraw-app` and `rraw-storage`.
+  - `fb2bf05` — Offloaded directory scans and mount detection off the UI thread (`FolderTreeState`).
+  - `f20054b` — Added `deny.toml` (`cargo-deny`) policy and pinned GitHub Actions to commit SHAs.
+  - `555188d` — Replaced `thread::sleep` with deterministic `File::set_modified` in `rraw-storage` thumbnail LRU test.
+  - `a84bac7` — Cached explorer breadcrumbs (`FolderTreeState::breadcrumbs_for`) and added Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`).
+  - Synced `docs/agent/{SESSION_STATE,TASKS,HANDOFF}.md` with final workspace verification (**702 tests / 104 suites**).
 
 ---
 

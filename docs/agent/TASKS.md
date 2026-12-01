@@ -380,3 +380,16 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **UX Backlog — ACEScg L/C/h Eyedropper / Hue Picker (`rraw-app`)**: Interactive viewport eyedropper to sample `(L, C, h)` in ACEScg and auto-populate `ParametricQualifier` ranges on the active local mask.
 - [x] **UX Backlog — Inspector CollapsingHeader State Persistence (`rraw-app`)**: Use stable `CollapsingHeader::id_salt(...)` (independent of localized title) and persist open/collapsed inspector section state in `AppLayoutConfig` across language switches and app restarts.
 - [x] **UX Backlog — Language-Independent Sub-Menu Collapsing State (`rraw-app`)**: Replace `ui.collapsing(t(...))` (whose egui ID derives from the localized label) with `egui::CollapsingHeader::new(t(...)).id_salt(...)` in `white_balance.rs` (`L116`), `optics.rs` (`L276`), and `masks.rs` (`L339`, scoped per mask index/ID) so expanded sub-menus remain open across language switches.
+
+---
+
+## `v0.5.0` Release Hardening & Maintainability Remediation (Complete)
+- [x] **Coverage Gate Expansion (`1cd5481`, `rraw-core`, `rraw-optics`, `rraw-decode`)**: Expanded unit and integration coverage across core CPU crates, raising 4-crate CPU line coverage to **91.05%** (CI gate `>= 85%`).
+- [x] **App State Decomposition (`905b6b7`, `rraw-app`)**: Decomposed `AppLayoutConfig` and `LibraryController` into cohesive sub-structs.
+- [x] **Module Size Reduction (`6825561`, `workspace`)**: Split large `rraw-core` and `rraw-app` modules below 700 lines.
+- [x] **Parameter Struct Refactor (`0c94c68`, `rraw-app`, `rraw-storage`)**: Replaced long positional argument lists with focused parameter structs.
+- [x] **Async Explorer Scanning (`fb2bf05`, `rraw-app`)**: Offloaded directory scans and mount detection off the UI thread (`FolderTreeState`).
+- [x] **Supply-Chain & CI Hardening (`f20054b`, CI, `deny.toml`)**: Added `cargo-deny` policy (`deny.toml`) and pinned GitHub Actions to immutable commit SHAs.
+- [x] **Deterministic Storage Tests (`555188d`, `rraw-storage`)**: Replaced `thread::sleep` with deterministic `File::set_modified` in thumbnail LRU test.
+- [x] **Breadcrumb Cache & Microbenchmarks (`a84bac7`, `rraw-app`, `rraw-core`, `rraw-color`, `rraw-decode`)**: Added `FolderTreeState::breadcrumbs_for` cache and Criterion microbenchmarks (`demosaic_bench`, `color_bench`, `decode_bench`).
+- [x] **Agent Docs Sync & Final Verification (`docs/agent/*`)**: Synchronized `SESSION_STATE.md`, `TASKS.md`, and `HANDOFF.md` with verified `702` passing tests across `104` suites.

@@ -4,8 +4,18 @@
 
 ## Current Status
 
-- **Active Release Baseline**: `v0.4.0` release candidate (**verified local commits ahead of `origin/main`**)
-- **Last Verified Baseline**: **586 tests passing across 99 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), **85.00% deterministic 4-crate CPU line coverage** (CI gate `>= 85%`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Active Release Baseline**: `v0.5.0` release candidate (local commits ahead of `origin/main`)
+- **Last Verified Baseline**: **702 tests passing across 104 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), **91.05% deterministic 4-crate CPU line coverage** (`rraw-core`, `rraw-color`, `rraw-optics`, `rraw-decode`; CI gate `>= 85%`), `cargo deny check` clean (`deny.toml`), SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Recent Release Hardening Commits (`1cd5481`..`477e33c`)**:
+  - `477e33c` — `test(i18n): isolate custom language codes in parallel soft-proof tests`
+  - `a84bac7` — `perf(explorer,bench): cache explorer breadcrumbs and add criterion benchmarks`
+  - `555188d` — `test(storage): replace sleep with deterministic set_modified in thumbnail LRU test`
+  - `f20054b` — `ci(security): add cargo-deny policy and pin GitHub Actions to commit SHAs`
+  - `fb2bf05` — `perf(explorer): offload directory scans and mount detection off UI thread`
+  - `0c94c68` — `refactor(ui,storage): replace positional argument lists with parameter structs`
+  - `6825561` — `refactor(workspace): split large core and app modules below 700 lines`
+  - `905b6b7` — `refactor(app): decompose AppLayoutConfig and LibraryController into cohesive sub-structs`
+  - `1cd5481` — `test(core,optics,decode): expand unit and integration coverage above 85% gate`
 - **Recent Local Commits Ahead of `origin/main` (`4439733`..`a5dae70`)**:
   - `a5dae70` — `refactor: split oversized functions into focused helpers and expand unit test coverage`
   - `7cbe99f` — `refactor(app,optics): trim pipeline and extract lensfun unit tests`
