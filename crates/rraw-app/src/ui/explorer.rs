@@ -73,28 +73,26 @@ impl RrawApp {
                         crate::i18n::tc(lang, "Explorer.LocationNetwork")
                     }
                 };
+                let breadcrumbs = self.library.folder_tree.breadcrumbs_for(&tree_root);
+                let crumb_count = breadcrumbs.len();
                 ui.horizontal_wrapped(|ui| {
-                    let mut accum = PathBuf::new();
-                    let components: Vec<_> = tree_root.components().collect();
-                    for (i, comp) in components.iter().enumerate() {
-                        accum.push(comp);
-                        let name = comp.as_os_str().to_str().unwrap_or("/");
-                        let display_name = if i == 0 && name == "/" {
+                    for (i, seg) in breadcrumbs.iter().enumerate() {
+                        let display_name = if seg.is_root {
                             tree_loc.icon()
                         } else {
-                            name
+                            seg.label.as_str()
                         };
-                        let target = accum.clone();
-                        let tip = if i == 0 && name == "/" {
-                            format!("{loc_tooltip} ({})", target.display())
+                        let resp = ui.small_button(display_name);
+                        let resp = if seg.is_root {
+                            resp.on_hover_text(format!("{loc_tooltip} ({})", seg.target_display))
                         } else {
-                            target.display().to_string()
+                            resp.on_hover_text(&seg.target_display)
                         };
-                        if ui.small_button(display_name).on_hover_text(tip).clicked() {
-                            tree_root_to_set = Some(target.clone());
-                            dir_to_open = Some(target);
+                        if resp.clicked() {
+                            tree_root_to_set = Some(seg.target.clone());
+                            dir_to_open = Some(seg.target.clone());
                         }
-                        if i + 1 < components.len() {
+                        if i + 1 < crumb_count {
                             ui.label(egui::RichText::new("/").color(Color32::DARK_GRAY));
                         }
                     }

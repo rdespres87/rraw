@@ -13,5 +13,12 @@ byteorder.workspace = true
 rawler.workspace = true
 image.workspace = true
 
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "decode_bench"
+harness = false
+
 [lints]
 workspace = true

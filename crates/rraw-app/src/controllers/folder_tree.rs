@@ -168,6 +168,14 @@ pub struct MountRefreshResult {
     pub quick_access: Vec<QuickAccessEntry>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreadcrumbSegment {
+    pub is_root: bool,
+    pub label: String,
+    pub target: PathBuf,
+    pub target_display: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct FolderTreeState {
     pub tree_root: Option<PathBuf>,
@@ -176,6 +184,7 @@ pub struct FolderTreeState {
     pub quick_access_cache: Option<Vec<QuickAccessEntry>>,
     pub mount_info_cache: Option<MountInfo>,
     pub quick_access_refreshed_at: Option<std::time::Instant>,
+    pub breadcrumbs_cache: Option<(PathBuf, Vec<BreadcrumbSegment>)>,
     pub filter_query: String,
     pub sort_mode: FolderSortMode,
     pub show_recent: bool,
@@ -198,6 +207,7 @@ impl Default for FolderTreeState {
             quick_access_cache: None,
             mount_info_cache: None,
             quick_access_refreshed_at: None,
+            breadcrumbs_cache: None,
             filter_query: String::new(),
             sort_mode: FolderSortMode::default(),
             show_recent: false,
@@ -231,6 +241,34 @@ fn scan_dir_children(dir: &Path, ignored: &[String]) -> Vec<PathBuf> {
 }
 
 impl FolderTreeState {
+    /// Returns cached breadcrumb segments for `root`, recomputing only when `root` changes.
+    pub fn breadcrumbs_for(&mut self, root: &Path) -> &[BreadcrumbSegment] {
+        let needs_rebuild = self
+            .breadcrumbs_cache
+            .as_ref()
+            .is_none_or(|(cached_root, _)| cached_root != root);
+        if needs_rebuild {
+            let mut accum = PathBuf::new();
+            let mut segments = Vec::new();
+            for (i, comp) in root.components().enumerate() {
+                accum.push(comp);
+                let label = comp.as_os_str().to_string_lossy().into_owned();
+                let is_root = i == 0 && label == "/";
+                let target_display = accum.display().to_string();
+                segments.push(BreadcrumbSegment {
+                    is_root,
+                    label,
+                    target: accum.clone(),
+                    target_display,
+                });
+            }
+            self.breadcrumbs_cache = Some((root.to_path_buf(), segments));
+        }
+        self.breadcrumbs_cache
+            .as_ref()
+            .map_or(&[], |(_, segments)| segments.as_slice())
+    }
+
     /// Drains completed background folder scans and mount refreshes without blocking the UI thread.
     pub fn drain_background_results(&mut self) -> bool {
         let mut changed = false;
@@ -443,6 +481,19 @@ mod tests {
             .removable_fs
             .contains(Path::new("/Volumes/EOS_DIGITAL")));
         assert!(!info.network.contains(Path::new("/Volumes/SSD")));
+
+        let crumbs = st.breadcrumbs_for(Path::new("/Users/test/Photos"));
+        assert_eq!(crumbs.len(), 4);
+        assert!(crumbs[0].is_root);
+        assert_eq!(crumbs[1].label, "Users");
+        assert_eq!(crumbs[3].target, PathBuf::from("/Users/test/Photos"));
+        // Second call with the same path reuses the cached slice.
+        assert_eq!(st.breadcrumbs_for(Path::new("/Users/test/Photos")).len(), 4);
+        // Changing the path invalidates and rebuilds the cache.
+        let crumbs2 = st.breadcrumbs_for(Path::new("/Volumes"));
+        assert_eq!(crumbs2.len(), 2);
+        assert_eq!(crumbs2[1].label, "Volumes");
+
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }

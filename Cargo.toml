@@ -32,6 +32,7 @@ unimplemented = "deny"
 [workspace.dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
 byteorder = "1.5"
+criterion = "0.5"
 clap = { version = "4.5", features = ["derive"] }
 glam = "0.34"
 objc2 = "0.6"
