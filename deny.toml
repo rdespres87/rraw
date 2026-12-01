@@ -1,0 +1,47 @@
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+ignore = [
+    # Transitive unmaintained notices (no CVE / vulnerability) without upstream replacement in current tree.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained notice (no CVE); transitive proc-macro dependency (paste)" },
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained notice (no CVE); transitive font dependency via egui/epaint (ttf-parser)" },
+    { id = "RUSTSEC-2026-0370", reason = "unmaintained notice (no CVE); transitive Linux a11y dependency via accesskit (zvariant)" },
+    { id = "RUSTSEC-2026-0371", reason = "unmaintained notice (no CVE); transitive Linux a11y dependency via accesskit (zbus_names)" },
+    { id = "RUSTSEC-2026-0372", reason = "unmaintained notice (no CVE); transitive Linux a11y dependency via accesskit (zvariant_derive)" },
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained notice (no CVE); transitive dependency (chrono)" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "NCSA",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "LGPL-2.1",
+    "GPL-3.0-or-later",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+# Internal workspace path dependencies without `publish = false` are treated as wildcards by cargo-deny.
+wildcards = "warn"
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
