@@ -35,7 +35,8 @@
 - **Modern Tone Mapping**: `AgX` and `OpenDRT` transforms parameterizing highlight rolloff based on real-time display capabilities.
 - **Native Liquid Retina XDR / Pro Display XDR (up to 1600 nits)**: Direct zero-copy composition on `CAMetalLayer` in `extendedLinearDisplayP3` (`Rgba16Float`), rendering true specular highlights without premature SDR tone compression.
 - **Color Management & Soft Proofing (ICC)**: Real-time display and print profile simulation (*sRGB IEC61966-2.1*, *Apple Display P3*, *Adobe RGB 1998*, *Fine Art Matte Cotton Paper*, *Glossy Baryta Photo Paper*) with *Perceptual* and *Relative Colorimetric* rendering intents, paper white & black ink (`Dmin`/`Dmax`) reflectance simulation, and high-contrast magenta/cyan out-of-gamut warning zebras.
-- **Real-Time WGPU Preview & Diagnostic Scopes**: Live interactive WGPU/Metal preview backend (Stages 5–7) with automatic CPU/Rayon fallback, clickable `⚡ GPU` / `⚙ CPU` status bar toggle with adapter/fallback diagnostics, workgroup-reduced GPU histogram, RGB parade, out-of-gamut pixel counter, and real-time clipping zebra overlays (SDR clipping $> 1.0$ and live EDR headroom clipping $> H_{\text{active}}$).
+- **3-Way `ACEScg` Color Balance & Spot Healing**: Stage 5 GPU + CPU 3-way lift/gamma/gain color balance in linear `ACEScg`, plus non-destructive spot removal and healing.
+- **Real-Time WGPU Preview & Diagnostic Scopes**: Live interactive WGPU/Metal preview backend (Stages 5–7) with automatic CPU/Rayon fallback, clickable `⚡ GPU` / `⚙ CPU` status bar toggle with adapter/fallback diagnostics, workgroup-reduced GPU histogram, RGB parade, Rec.709 Cb/Cr vectorscope, out-of-gamut pixel counter, and real-time clipping zebra overlays (SDR clipping $> 1.0$ and live EDR headroom clipping $> H_{\text{active}}$).
 - **Interactive Perspective & Geometry Tools**: Horizon leveling tool and auto-detecting 2-parallel-lines perspective tool (vertical `Keystone V` and horizontal `Keystone H` + rotation).
 
 ### 5. Local Adjustments, Parametric & CoreML AI Semantic Masking
@@ -43,15 +44,15 @@
 - **Parametric Masks**: High-precision Luminance, Chroma, and Hue masks evaluated at 120 Hz in `ACEScg` color space directly on GPU.
 - **CoreML AI Semantic Segmentation Masks**: Four-class semantic segmentation (`Subject`, `Sky`, `Background`, `Portrait`) with edge-preserving bilateral guided refinement, bilinear WGSL Stage 6 GPU evaluation, smooth feathering, mask inversion, live ruby-magenta viewport overlay, and per-layer local Exposure, Contrast, Saturation, and Temperature grading.
 
-### 6. Catalog-Free Workflow & Non-Destructive Sidecars
-- **Direct Filesystem Operation**: No proprietary, monolithic catalog databases that risk corruption or lock-in.
-- **Asynchronous SQLite Cache**: Ultra-fast background indexing of metadata (`PhotoMetadata`), EXIF, and thumbnail mipmaps for instantaneous folder navigation.
+### 6. Catalog-Free Workflow, Lighttable & Non-Destructive Sidecars
+- **Virtualized Lighttable Grid & Culling**: Fast grid view with pick/reject flags, color labels, star ratings, keyboard navigation, and instant Grid/Develop toggle.
+- **Asynchronous Explorer & SQLite Cache**: Non-blocking folder tree with quick access, hot-plug volume detection, background EXIF/metadata indexing (`PhotoMetadata`), and 560x400 HiDPI LRU disk thumbnails.
 - **Native Sidecar Architecture**:
-  - Deterministic `.rraw/<photo>.rraw.json` recipe DAG recording all adjustment parameters cleanly alongside `.rraw/cache.db`.
+  - Deterministic `.rraw/<photo>.rraw.json` recipe DAG recording all adjustment parameters cleanly alongside `.rraw/cache.db`, with `Arc` CoW undo/redo snapshots and selective recipe paste.
 
 ### 7. Next-Generation HDR Batch & Timelapse Export
 - **Multi-Threaded Queue**: Asynchronous background export preserving full bit depth.
-- **Supported Formats**: 16-bit TIFF, 16-bit PNG, full-quality JPEG, AVIF (pure-Rust `rav1e`), and JPEG XL (pure-Rust `zune-jpegxl`).
+- **Supported Formats**: 16-bit TIFF, 16-bit PNG, full-quality JPEG, AVIF (pure-Rust `rav1e`), and JPEG XL (pure-Rust `zune-jpegxl`), with `ExportResizeConfig` for custom long-edge or percentage scaling.
 - **ISO 21496-1 HDR Gain Maps**: Embeds standardized gain maps into AVIF, JPEG XL, and JPEG files, providing universal backward compatibility on standard SDR displays while unlocking full HDR luminance on supported devices.
 - **RAW Timelapse & Temporal Deflicker Engine**: High-bit-depth numbered sequence assembly (`<prefix>_00001.<ext>`), weighted local-linear temporal log2 luminance deflickering (`ΔEV`) eliminating mechanical aperture jitter, Holy Grail day-to-night keyframe ramping (interpolating Exposure, Kelvin, Tint, Contrast, and Saturation), and `timelapse_sequence.json` manifest generation with ready-to-run FFmpeg ProRes 422 HQ / 10-bit HEVC assembly commands.
 
@@ -177,6 +178,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 # Run all unit and integration tests across all 12 crates
 cargo test --workspace
+
+# Check supply-chain advisories, licenses, and crate bans
+cargo deny check
+
+# Verify Criterion benchmark suites compile
+cargo bench --workspace --no-run
 
 # Run headless WGPU ColorChecker visual regression benchmark (CIEDE2000 Delta E 00 < 0.5)
 cargo test -p rraw-gpu --test visual_regression_colorchecker_tests
