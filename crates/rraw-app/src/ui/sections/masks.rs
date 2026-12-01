@@ -336,78 +336,80 @@ fn render_parametric_qualifier_controls(
 ) -> bool {
     let t = |k: Key| k.translate(lang);
     let mut changed = false;
-    ui.collapsing(t(Key::InspectorParametricQualifierTitle), |ui| {
-        ui.horizontal(|ui| {
-            if ui
-                .checkbox(&mut parametric.enabled, t(Key::InspectorParametricEnable))
-                .changed()
-            {
-                changed = true;
-            }
-            let is_picking = *active_picker == Some(mask_idx);
-            if ui
-                .selectable_label(
-                    is_picking,
-                    format!("💧 {}", t(Key::InspectorParametricEyedropper)),
-                )
-                .on_hover_text(t(Key::InspectorParametricEyedropperActive))
-                .clicked()
-            {
-                *active_picker = if is_picking { None } else { Some(mask_idx) };
-            }
-        });
-        if parametric.enabled {
+    egui::CollapsingHeader::new(t(Key::InspectorParametricQualifierTitle))
+        .id_salt(("mask_parametric_qualifier", mask_idx))
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .selectable_value(
-                        &mut parametric.combine_mode,
-                        rraw_core::ParametricCombineMode::And,
-                        t(Key::InspectorParametricCombineAnd),
-                    )
+                    .checkbox(&mut parametric.enabled, t(Key::InspectorParametricEnable))
                     .changed()
                 {
                     changed = true;
                 }
+                let is_picking = *active_picker == Some(mask_idx);
                 if ui
-                    .selectable_value(
-                        &mut parametric.combine_mode,
-                        rraw_core::ParametricCombineMode::Subtract,
-                        t(Key::InspectorParametricCombineSubtract),
+                    .selectable_label(
+                        is_picking,
+                        format!("💧 {}", t(Key::InspectorParametricEyedropper)),
                     )
-                    .changed()
+                    .on_hover_text(t(Key::InspectorParametricEyedropperActive))
+                    .clicked()
                 {
-                    changed = true;
+                    *active_picker = if is_picking { None } else { Some(mask_idx) };
                 }
             });
-            changed |= render_parametric_range(
-                ui,
-                t(Key::InspectorParametricLuma),
-                &mut parametric.luminance,
-                (0.2, 0.8, 0.1),
-                0.0..=2.0,
-                0.01..=0.5,
-                lang,
-            );
-            changed |= render_parametric_range(
-                ui,
-                t(Key::InspectorParametricChroma),
-                &mut parametric.chroma,
-                (0.2, 1.0, 0.1),
-                0.0..=1.0,
-                0.01..=0.5,
-                lang,
-            );
-            changed |= render_parametric_range(
-                ui,
-                t(Key::InspectorParametricHue),
-                &mut parametric.hue_deg,
-                (0.0, 60.0, 15.0),
-                0.0..=360.0,
-                1.0..=60.0,
-                lang,
-            );
-        }
-    });
+            if parametric.enabled {
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_value(
+                            &mut parametric.combine_mode,
+                            rraw_core::ParametricCombineMode::And,
+                            t(Key::InspectorParametricCombineAnd),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .selectable_value(
+                            &mut parametric.combine_mode,
+                            rraw_core::ParametricCombineMode::Subtract,
+                            t(Key::InspectorParametricCombineSubtract),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+                changed |= render_parametric_range(
+                    ui,
+                    t(Key::InspectorParametricLuma),
+                    &mut parametric.luminance,
+                    (0.2, 0.8, 0.1),
+                    0.0..=2.0,
+                    0.01..=0.5,
+                    lang,
+                );
+                changed |= render_parametric_range(
+                    ui,
+                    t(Key::InspectorParametricChroma),
+                    &mut parametric.chroma,
+                    (0.2, 1.0, 0.1),
+                    0.0..=1.0,
+                    0.01..=0.5,
+                    lang,
+                );
+                changed |= render_parametric_range(
+                    ui,
+                    t(Key::InspectorParametricHue),
+                    &mut parametric.hue_deg,
+                    (0.0, 60.0, 15.0),
+                    0.0..=360.0,
+                    1.0..=60.0,
+                    lang,
+                );
+            }
+        });
     changed
 }
 

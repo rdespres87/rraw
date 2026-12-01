@@ -273,58 +273,61 @@ fn render_lens_search(
     out: &mut SectionOutput,
     t: &dyn Fn(Key) -> &'static str,
 ) {
-    ui.collapsing(t(Key::InspectorLensProfileSearch), |ui| {
-        ui.horizontal(|ui| {
-            let search_res = ui.add(
-                egui::TextEdit::singleline(&mut optics.lens_search_query)
-                    .hint_text(t(Key::InspectorLensProfileSearchHint))
-                    .desired_width((ui.available_width() - 28.0).max(60.0)),
-            );
-            if search_res.changed() {
-                ui.ctx().request_repaint();
-            }
-            if !optics.lens_search_query.is_empty() && ui.small_button("✖").clicked() {
-                optics.lens_search_query.clear();
-                ui.ctx().request_repaint();
-            }
-        });
-
-        let query = optics.lens_search_query.trim();
-        if !query.is_empty() {
-            let matches = cached_lens_search(ui, query);
-            if matches.is_empty() {
-                ui.label(
-                    egui::RichText::new(t(Key::InspectorLensProfileNoMatch))
-                        .weak()
-                        .size(11.0),
+    egui::CollapsingHeader::new(t(Key::InspectorLensProfileSearch))
+        .id_salt("optics_lens_profile_search")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let search_res = ui.add(
+                    egui::TextEdit::singleline(&mut optics.lens_search_query)
+                        .hint_text(t(Key::InspectorLensProfileSearchHint))
+                        .desired_width((ui.available_width() - 28.0).max(60.0)),
                 );
-            } else {
-                for candidate in matches {
-                    let is_current = optics.lens_profile_override.as_deref() == Some(&candidate);
-                    let text = egui::RichText::new(&candidate).size(11.0);
-                    let btn = if is_current {
-                        egui::Button::new(text).fill(Color32::from_rgb(40, 70, 100))
-                    } else {
-                        egui::Button::new(text)
-                    };
-                    if ui.add(btn).clicked() {
-                        optics.lens_profile_override = Some(candidate);
-                        out.needs_preview_update = true;
-                        ui.ctx().request_repaint();
+                if search_res.changed() {
+                    ui.ctx().request_repaint();
+                }
+                if !optics.lens_search_query.is_empty() && ui.small_button("✖").clicked() {
+                    optics.lens_search_query.clear();
+                    ui.ctx().request_repaint();
+                }
+            });
+
+            let query = optics.lens_search_query.trim();
+            if !query.is_empty() {
+                let matches = cached_lens_search(ui, query);
+                if matches.is_empty() {
+                    ui.label(
+                        egui::RichText::new(t(Key::InspectorLensProfileNoMatch))
+                            .weak()
+                            .size(11.0),
+                    );
+                } else {
+                    for candidate in matches {
+                        let is_current =
+                            optics.lens_profile_override.as_deref() == Some(&candidate);
+                        let text = egui::RichText::new(&candidate).size(11.0);
+                        let btn = if is_current {
+                            egui::Button::new(text).fill(Color32::from_rgb(40, 70, 100))
+                        } else {
+                            egui::Button::new(text)
+                        };
+                        if ui.add(btn).clicked() {
+                            optics.lens_profile_override = Some(candidate);
+                            out.needs_preview_update = true;
+                            ui.ctx().request_repaint();
+                        }
                     }
                 }
             }
-        }
 
-        if optics.lens_profile_override.is_some() {
-            ui.add_space(2.0);
-            if ui.button(t(Key::InspectorLensProfileReset)).clicked() {
-                optics.lens_profile_override = None;
-                out.needs_preview_update = true;
-                ui.ctx().request_repaint();
+            if optics.lens_profile_override.is_some() {
+                ui.add_space(2.0);
+                if ui.button(t(Key::InspectorLensProfileReset)).clicked() {
+                    optics.lens_profile_override = None;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
             }
-        }
-    });
+        });
 }
 
 fn render_manual_tab(

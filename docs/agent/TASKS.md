@@ -379,15 +379,4 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **W5.1 (`rraw-core`, `rraw-gpu`, `rraw-app`)**: Non-Destructive Spot Removal / Healing (`SpotPatch { Heal | Clone }` post-warp / pre-Stage-5, sidecar persistence, interactive viewport tool, i18n).
 - [x] **UX Backlog — ACEScg L/C/h Eyedropper / Hue Picker (`rraw-app`)**: Interactive viewport eyedropper to sample `(L, C, h)` in ACEScg and auto-populate `ParametricQualifier` ranges on the active local mask.
 - [x] **UX Backlog — Inspector CollapsingHeader State Persistence (`rraw-app`)**: Use stable `CollapsingHeader::id_salt(...)` (independent of localized title) and persist open/collapsed inspector section state in `AppLayoutConfig` across language switches and app restarts.
-
-
-
-
-
-
-
-
-
-
-
-
+- [x] **UX Backlog — Language-Independent Sub-Menu Collapsing State (`rraw-app`)**: Replace `ui.collapsing(t(...))` (whose egui ID derives from the localized label) with `egui::CollapsingHeader::new(t(...)).id_salt(...)` in `white_balance.rs` (`L116`), `optics.rs` (`L276`), and `masks.rs` (`L339`, scoped per mask index/ID) so expanded sub-menus remain open across language switches.

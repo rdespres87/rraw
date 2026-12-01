@@ -189,3 +189,71 @@ fn test_effects_section_least_privilege() {
         assert!(!out.needs_preview_update);
     });
 }
+
+#[test]
+fn test_submenu_collapsing_headers_persist_across_language_switch() {
+    use egui::collapsing_header::CollapsingState;
+
+    let ctx = Context::default();
+    let mut color = ColorGradingParams::default();
+    let mut tone = ToneGradingParams::default();
+    let mut optics_params = OpticsGradingParams::default();
+    let mut local_masks = vec![rraw_app::mask_layers::LocalMaskLayer::new_linear(
+        "m0",
+        [0.0, 0.0],
+        [1.0, 1.0],
+    )];
+    let mut show_local_overlay = None;
+    let mut active_brush_idx = None;
+    let mut semantic_masks = Vec::new();
+    let mut show_semantic_overlay = None;
+    let mut active_parametric_picker = None;
+
+    let mut ids = Vec::new();
+    let mut out1 = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ui.set_min_size(Vec2::new(400.0, 800.0));
+        ids.push(ui.make_persistent_id("cb_shadows"));
+        ids.push(ui.make_persistent_id("cb_midtones"));
+        ids.push(ui.make_persistent_id("cb_highlights"));
+        ids.push(ui.make_persistent_id("optics_lens_profile_search"));
+        for &id in &ids {
+            let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, false);
+            state.set_open(true);
+            state.store(ui.ctx());
+        }
+        white_balance::render(ui, &mut color, &mut tone, Language::En);
+        optics::render(ui, &mut optics_params, None, Language::En);
+        let mut mask_ctx = masks::MaskUiContext {
+            local_masks: &mut local_masks,
+            show_local_mask_overlay: &mut show_local_overlay,
+            active_brush_mask_idx: &mut active_brush_idx,
+            semantic_masks: &mut semantic_masks,
+            show_semantic_mask_overlay: &mut show_semantic_overlay,
+            active_parametric_picker: &mut active_parametric_picker,
+            language: Language::En,
+        };
+        masks::render(ui, &mut mask_ctx);
+    });
+    out1.textures_delta.clear();
+
+    let mut out2 = ctx.run_ui(egui::RawInput::default(), |ui| {
+        ui.set_min_size(Vec2::new(400.0, 800.0));
+        white_balance::render(ui, &mut color, &mut tone, Language::Fr);
+        optics::render(ui, &mut optics_params, None, Language::Fr);
+        let mut mask_ctx = masks::MaskUiContext {
+            local_masks: &mut local_masks,
+            show_local_mask_overlay: &mut show_local_overlay,
+            active_brush_mask_idx: &mut active_brush_idx,
+            semantic_masks: &mut semantic_masks,
+            show_semantic_mask_overlay: &mut show_semantic_overlay,
+            active_parametric_picker: &mut active_parametric_picker,
+            language: Language::Fr,
+        };
+        masks::render(ui, &mut mask_ctx);
+    });
+    out2.textures_delta.clear();
+
+    for id in ids {
+        assert!(CollapsingState::load(&ctx, id).is_some_and(|s| s.is_open()));
+    }
+}
