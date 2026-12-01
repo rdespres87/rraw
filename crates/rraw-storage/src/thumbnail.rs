@@ -199,7 +199,14 @@ mod tests {
         cache
             .store_thumbnail("a", ThumbnailSize::Size160, &[1u8; 8])
             .map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        let old_time = SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(60))
+            .ok_or_else(|| "system clock underflow".to_owned())?;
+        fs::File::options()
+            .write(true)
+            .open(cache.path_for("a", ThumbnailSize::Size160))
+            .and_then(|f| f.set_modified(old_time))
+            .map_err(|e| e.to_string())?;
         cache
             .store_thumbnail("b", ThumbnailSize::Size160, &[2u8; 8])
             .map_err(|e| e.to_string())?;
