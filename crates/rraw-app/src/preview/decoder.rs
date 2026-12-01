@@ -103,7 +103,12 @@ pub fn deserialize_color_image(data: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::new([w, h], pixels))
 }
 
-/// Extracts a cropped, downscaled thumbnail `egui::ColorImage` from an existing rendered preview image.
+/// Maximum thumbnail width in physical pixels (covers max 280pt grid zoom at 2x HiDPI).
+pub const THUMBNAIL_MAX_W: usize = 560;
+/// Maximum thumbnail height in physical pixels (4:3 / 3:2 aspect headroom).
+pub const THUMBNAIL_MAX_H: usize = 400;
+
+/// Extracts a cropped, bilinearly downscaled thumbnail `egui::ColorImage` from an existing rendered preview image.
 #[must_use]
 pub fn create_thumbnail_from_preview(
     preview: &egui::ColorImage,
@@ -142,24 +147,79 @@ pub fn create_thumbnail_from_preview(
         (w, h)
     };
 
+    let min_sx = ((u_min * src_w as f32).ceil() as usize).min(src_w - 1);
+    let max_sx = ((u_max * src_w as f32).floor() as usize)
+        .saturating_sub(1)
+        .max(min_sx)
+        .min(src_w - 1);
+    let min_sy = ((v_min * src_h as f32).ceil() as usize).min(src_h - 1);
+    let max_sy = ((v_max * src_h as f32).floor() as usize)
+        .saturating_sub(1)
+        .max(min_sy)
+        .min(src_h - 1);
+
     let mut pixels = Vec::with_capacity(dst_w * dst_h);
     for dy in 0..dst_h {
         let frac_y = (dy as f32 + 0.5) / dst_h as f32;
         let v = (v_min + frac_y * crop_h).clamp(0.0, 1.0);
-        let sy = ((v * src_h as f32).floor() as usize).min(src_h - 1);
-        let row_start = sy * src_w;
+        let sy = (v * src_h as f32 - 0.5).max(0.0);
+        let sy0 = (sy.floor() as usize).clamp(min_sy, max_sy);
+        let sy1 = (sy0 + 1).clamp(min_sy, max_sy);
+        let ty = (sy - sy.floor()).clamp(0.0, 1.0);
+        let row0 = sy0 * src_w;
+        let row1 = sy1 * src_w;
+
         for dx in 0..dst_w {
             let frac_x = (dx as f32 + 0.5) / dst_w as f32;
             let u = (u_min + frac_x * crop_w).clamp(0.0, 1.0);
-            let sx = ((u * src_w as f32).floor() as usize).min(src_w - 1);
-            pixels.push(preview.pixels[row_start + sx]);
+            let sx = (u * src_w as f32 - 0.5).max(0.0);
+            let sx0 = (sx.floor() as usize).clamp(min_sx, max_sx);
+            let sx1 = (sx0 + 1).clamp(min_sx, max_sx);
+            let tx = (sx - sx.floor()).clamp(0.0, 1.0);
+
+            let c00 = preview.pixels[row0 + sx0];
+            let c10 = preview.pixels[row0 + sx1];
+            let c01 = preview.pixels[row1 + sx0];
+            let c11 = preview.pixels[row1 + sx1];
+
+            let w00 = (1.0 - tx) * (1.0 - ty);
+            let w10 = tx * (1.0 - ty);
+            let w01 = (1.0 - tx) * ty;
+            let w11 = tx * ty;
+
+            let r = (c00.r() as f32 * w00
+                + c10.r() as f32 * w10
+                + c01.r() as f32 * w01
+                + c11.r() as f32 * w11)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            let g = (c00.g() as f32 * w00
+                + c10.g() as f32 * w10
+                + c01.g() as f32 * w01
+                + c11.g() as f32 * w11)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            let b = (c00.b() as f32 * w00
+                + c10.b() as f32 * w10
+                + c01.b() as f32 * w01
+                + c11.b() as f32 * w11)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            let a = (c00.a() as f32 * w00
+                + c10.a() as f32 * w10
+                + c01.a() as f32 * w01
+                + c11.a() as f32 * w11)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+
+            pixels.push(egui::Color32::from_rgba_unmultiplied(r, g, b, a));
         }
     }
 
     egui::ColorImage::new([dst_w, dst_h], pixels)
 }
 
-/// Generates a fast ~140px RGB thumbnail image from a RAW or raster file applying its sidecar grading if available.
+/// Generates a fast HiDPI-ready RGB thumbnail image from a RAW or raster file applying its sidecar grading if available.
 #[must_use]
 pub fn generate_fast_thumbnail(path: &Path) -> Option<egui::ColorImage> {
     let cache_dir = thumbnail_cache_dir();
@@ -167,7 +227,7 @@ pub fn generate_fast_thumbnail(path: &Path) -> Option<egui::ColorImage> {
     let hash_opt = compute_thumbnail_content_hash(path);
 
     if let (Some(cache), Some(hash)) = (&cache_opt, &hash_opt) {
-        if let Some(bytes) = cache.get_thumbnail(hash, ThumbnailSize::Size160) {
+        if let Some(bytes) = cache.get_thumbnail(hash, ThumbnailSize::Size560) {
             if let Some(img) = deserialize_color_image(&bytes) {
                 return Some(img);
             }
@@ -178,13 +238,13 @@ pub fn generate_fast_thumbnail(path: &Path) -> Option<egui::ColorImage> {
 
     if let (Some(cache), Some(hash)) = (&cache_opt, &hash_opt) {
         let serialized = serialize_color_image(&generated);
-        let _ = cache.store_thumbnail(hash, ThumbnailSize::Size160, &serialized);
+        let _ = cache.store_thumbnail(hash, ThumbnailSize::Size560, &serialized);
     }
 
     Some(generated)
 }
 
-/// Computes the un-cached ~140px RGB thumbnail image from a RAW or raster file.
+/// Computes the un-cached HiDPI-ready RGB thumbnail image from a RAW or raster file.
 #[must_use]
 pub fn generate_fast_thumbnail_uncached(path: &Path) -> Option<egui::ColorImage> {
     let ext_lower = path
@@ -198,7 +258,9 @@ pub fn generate_fast_thumbnail_uncached(path: &Path) -> Option<egui::ColorImage>
     if matches!(ext_lower.as_str(), "jpg" | "jpeg" | "png" | "tif" | "tiff") {
         if let Ok(dyn_img) = image::open(path) {
             let oriented = apply_exif_orientation_dyn_image(dyn_img, header_orient);
-            let thumb = oriented.thumbnail(140, 100).to_rgb8();
+            let thumb = oriented
+                .thumbnail(THUMBNAIL_MAX_W as u32, THUMBNAIL_MAX_H as u32)
+                .to_rgb8();
             let (w, h) = thumb.dimensions();
             let raw_bytes = thumb.into_raw();
             let (grading_opt, _) = load_photo_sidecars(path);
@@ -235,7 +297,12 @@ pub fn generate_fast_thumbnail_uncached(path: &Path) -> Option<egui::ColorImage>
                     aperture_f_number: None,
                 };
                 let (preview, _) = render_preview_from_base(&base, &grading);
-                return Some(create_thumbnail_from_preview(&preview, &grading, 140, 100));
+                return Some(create_thumbnail_from_preview(
+                    &preview,
+                    &grading,
+                    THUMBNAIL_MAX_W,
+                    THUMBNAIL_MAX_H,
+                ));
             }
             return Some(egui::ColorImage::from_rgb(
                 [w as usize, h as usize],
@@ -266,20 +333,25 @@ pub fn generate_fast_thumbnail_uncached(path: &Path) -> Option<egui::ColorImage>
             linear_rgb.height(),
             wb,
             decoded.color_matrix.as_ref(),
-            140,
+            THUMBNAIL_MAX_W,
         )
     } else {
         BaseRgbPreview::from_cfa_with_color_and_target_width(
             &decoded.cfa_signed,
             wb,
             decoded.color_matrix.as_ref(),
-            140,
+            THUMBNAIL_MAX_W,
         )
     }
     .with_exif_orientation(orient);
 
     let (preview, _) = render_preview_from_base(&base, &grading);
-    Some(create_thumbnail_from_preview(&preview, &grading, 140, 100))
+    Some(create_thumbnail_from_preview(
+        &preview,
+        &grading,
+        THUMBNAIL_MAX_W,
+        THUMBNAIL_MAX_H,
+    ))
 }
 
 /// Decodes a RAW image file from disk and precomputes its base RGB preview.

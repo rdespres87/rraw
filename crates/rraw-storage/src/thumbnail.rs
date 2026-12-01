@@ -16,6 +16,8 @@ pub enum ThumbnailSize {
     Size160,
     /// 320px longest edge (grid thumbnail).
     Size320,
+    /// 560px longest edge (HiDPI zoomed grid thumbnail).
+    Size560,
 }
 
 impl ThumbnailSize {
@@ -25,6 +27,7 @@ impl ThumbnailSize {
         match self {
             Self::Size160 => 160,
             Self::Size320 => 320,
+            Self::Size560 => 560,
         }
     }
 
@@ -34,6 +37,7 @@ impl ThumbnailSize {
         match self {
             Self::Size160 => "_160.bin",
             Self::Size320 => "_320.bin",
+            Self::Size560 => "_560.bin",
         }
     }
 }

@@ -396,8 +396,12 @@ impl RrawApp {
 
             // Dynamically update the active filmstrip thumbnail with live grading and crop
             if let Some(photo) = &self.session.loaded_photo {
-                let thumb_img =
-                    create_thumbnail_from_preview(&preview, &self.session.grading, 140, 100);
+                let thumb_img = create_thumbnail_from_preview(
+                    &preview,
+                    &self.session.grading,
+                    THUMBNAIL_MAX_W,
+                    THUMBNAIL_MAX_H,
+                );
                 if let Some(tex) = self.workers.thumbnail_textures.get_mut(&photo.path) {
                     tex.set(thumb_img, egui::TextureOptions::LINEAR);
                 } else {
@@ -736,7 +740,12 @@ impl RrawApp {
             // If the photo is cached in memory, re-render its thumbnail immediately
             if let Some(entry) = self.photo_cache.iter_mut().find(|e| e.path == target_path) {
                 let (preview, _) = render_preview_from_base(&entry.base_preview, &target_grading);
-                let thumb_img = create_thumbnail_from_preview(&preview, &target_grading, 140, 100);
+                let thumb_img = create_thumbnail_from_preview(
+                    &preview,
+                    &target_grading,
+                    THUMBNAIL_MAX_W,
+                    THUMBNAIL_MAX_H,
+                );
                 if let Some(tex) = self.workers.thumbnail_textures.get_mut(target_path) {
                     tex.set(thumb_img, egui::TextureOptions::LINEAR);
                 } else {

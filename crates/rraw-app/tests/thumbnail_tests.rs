@@ -157,3 +157,18 @@ fn test_read_exif_orientation_tiff_subifd() -> Result<(), Box<dyn std::error::Er
     assert_eq!(orient, 6);
     Ok(())
 }
+
+#[test]
+fn test_generate_fast_thumbnail_high_res_for_grid_zoom() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_file = std::env::temp_dir().join("rraw_test_highres_thumb.png");
+    let img = image::RgbImage::new(800, 600);
+    img.save(&temp_file)?;
+
+    let thumb = rraw_app::preview::generate_fast_thumbnail(&temp_file);
+    let _ = std::fs::remove_file(&temp_file);
+
+    let thumb = thumb.ok_or("expected generated thumbnail")?;
+    assert!(thumb.size[0] >= 500);
+    assert!(thumb.size[1] >= 350);
+    Ok(())
+}
