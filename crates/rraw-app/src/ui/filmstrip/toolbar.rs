@@ -227,7 +227,8 @@ impl RrawApp {
         }
     }
 
-    fn prune_selection_to_active_filter(&mut self) {
+    /// Prunes selected photos to match active filters and updates or clears the loaded photo.
+    pub fn prune_selection_to_active_filter(&mut self) {
         let to_remove: Vec<PathBuf> = self
             .library
             .selected_photos
@@ -240,10 +241,10 @@ impl RrawApp {
         }
         if let Some(loaded) = &self.session.loaded_photo {
             if !self.matches_active_filter(&loaded.path) {
-                if let Some(target) = self.first_filtered_entry() {
-                    self.open_raw_file(&target);
-                }
+                self.open_first_filtered_or_clear();
             }
+        } else if !self.workers.is_decoding {
+            self.open_first_filtered_or_clear();
         }
     }
 

@@ -153,3 +153,60 @@ fn test_directory_open_respects_persisted_raw_only_filter() -> Result<(), Box<dy
     let _ = std::fs::remove_dir_all(&temp_dir);
     Ok(())
 }
+
+/// Test that pruning selection to the active filter clears the loaded photo when no entry matches.
+#[test]
+fn test_prune_selection_to_active_filter_clears_loaded_photo_when_no_match() {
+    let mut app = RrawApp::new_headless();
+    let a = PathBuf::from("photo_a.DNG");
+    let b = PathBuf::from("photo_b.DNG");
+    app.library.directory_entries = vec![a.clone(), b.clone()];
+    app.library.selected_photos.insert(a.clone());
+    app.session.loaded_photo = Some(rraw_app::preview::LoadedPhotoView {
+        path: a.clone(),
+        camera_make: String::new(),
+        camera_model: String::new(),
+        lens_model: String::new(),
+        dimensions: (100, 100),
+        iso: 100,
+        shutter_str: String::new(),
+        aperture_str: String::new(),
+        focal_length_str: String::new(),
+        date_time: String::new(),
+        exposure_bias: String::new(),
+        rating: 0,
+        exif_tags: Vec::new(),
+    });
+    app.session.needs_preview_update = true;
+    app.library.rating_filter = RatingFilter::MinStars(5);
+    app.prune_selection_to_active_filter();
+    assert!(app.session.loaded_photo.is_none());
+    assert!(!app.session.needs_preview_update);
+    assert!(app.library.selected_photos.is_empty());
+}
+
+/// Test that opening the first filtered entry clears the loaded photo when the filter matches none.
+#[test]
+fn test_open_first_filtered_or_clear_clears_when_filter_matches_none() {
+    let mut app = RrawApp::new_headless();
+    let a = PathBuf::from("photo_a.DNG");
+    app.library.directory_entries = vec![a.clone()];
+    app.session.loaded_photo = Some(rraw_app::preview::LoadedPhotoView {
+        path: a,
+        camera_make: String::new(),
+        camera_model: String::new(),
+        lens_model: String::new(),
+        dimensions: (100, 100),
+        iso: 100,
+        shutter_str: String::new(),
+        aperture_str: String::new(),
+        focal_length_str: String::new(),
+        date_time: String::new(),
+        exposure_bias: String::new(),
+        rating: 0,
+        exif_tags: Vec::new(),
+    });
+    app.library.rating_filter = RatingFilter::MinStars(5);
+    app.open_first_filtered_or_clear();
+    assert!(app.session.loaded_photo.is_none());
+}

@@ -51,7 +51,17 @@ impl RrawApp {
                 let painter = ui.painter().with_clip_rect(available_rect);
                 let mut split_divider_rect: Option<egui::Rect> = None;
 
-                if let Some(texture) = self.session.preview_texture.clone() {
+                let active_matches_filter = self
+                    .session
+                    .loaded_photo
+                    .as_ref()
+                    .is_some_and(|p| self.matches_active_filter(&p.path));
+                if let Some(texture) = self
+                    .session
+                    .preview_texture
+                    .clone()
+                    .filter(|_| active_matches_filter)
+                {
                     let layout = canvas::compute_viewport_layout(
                         available_rect,
                         texture.size_vec2(),

@@ -320,12 +320,7 @@ impl RrawApp {
         }
         if let Some(d) = dir_to_open {
             self.open_directory(&d);
-            if let Some(first) = self
-                .first_filtered_entry()
-                .or_else(|| self.library.directory_entries.first().cloned())
-            {
-                self.open_raw_file(&first);
-            }
+            self.open_first_filtered_or_clear();
         }
     }
 

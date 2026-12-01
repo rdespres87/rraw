@@ -178,8 +178,7 @@ impl RrawApp {
                     && app.matches_active_filter(p)
             })
             .cloned()
-            .or_else(|| app.first_filtered_entry())
-            .or_else(|| app.library.directory_entries.first().cloned());
+            .or_else(|| app.first_filtered_entry());
 
         if let Some(photo) = photo_to_open {
             app.open_raw_file(&photo);

@@ -358,12 +358,7 @@ impl RrawApp {
     fn open_folder_dialog(&mut self) {
         if let Some(folder) = rfd::FileDialog::new().pick_folder() {
             self.open_directory(&folder);
-            if let Some(first_file) = self
-                .first_filtered_entry()
-                .or_else(|| self.library.directory_entries.first().cloned())
-            {
-                self.open_raw_file(&first_file);
-            }
+            self.open_first_filtered_or_clear();
         }
     }
 

@@ -119,14 +119,7 @@ impl RrawApp {
             .filter_ignored_subdirectories(&self.layout_config.ignored_folder_patterns);
 
         if self.library.directory_entries.is_empty() {
-            self.workers.is_decoding = false;
-            self.session.loaded_photo = None;
-            self.session.base_preview = None;
-            self.session.cached_cfa = None;
-            self.session.cached_linear_rgb = None;
-            self.session.preview_texture = None;
-            self.session.original_texture = None;
-            self.session.needs_preview_update = false;
+            self.clear_loaded_photo();
             self.layout_config.last_open_photo = None;
         }
         self.workers
@@ -345,6 +338,7 @@ impl RrawApp {
         if let Some(photo) = &mut self.session.loaded_photo {
             let path = photo.path.clone();
             self.set_photo_rating_for_path(&path, rating);
+            self.prune_selection_to_active_filter();
         }
     }
 
@@ -431,6 +425,7 @@ impl RrawApp {
                 self.set_photo_pick_for_path(&p, pick);
             }
         }
+        self.prune_selection_to_active_filter();
     }
 
     /// Sets pick status for `photo_path`, persisting lazily to `.rraw.json` and `library.db`.
@@ -489,6 +484,7 @@ impl RrawApp {
                 self.set_photo_label_for_path(&p, label);
             }
         }
+        self.prune_selection_to_active_filter();
     }
 
     /// Sets color label for `photo_path`, persisting lazily to `.rraw.json` and `library.db`.
@@ -593,6 +589,27 @@ impl RrawApp {
                 .and_then(|s| s.to_str())
                 .is_some_and(crate::preview::is_raw_extension);
         rating_match && pick_match && label_match && raw_match
+    }
+
+    /// Clears all loaded photo state and resets decoding/preview flags.
+    pub fn clear_loaded_photo(&mut self) {
+        self.workers.is_decoding = false;
+        self.session.loaded_photo = None;
+        self.session.base_preview = None;
+        self.session.cached_cfa = None;
+        self.session.cached_linear_rgb = None;
+        self.session.preview_texture = None;
+        self.session.original_texture = None;
+        self.session.needs_preview_update = false;
+    }
+
+    /// Opens the first filtered entry, or clears the loaded photo if none exists.
+    pub fn open_first_filtered_or_clear(&mut self) {
+        if let Some(first) = self.first_filtered_entry() {
+            self.open_raw_file(&first);
+        } else {
+            self.clear_loaded_photo();
+        }
     }
 
     /// Returns the first photo in `directory_entries` that satisfies active filmstrip filters.
@@ -834,14 +851,8 @@ impl RrawApp {
             .to_string();
 
         self.status_message = format!("Decoding {}...", file_name);
+        self.clear_loaded_photo();
         self.workers.is_decoding = true;
-        self.session.loaded_photo = None;
-        self.session.base_preview = None;
-        self.session.cached_cfa = None;
-        self.session.cached_linear_rgb = None;
-        self.session.preview_texture = None;
-        self.session.original_texture = None;
-        self.session.needs_preview_update = false;
 
         let req = self
             .workers
