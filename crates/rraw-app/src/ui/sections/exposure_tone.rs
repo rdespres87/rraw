@@ -186,18 +186,26 @@ pub fn render(
     ui.add_space(4.0);
 
     if ui.button(t(Key::InspectorResetTone)).clicked() {
-        tone.exposure_ev = 0.0;
-        tone.contrast = 0.0;
-        tone.highlights = 0.0;
-        tone.shadows = 0.0;
-        tone.blacks = 0.0;
-        *smart_lighting = SmartLightingParams::default();
+        reset_tone_defaults(tone, smart_lighting);
         out.mark_custom_preset = true;
         out.needs_preview_update = true;
         ui.ctx().request_repaint();
     }
 
     out
+}
+
+/// Resets exposure/tone sliders and smart lighting to their default values.
+pub(crate) fn reset_tone_defaults(
+    tone: &mut ToneGradingParams,
+    smart_lighting: &mut SmartLightingParams,
+) {
+    tone.exposure_ev = 0.0;
+    tone.contrast = 0.0;
+    tone.highlights = 0.0;
+    tone.shadows = 0.0;
+    tone.blacks = 0.0;
+    *smart_lighting = crate::state::DarkroomGradingState::default().smart_lighting;
 }
 
 #[cfg(test)]
@@ -226,5 +234,34 @@ mod tests {
             grading, before,
             "Rendering Exposure/Tone section with default state must not mutate grading"
         );
+    }
+
+    #[test]
+    fn reset_tone_defaults_restores_smart_lighting_slight() {
+        let mut tone = ToneGradingParams {
+            exposure_ev: 1.5,
+            contrast: 20.0,
+            highlights: -15.0,
+            shadows: 30.0,
+            blacks: -10.0,
+            ..Default::default()
+        };
+        let mut smart_lighting = SmartLightingParams {
+            mode: SmartLightingMode::Off,
+            intensity: 0.4,
+            custom_shadow_lift: 0.2,
+            custom_highlight_compression: 0.3,
+        };
+        reset_tone_defaults(&mut tone, &mut smart_lighting);
+        assert_eq!(tone.exposure_ev, 0.0);
+        assert_eq!(tone.contrast, 0.0);
+        assert_eq!(tone.highlights, 0.0);
+        assert_eq!(tone.shadows, 0.0);
+        assert_eq!(tone.blacks, 0.0);
+        assert_eq!(
+            smart_lighting,
+            DarkroomGradingState::default().smart_lighting
+        );
+        assert_eq!(smart_lighting.mode, SmartLightingMode::Slight);
     }
 }
