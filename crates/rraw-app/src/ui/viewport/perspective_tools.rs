@@ -277,7 +277,26 @@ pub fn handle_parallel_lines_tool(
     out
 }
 
-/// Handles the interactive horizon leveling tool.
+/// Computes the straighten angle in degrees between two points, automatically
+/// choosing the nearest horizontal or vertical axis, clamped to ±45°.
+/// Returns `0.0` for degenerate or non-finite inputs.
+pub fn compute_straighten_angle_degrees(p1: Pos2, p2: Pos2) -> f32 {
+    let dx = p2.x - p1.x;
+    let dy = p2.y - p1.y;
+    if !dx.is_finite() || !dy.is_finite() || (dx * dx + dy * dy) <= f32::EPSILON {
+        return 0.0;
+    }
+    let angle = if dx.abs() >= dy.abs() {
+        let (nx, ny) = if dx < 0.0 { (-dx, -dy) } else { (dx, dy) };
+        -ny.atan2(nx).to_degrees()
+    } else {
+        let (nx, ny) = if dy < 0.0 { (-dx, -dy) } else { (dx, dy) };
+        nx.atan2(ny).to_degrees()
+    };
+    angle.clamp(-45.0, 45.0)
+}
+
+/// Handles the interactive horizon leveling tool (supports both horizontal and vertical reference lines).
 pub fn handle_horizon_tool(
     ui: &mut Ui,
     ctx: &ViewportToolContext<'_>,
@@ -297,14 +316,17 @@ pub fn handle_horizon_tool(
     }
     if resp.dragged() {
         if let (Some(p1), Some(p2)) = (*horizon_start_point, resp.interact_pointer_pos()) {
-            let dx = p2.x - p1.x;
-            let dy = p2.y - p1.y;
-            let angle = -dy.atan2(dx).to_degrees();
+            let angle = compute_straighten_angle_degrees(p1, p2);
+            let label_offset = if (p2.y - p1.y).abs() > (p2.x - p1.x).abs() {
+                Vec2::new(28.0, 0.0)
+            } else {
+                Vec2::new(0.0, -18.0)
+            };
             painter.line_segment([p1, p2], Stroke::new(2.5, Color32::from_rgb(0, 240, 255)));
             painter.circle_filled(p1, 4.0, Color32::from_rgb(0, 240, 255));
             painter.circle_filled(p2, 4.0, Color32::from_rgb(0, 240, 255));
             painter.text(
-                (p1 + p2.to_vec2()) * 0.5 + Vec2::new(0.0, -18.0),
+                (p1 + p2.to_vec2()) * 0.5 + label_offset,
                 egui::Align2::CENTER_CENTER,
                 format!("{:.1}°", angle),
                 egui::FontId::proportional(14.0),
@@ -317,8 +339,9 @@ pub fn handle_horizon_tool(
             let dx = p2.x - p1.x;
             let dy = p2.y - p1.y;
             if (dx * dx + dy * dy) > 36.0 {
-                let angle = -dy.atan2(dx).to_degrees();
-                geometry.rotation_degrees = angle.clamp(-45.0, 45.0);
+                let angle = compute_straighten_angle_degrees(p1, p2);
+                // Refine relative to the currently displayed preview rotation (exact in 2D, approximate under keystone).
+                geometry.rotation_degrees = (geometry.rotation_degrees + angle).clamp(-45.0, 45.0);
                 out.mark_custom_preset = true;
                 out.needs_preview_update = true;
                 out.save_sidecar = true;
@@ -446,5 +469,57 @@ mod tests {
         assert!(geometry.keystone_horizontal < 0.0);
         assert!(status_message.contains("Keystone H"));
         assert_eq!(phase, ParallelToolPhase::Inactive);
+    }
+
+    #[test]
+    fn test_horizontal_left_to_right() {
+        let p1 = Pos2::new(100.0, 200.0);
+        let p2 = Pos2::new(300.0, 190.0);
+        let angle = compute_straighten_angle_degrees(p1, p2);
+        let expected = 10.0_f32.atan2(200.0).to_degrees();
+        assert!((angle - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_horizontal_right_to_left() {
+        let p1 = Pos2::new(300.0, 190.0);
+        let p2 = Pos2::new(100.0, 200.0);
+        let angle = compute_straighten_angle_degrees(p1, p2);
+        let expected = 10.0_f32.atan2(200.0).to_degrees();
+        assert!((angle - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_vertical_top_to_bottom() {
+        let p1 = Pos2::new(100.0, 100.0);
+        let p2 = Pos2::new(110.0, 300.0);
+        let angle = compute_straighten_angle_degrees(p1, p2);
+        let expected = 10.0_f32.atan2(200.0).to_degrees();
+        assert!((angle - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_vertical_bottom_to_top() {
+        let p1 = Pos2::new(110.0, 300.0);
+        let p2 = Pos2::new(100.0, 100.0);
+        let angle = compute_straighten_angle_degrees(p1, p2);
+        let expected = 10.0_f32.atan2(200.0).to_degrees();
+        assert!((angle - expected).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_exact_vertical_line() {
+        let p1 = Pos2::new(100.0, 100.0);
+        let p2 = Pos2::new(100.0, 300.0);
+        let angle = compute_straighten_angle_degrees(p1, p2);
+        assert!((angle - 0.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_zero_length_and_diagonal_boundary() {
+        let p = Pos2::new(100.0, 100.0);
+        assert_eq!(compute_straighten_angle_degrees(p, p), 0.0);
+        let diag = compute_straighten_angle_degrees(Pos2::new(0.0, 0.0), Pos2::new(100.0, 100.0));
+        assert!((diag + 45.0).abs() < 1e-3);
     }
 }
