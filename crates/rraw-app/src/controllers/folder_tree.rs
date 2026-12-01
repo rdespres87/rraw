@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FolderSortMode {
@@ -154,7 +156,19 @@ pub fn toggle_pinned_folder(pinned: &mut Vec<PathBuf>, dir: &Path) -> bool {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
+pub struct ChildrenLoadResult {
+    pub dir: PathBuf,
+    pub children: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MountRefreshResult {
+    pub mount_info: MountInfo,
+    pub quick_access: Vec<QuickAccessEntry>,
+}
+
+#[derive(Debug, Clone)]
 pub struct FolderTreeState {
     pub tree_root: Option<PathBuf>,
     pub expanded: HashSet<PathBuf>,
@@ -165,26 +179,110 @@ pub struct FolderTreeState {
     pub filter_query: String,
     pub sort_mode: FolderSortMode,
     pub show_recent: bool,
+    pub pending_children: HashSet<PathBuf>,
+    children_tx: mpsc::Sender<ChildrenLoadResult>,
+    children_rx: Arc<Mutex<mpsc::Receiver<ChildrenLoadResult>>>,
+    mount_refresh_in_flight: bool,
+    mount_tx: mpsc::Sender<MountRefreshResult>,
+    mount_rx: Arc<Mutex<mpsc::Receiver<MountRefreshResult>>>,
+}
+
+impl Default for FolderTreeState {
+    fn default() -> Self {
+        let (children_tx, children_rx) = mpsc::channel();
+        let (mount_tx, mount_rx) = mpsc::channel();
+        Self {
+            tree_root: None,
+            expanded: HashSet::new(),
+            children_cache: HashMap::new(),
+            quick_access_cache: None,
+            mount_info_cache: None,
+            quick_access_refreshed_at: None,
+            filter_query: String::new(),
+            sort_mode: FolderSortMode::default(),
+            show_recent: false,
+            pending_children: HashSet::new(),
+            children_tx,
+            children_rx: Arc::new(Mutex::new(children_rx)),
+            mount_refresh_in_flight: false,
+            mount_tx,
+            mount_rx: Arc::new(Mutex::new(mount_rx)),
+        }
+    }
+}
+
+fn scan_dir_children(dir: &Path, ignored: &[String]) -> Vec<PathBuf> {
+    let mut children = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.is_symlink() || !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with('.') || rraw_storage::is_folder_ignored(&path, ignored) {
+                continue;
+            }
+            children.push(path);
+        }
+    }
+    children
 }
 
 impl FolderTreeState {
-    fn refresh_mount_cache_if_stale(&mut self) {
+    /// Drains completed background folder scans and mount refreshes without blocking the UI thread.
+    pub fn drain_background_results(&mut self) -> bool {
+        let mut changed = false;
+        if let Ok(rx) = self.children_rx.lock() {
+            while let Ok(res) = rx.try_recv() {
+                self.pending_children.remove(&res.dir);
+                self.children_cache.insert(res.dir, res.children);
+                changed = true;
+            }
+        }
+        if let Ok(rx) = self.mount_rx.lock() {
+            while let Ok(res) = rx.try_recv() {
+                self.mount_refresh_in_flight = false;
+                self.quick_access_cache = Some(res.quick_access);
+                self.mount_info_cache = Some(res.mount_info);
+                self.quick_access_refreshed_at = Some(std::time::Instant::now());
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn request_mount_refresh_if_stale(&mut self, ctx: Option<&egui::Context>) {
+        if self.mount_refresh_in_flight {
+            return;
+        }
         let stale = self
             .quick_access_refreshed_at
-            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2));
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(2));
         if stale {
-            let info = detect_mount_info();
-            self.quick_access_cache = Some(discover_quick_access_dirs(&info));
-            self.mount_info_cache = Some(info);
-            self.quick_access_refreshed_at = Some(std::time::Instant::now());
+            self.mount_refresh_in_flight = true;
+            let tx = self.mount_tx.clone();
+            let ctx = ctx.cloned();
+            std::thread::spawn(move || {
+                let mount_info = detect_mount_info();
+                let quick_access = discover_quick_access_dirs(&mount_info);
+                let _ = tx.send(MountRefreshResult {
+                    mount_info,
+                    quick_access,
+                });
+                if let Some(ctx) = ctx {
+                    ctx.request_repaint();
+                }
+            });
         }
     }
 
-    pub fn volume_location(&mut self, path: &Path) -> VolumeLocation {
+    pub fn volume_location(&mut self, path: &Path, ctx: Option<&egui::Context>) -> VolumeLocation {
         if !path.starts_with("/Volumes") {
             return VolumeLocation::Local;
         }
-        self.refresh_mount_cache_if_stale();
+        self.request_mount_refresh_if_stale(ctx);
         let Some(info) = &self.mount_info_cache else {
             return VolumeLocation::External;
         };
@@ -199,37 +297,47 @@ impl FolderTreeState {
         }
     }
 
-    pub fn quick_access_dirs(&mut self) -> &[QuickAccessEntry] {
-        self.refresh_mount_cache_if_stale();
+    pub fn quick_access_dirs(&mut self, ctx: Option<&egui::Context>) -> &[QuickAccessEntry] {
+        self.request_mount_refresh_if_stale(ctx);
         self.quick_access_cache.as_deref().unwrap_or(&[])
     }
-    pub fn ensure_children_loaded(&mut self, dir: &Path, ignored: &[String]) {
-        if self.children_cache.contains_key(dir) {
+
+    pub fn ensure_children_loaded(
+        &mut self,
+        dir: &Path,
+        ignored: &[String],
+        ctx: Option<&egui::Context>,
+    ) {
+        if self.children_cache.contains_key(dir) || !self.pending_children.insert(dir.to_path_buf())
+        {
             return;
         }
-        let mut children = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for entry in rd.flatten() {
-                let path = entry.path();
-                if path.is_symlink() || !path.is_dir() {
-                    continue;
-                }
-                let name = entry.file_name();
-                let name_str = name.to_string_lossy();
-                if name_str.starts_with('.') || rraw_storage::is_folder_ignored(&path, ignored) {
-                    continue;
-                }
-                children.push(path);
+        let dir_buf = dir.to_path_buf();
+        let ignored_buf = ignored.to_vec();
+        let tx = self.children_tx.clone();
+        let ctx = ctx.cloned();
+        std::thread::spawn(move || {
+            let children = scan_dir_children(&dir_buf, &ignored_buf);
+            let _ = tx.send(ChildrenLoadResult {
+                dir: dir_buf,
+                children,
+            });
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
             }
-        }
-        self.children_cache.insert(dir.to_path_buf(), children);
+        });
     }
 
-    pub fn toggle_expand(&mut self, dir: &Path, ignored: &[String]) -> bool {
+    pub fn toggle_expand(
+        &mut self,
+        dir: &Path,
+        ignored: &[String],
+        ctx: Option<&egui::Context>,
+    ) -> bool {
         if self.expanded.remove(dir) {
             false
         } else {
-            self.ensure_children_loaded(dir, ignored);
+            self.ensure_children_loaded(dir, ignored, ctx);
             self.expanded.insert(dir.to_path_buf());
             true
         }
@@ -237,6 +345,7 @@ impl FolderTreeState {
 
     pub fn invalidate(&mut self, dir: &Path) {
         self.children_cache.remove(dir);
+        self.pending_children.remove(dir);
     }
 
     #[must_use]
@@ -302,7 +411,17 @@ mod tests {
 
         let ignored = vec!["Exports".to_string()];
         let mut st = FolderTreeState::default();
-        assert!(st.toggle_expand(&root, &ignored));
+        assert!(st.toggle_expand(&root, &ignored, None));
+        // Calling again while in flight should not duplicate or panic.
+        st.ensure_children_loaded(&root, &ignored, None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !st.drain_background_results() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for async folder children"
+            );
+            std::thread::yield_now();
+        }
         assert_eq!(
             st.visible_children(&root),
             vec![root.join("alpha"), root.join("beta")]

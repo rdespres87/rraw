@@ -142,6 +142,7 @@ impl RrawApp {
                 library.folder_tree.ensure_children_loaded(
                     expanded_dir,
                     &layout_config.explorer.ignored_folder_patterns,
+                    None,
                 );
                 library.folder_tree.expanded.insert(expanded_dir.clone());
             }
@@ -402,6 +403,7 @@ impl eframe::App for RrawApp {
 
         self.handle_global_keyboard_shortcuts(ui);
         self.drain_decode_results();
+        self.library.folder_tree.drain_background_results();
 
         // Drain completed thumbnail images from background workers
         while let Ok((path, img)) = self.workers.thumbnail_receiver.try_recv() {

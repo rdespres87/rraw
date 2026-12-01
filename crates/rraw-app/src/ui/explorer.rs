@@ -55,7 +55,10 @@ impl RrawApp {
 
                 // Interactive Breadcrumb path navigation (for the tree root)
                 let lang = self.lang();
-                let tree_loc = self.library.folder_tree.volume_location(&tree_root);
+                let tree_loc = self
+                    .library
+                    .folder_tree
+                    .volume_location(&tree_root, Some(ui.ctx()));
                 let loc_tooltip = match tree_loc {
                     crate::controllers::folder_tree::VolumeLocation::Local => {
                         crate::i18n::tc(lang, "Explorer.LocationLocal")
@@ -155,6 +158,7 @@ impl RrawApp {
                 self.library.folder_tree.ensure_children_loaded(
                     &tree_root,
                     &self.layout_config.explorer.ignored_folder_patterns,
+                    Some(ui.ctx()),
                 );
                 let subdirs = self.library.folder_tree.visible_children(&tree_root);
                 if !subdirs.is_empty() {
@@ -342,7 +346,11 @@ impl RrawApp {
         let mut recent_changed = false;
         let pinned_folders = self.layout_config.explorer.pinned_folders.clone();
         let recent_folders = self.layout_config.explorer.recent_folders.clone();
-        let quick_entries = self.library.folder_tree.quick_access_dirs().to_vec();
+        let quick_entries = self
+            .library
+            .folder_tree
+            .quick_access_dirs(Some(ui.ctx()))
+            .to_vec();
         let mut unpin_path: Option<PathBuf> = None;
 
         crate::ui::inspector::show_persisted_collapsing(
@@ -440,10 +448,11 @@ impl RrawApp {
             let is_expanded = self.library.folder_tree.expanded.contains(dir);
             let arrow = if is_expanded { "▾" } else { "▸" };
             if ui.small_button(arrow).clicked() {
-                let expanded_now = self
-                    .library
-                    .folder_tree
-                    .toggle_expand(dir, &self.layout_config.explorer.ignored_folder_patterns);
+                let expanded_now = self.library.folder_tree.toggle_expand(
+                    dir,
+                    &self.layout_config.explorer.ignored_folder_patterns,
+                    Some(ui.ctx()),
+                );
                 self.layout_config.explorer.explorer_expanded_folders =
                     self.library.folder_tree.expanded.iter().cloned().collect();
                 self.layout_config.save();
@@ -490,6 +499,7 @@ impl RrawApp {
                     self.library.folder_tree.ensure_children_loaded(
                         dir,
                         &self.layout_config.explorer.ignored_folder_patterns,
+                        Some(ui.ctx()),
                     );
                 }
                 if ui
