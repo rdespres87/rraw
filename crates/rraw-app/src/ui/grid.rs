@@ -21,6 +21,18 @@ struct GridFrameActions {
     context: CardContextActions,
 }
 
+/// Bundled layout and identity arguments for rendering a single library grid card.
+struct GridCardParams<'a> {
+    filtered_indices: &'a [usize],
+    grid_pos_hint: usize,
+    dir_idx: usize,
+    entry: &'a Path,
+    active_path: Option<&'a Path>,
+    card_w: f32,
+    card_h: f32,
+    thumb_h: f32,
+}
+
 impl RrawApp {
     /// Renders the responsive virtualized Lighttable Grid in the central panel.
     pub fn render_lighttable_grid(&mut self, ui: &mut egui::Ui) {
@@ -145,14 +157,16 @@ impl RrawApp {
                             let entry = self.library.directory_entries[dir_idx].clone();
                             self.render_grid_card(
                                 ui,
-                                &filtered_indices,
-                                start,
-                                dir_idx,
-                                &entry,
-                                active_path.as_deref(),
-                                card_w,
-                                card_h,
-                                thumb_h,
+                                GridCardParams {
+                                    filtered_indices: &filtered_indices,
+                                    grid_pos_hint: start,
+                                    dir_idx,
+                                    entry: &entry,
+                                    active_path: active_path.as_deref(),
+                                    card_w,
+                                    card_h,
+                                    thumb_h,
+                                },
                                 &mut actions,
                             );
                         }
@@ -181,20 +195,22 @@ impl RrawApp {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_grid_card(
         &mut self,
         ui: &mut egui::Ui,
-        filtered_indices: &[usize],
-        grid_pos_hint: usize,
-        dir_idx: usize,
-        entry: &Path,
-        active_path: Option<&Path>,
-        card_w: f32,
-        card_h: f32,
-        thumb_h: f32,
+        params: GridCardParams<'_>,
         actions: &mut GridFrameActions,
     ) {
+        let GridCardParams {
+            filtered_indices,
+            grid_pos_hint,
+            dir_idx,
+            entry,
+            active_path,
+            card_w,
+            card_h,
+            thumb_h,
+        } = params;
         let rating = self.library.photo_ratings.get(entry).copied().unwrap_or(0);
         let pick = self
             .library

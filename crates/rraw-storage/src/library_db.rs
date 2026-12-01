@@ -166,6 +166,17 @@ fn writer_loop(
     }
 }
 
+/// Bundled fields for a single-writer library metadata upsert command.
+struct PhotoUpsertRecord<'a> {
+    photo_path: &'a Path,
+    camera_make: String,
+    camera_model: String,
+    rating: u8,
+    pick_status: Option<String>,
+    color_label: Option<String>,
+    updated_at: i64,
+}
+
 impl GlobalLibraryDb {
     /// Opens or initializes `library.db` with a dedicated single-writer thread.
     pub fn open<P: AsRef<Path>>(db_path: P) -> Result<Self, StorageError> {
@@ -213,15 +224,15 @@ impl GlobalLibraryDb {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        self.send_upsert(
+        self.send_upsert(PhotoUpsertRecord {
             photo_path,
-            String::new(),
-            String::new(),
+            camera_make: String::new(),
+            camera_model: String::new(),
             rating,
-            pick_status.map(|p| pick_to_str(p).to_owned()),
-            color_label.map(|l| label_to_str(l).to_owned()),
-            now,
-        )
+            pick_status: pick_status.map(|p| pick_to_str(p).to_owned()),
+            color_label: color_label.map(|l| label_to_str(l).to_owned()),
+            updated_at: now,
+        })
     }
 
     /// Upserts full metadata for `photo_path` via the single-writer queue.
@@ -234,28 +245,27 @@ impl GlobalLibraryDb {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        self.send_upsert(
+        self.send_upsert(PhotoUpsertRecord {
             photo_path,
-            meta.camera_make.clone(),
-            meta.camera_model.clone(),
-            meta.rating,
-            Some(pick_to_str(meta.pick).to_owned()),
-            Some(label_to_str(meta.label).to_owned()),
-            now,
-        )
+            camera_make: meta.camera_make.clone(),
+            camera_model: meta.camera_model.clone(),
+            rating: meta.rating,
+            pick_status: Some(pick_to_str(meta.pick).to_owned()),
+            color_label: Some(label_to_str(meta.label).to_owned()),
+            updated_at: now,
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn send_upsert(
-        &self,
-        photo_path: &Path,
-        camera_make: String,
-        camera_model: String,
-        rating: u8,
-        pick_status: Option<String>,
-        color_label: Option<String>,
-        updated_at: i64,
-    ) -> Result<(), StorageError> {
+    fn send_upsert(&self, record: PhotoUpsertRecord<'_>) -> Result<(), StorageError> {
+        let PhotoUpsertRecord {
+            photo_path,
+            camera_make,
+            camera_model,
+            rating,
+            pick_status,
+            color_label,
+            updated_at,
+        } = record;
         let raw_path = normalize_path_key(photo_path);
         let folder_key = normalize_path_key(photo_path.parent().unwrap_or_else(|| Path::new("")));
         let (ack_tx, ack_rx) = mpsc::channel();
@@ -303,15 +313,15 @@ impl GlobalLibraryDb {
         let mut imported = 0usize;
         for row in rows {
             let (raw_path, make, model, rating, pick, label, updated_at) = row.map_err(db_err)?;
-            self.send_upsert(
-                Path::new(&raw_path),
-                make,
-                model,
+            self.send_upsert(PhotoUpsertRecord {
+                photo_path: Path::new(&raw_path),
+                camera_make: make,
+                camera_model: model,
                 rating,
-                Some(pick),
-                Some(label),
+                pick_status: Some(pick),
+                color_label: Some(label),
                 updated_at,
-            )?;
+            })?;
             imported += 1;
         }
         Ok(imported)
