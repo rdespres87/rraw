@@ -310,12 +310,11 @@ impl RrawApp {
             }
 
             if ui.input(|i| i.key_pressed(egui::Key::G)) {
-                self.library.view_mode = match self.library.view_mode {
+                let next = match self.library.view_mode {
                     AppViewMode::Grid => AppViewMode::Develop,
                     AppViewMode::Develop => AppViewMode::Grid,
                 };
-                self.layout_config.view_mode = self.library.view_mode;
-                self.layout_config.save();
+                self.set_view_mode(next);
             }
             if self.library.view_mode == AppViewMode::Grid
                 && !self.export.show_export_dialog
@@ -330,9 +329,7 @@ impl RrawApp {
                         self.open_raw_file(&path);
                     }
                 }
-                self.library.view_mode = AppViewMode::Develop;
-                self.layout_config.view_mode = AppViewMode::Develop;
-                self.layout_config.save();
+                self.set_view_mode(AppViewMode::Develop);
             }
             if ui.input(|i| i.key_pressed(egui::Key::F)) {
                 self.set_current_photo_pick(rraw_core::PickStatus::Pick);
@@ -436,32 +433,7 @@ impl RrawApp {
         }
 
         ui.separator();
-        let lang = self.lang();
-        if ui
-            .selectable_label(
-                self.library.view_mode == AppViewMode::Grid,
-                crate::i18n::tc(lang, "View.Grid"),
-            )
-            .on_hover_text(crate::i18n::tc(lang, "View.GridTooltip"))
-            .clicked()
-        {
-            self.library.view_mode = AppViewMode::Grid;
-            self.layout_config.view_mode = AppViewMode::Grid;
-            self.layout_config.save();
-        }
-        if ui
-            .selectable_label(
-                self.library.view_mode == AppViewMode::Develop,
-                crate::i18n::tc(lang, "View.Develop"),
-            )
-            .on_hover_text(crate::i18n::tc(lang, "View.DevelopTooltip"))
-            .clicked()
-        {
-            self.library.view_mode = AppViewMode::Develop;
-            self.layout_config.view_mode = AppViewMode::Develop;
-            self.layout_config.save();
-        }
-
+        self.render_view_mode_switch(ui);
         ui.separator();
 
         let is_develop = self.library.view_mode == AppViewMode::Develop;
@@ -794,5 +766,170 @@ impl RrawApp {
                     });
                 });
             });
+    }
+
+    pub(crate) fn set_view_mode(&mut self, mode: AppViewMode) {
+        self.library.view_mode = mode;
+        self.layout_config.view_mode = mode;
+        self.layout_config.save();
+    }
+
+    pub(crate) fn render_view_mode_switch(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+
+            let lang = self.lang();
+            let is_develop = self.library.view_mode == AppViewMode::Develop;
+
+            let mode_label = |text: &str, active: bool| {
+                let color = if active {
+                    egui::Color32::from_rgb(235, 238, 245)
+                } else {
+                    egui::Color32::from_rgb(130, 136, 148)
+                };
+                let mut rt = egui::RichText::new(text).color(color);
+                if active {
+                    rt = rt.strong();
+                }
+                egui::Label::new(rt).sense(egui::Sense::click())
+            };
+
+            if ui
+                .add(mode_label(crate::i18n::tc(lang, "View.Grid"), !is_develop))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::tc(lang, "View.GridTooltip"))
+                .clicked()
+            {
+                self.set_view_mode(AppViewMode::Grid);
+            }
+
+            let (rect, switch_resp) =
+                ui.allocate_exact_size(egui::vec2(34.0, 18.0), egui::Sense::click());
+            let switch_resp = switch_resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::tc(
+                    lang,
+                    if is_develop {
+                        "View.GridTooltip"
+                    } else {
+                        "View.DevelopTooltip"
+                    },
+                ));
+
+            if switch_resp.clicked() {
+                self.set_view_mode(if is_develop {
+                    AppViewMode::Grid
+                } else {
+                    AppViewMode::Develop
+                });
+            }
+
+            let rounding = rect.height() * 0.5;
+            let track_color = match (is_develop, switch_resp.hovered()) {
+                (true, true) => egui::Color32::from_rgb(65, 140, 235),
+                (true, false) => egui::Color32::from_rgb(45, 125, 220),
+                (false, true) => egui::Color32::from_rgb(72, 78, 92),
+                (false, false) => egui::Color32::from_rgb(56, 62, 74),
+            };
+            ui.painter().rect_filled(rect, rounding, track_color);
+            ui.painter().rect_stroke(
+                rect,
+                rounding,
+                egui::Stroke::new(1.0, egui::Color32::from_rgb(95, 102, 116)),
+                egui::StrokeKind::Inside,
+            );
+
+            let t = ui.ctx().animate_bool_responsive(switch_resp.id, is_develop);
+            let knob_radius = (rect.height() - 4.0) * 0.5;
+            let left_x = rect.min.x + knob_radius + 2.0;
+            let right_x = rect.max.x - knob_radius - 2.0;
+            let knob_x = egui::lerp(left_x..=right_x, t);
+            ui.painter().circle_filled(
+                egui::pos2(knob_x, rect.center().y),
+                knob_radius,
+                egui::Color32::WHITE,
+            );
+
+            if ui
+                .add(mode_label(
+                    crate::i18n::tc(lang, "View.Develop"),
+                    is_develop,
+                ))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::tc(lang, "View.DevelopTooltip"))
+                .clicked()
+            {
+                self.set_view_mode(AppViewMode::Develop);
+            }
+
+            rect
+        })
+        .inner
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_mode_switch_toggles_grid_and_develop_on_click() {
+        let mut app = RrawApp::new_headless();
+        app.set_view_mode(AppViewMode::Grid);
+
+        let ctx = egui::Context::default();
+        let run_frame = |app: &mut RrawApp, events: Vec<egui::Event>| -> egui::Rect {
+            let mut rect = egui::Rect::NOTHING;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 200.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    rect = app.render_view_mode_switch(ui);
+                },
+            );
+            out.textures_delta.clear();
+            rect
+        };
+
+        let switch_rect = run_frame(&mut app, vec![]);
+        let center = switch_rect.center();
+
+        let click_at = |app: &mut RrawApp, pos: egui::Pos2| {
+            run_frame(
+                app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+            run_frame(
+                app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        };
+
+        click_at(&mut app, center);
+        assert_eq!(app.library.view_mode, AppViewMode::Develop);
+        assert_eq!(app.layout_config.view_mode, AppViewMode::Develop);
+
+        click_at(&mut app, center);
+        assert_eq!(app.library.view_mode, AppViewMode::Grid);
+        assert_eq!(app.layout_config.view_mode, AppViewMode::Grid);
     }
 }
