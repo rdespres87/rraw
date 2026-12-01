@@ -697,7 +697,52 @@ impl RrawApp {
         }
 
         self.library.scroll_filmstrip_to_active = true;
+        self.library.scroll_grid_to_active = true;
         self.open_raw_file(&target);
+    }
+
+    /// Navigate the grid vertically by `row_delta` rows, optionally extending selection with `shift`.
+    pub fn navigate_grid_vertical(&mut self, row_delta: isize, shift: bool) {
+        let filtered: Vec<PathBuf> = self
+            .library
+            .directory_entries
+            .iter()
+            .filter(|p| self.matches_active_filter(p))
+            .cloned()
+            .collect();
+        if filtered.is_empty() {
+            return;
+        }
+        let cols = self.library.grid_cols.max(1);
+        let current_idx = self
+            .session
+            .loaded_photo
+            .as_ref()
+            .map(|p| &p.path)
+            .or(self.layout_config.last_open_photo.as_ref())
+            .and_then(|cp| filtered.iter().position(|p| p == cp))
+            .unwrap_or(0);
+        let new_idx = if row_delta < 0 {
+            let step = row_delta.unsigned_abs().saturating_mul(cols);
+            if current_idx >= step {
+                current_idx - step
+            } else {
+                return;
+            }
+        } else if row_delta > 0 {
+            let step = (row_delta as usize).saturating_mul(cols);
+            let target = current_idx.saturating_add(step);
+            if target < filtered.len() {
+                target
+            } else if current_idx / cols < (filtered.len() - 1) / cols {
+                filtered.len() - 1
+            } else {
+                return;
+            }
+        } else {
+            return;
+        };
+        self.navigate_to_filtered_index(new_idx, shift);
     }
 
     /// Navigates directly to an absolute index in the filtered filmstrip (e.g. 0 for Home, usize::MAX for End).
@@ -776,6 +821,7 @@ impl RrawApp {
     /// Decodes and loads a RAW file at `path`, utilizing in-memory MRU cache or async worker thread.
     pub fn open_raw_file(&mut self, path: &Path) {
         self.library.scroll_filmstrip_to_active = true;
+        self.library.scroll_grid_to_active = true;
         let abs_path = if path.is_absolute() {
             path.to_path_buf()
         } else {

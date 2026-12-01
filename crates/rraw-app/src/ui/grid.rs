@@ -82,7 +82,12 @@ impl RrawApp {
             return;
         }
 
-        let active_path = self.session.loaded_photo.as_ref().map(|p| p.path.clone());
+        let active_path = self
+            .session
+            .loaded_photo
+            .as_ref()
+            .map(|p| p.path.clone())
+            .or_else(|| self.layout_config.last_open_photo.clone());
         let mut actions = GridFrameActions::default();
 
         egui::ScrollArea::vertical()
@@ -95,8 +100,31 @@ impl RrawApp {
                 let cols = ((ui.available_width() + spacing) / (card_w + spacing))
                     .floor()
                     .max(1.0) as usize;
+                self.library.grid_cols = cols;
                 let total_rows = filtered_indices.len().div_ceil(cols);
                 let row_stride = card_h + spacing;
+
+                if self.library.scroll_grid_to_active {
+                    if let Some(ap) = active_path.as_deref() {
+                        if let Some(active_grid_idx) = filtered_indices
+                            .iter()
+                            .position(|&dir_idx| self.library.directory_entries[dir_idx] == ap)
+                        {
+                            let row = active_grid_idx / cols;
+                            let col = active_grid_idx % cols;
+                            let origin = ui.cursor().min;
+                            let card_min = origin
+                                + Vec2::new(
+                                    col as f32 * (card_w + spacing),
+                                    row as f32 * row_stride,
+                                );
+                            let target_rect =
+                                egui::Rect::from_min_size(card_min, Vec2::new(card_w, card_h));
+                            ui.scroll_to_rect(target_rect, None);
+                        }
+                    }
+                    self.library.scroll_grid_to_active = false;
+                }
 
                 let first_row = ((viewport.min.y / row_stride).floor() as isize)
                     .saturating_sub(1)
@@ -308,5 +336,88 @@ impl RrawApp {
             }
             self.library.last_selected_index = Some(grid_idx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Key;
+
+    #[test]
+    fn grid_arrow_up_and_down_navigate_by_row_and_clamp() {
+        let mut app = RrawApp::new_headless();
+        app.library.view_mode = AppViewMode::Grid;
+        app.library.grid_thumb_size = 180.0;
+        let dir = PathBuf::from("/tmp/rraw_grid_nav_test");
+        app.library.current_directory = Some(dir.clone());
+        app.library.directory_entries = (0..10)
+            .map(|i| dir.join(format!("photo_{i}.dng")))
+            .collect();
+        app.layout_config.last_open_photo = Some(app.library.directory_entries[1].clone());
+
+        let ctx = egui::Context::default();
+        let run_frame = |app: &mut RrawApp, ctx: &egui::Context, events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                app.handle_global_keyboard_shortcuts(ui);
+                app.render_lighttable_grid(ui);
+            });
+            out.textures_delta.clear();
+        };
+
+        run_frame(&mut app, &ctx, vec![]);
+        assert!(app.library.grid_cols >= 2);
+        let cols = app.library.grid_cols;
+
+        let down = vec![egui::Event::Key {
+            key: Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        run_frame(&mut app, &ctx, down);
+        assert_eq!(
+            app.layout_config.last_open_photo.as_ref(),
+            Some(&app.library.directory_entries[1 + cols])
+        );
+
+        let up = vec![egui::Event::Key {
+            key: Key::ArrowUp,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        run_frame(&mut app, &ctx, up.clone());
+        assert_eq!(
+            app.layout_config.last_open_photo.as_ref(),
+            Some(&app.library.directory_entries[1])
+        );
+
+        run_frame(&mut app, &ctx, up);
+        assert_eq!(
+            app.layout_config.last_open_photo.as_ref(),
+            Some(&app.library.directory_entries[1])
+        );
+
+        let enter = vec![egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        run_frame(&mut app, &ctx, enter);
+        assert_eq!(app.library.view_mode, AppViewMode::Develop);
+        assert_eq!(app.layout_config.view_mode, AppViewMode::Develop);
     }
 }

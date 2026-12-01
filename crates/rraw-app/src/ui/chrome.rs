@@ -48,21 +48,30 @@ impl RrawApp {
     }
 
     fn handle_navigation_shortcuts(&mut self, ui: &mut egui::Ui) {
-        let nav_prev =
-            ui.input(|i| i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp));
-        let nav_next = ui
-            .input(|i| i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown));
-        let nav_home = ui.input(|i| i.key_pressed(egui::Key::Home));
-        let nav_end = ui.input(|i| i.key_pressed(egui::Key::End));
+        let (nav_prev, nav_next, nav_up, nav_down, nav_home, nav_end, shift) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::PageUp),
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::PageDown),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::Home),
+                i.key_pressed(egui::Key::End),
+                i.modifiers.shift,
+            )
+        });
 
         if nav_prev {
-            self.navigate_relative(-1);
+            self.navigate_relative_with_shift(-1, shift);
         } else if nav_next {
-            self.navigate_relative(1);
+            self.navigate_relative_with_shift(1, shift);
+        } else if nav_up && self.library.view_mode == AppViewMode::Grid {
+            self.navigate_grid_vertical(-1, shift);
+        } else if nav_down && self.library.view_mode == AppViewMode::Grid {
+            self.navigate_grid_vertical(1, shift);
         } else if nav_home {
-            self.navigate_to_filtered_index(0, false);
+            self.navigate_to_filtered_index(0, shift);
         } else if nav_end {
-            self.navigate_to_filtered_index(usize::MAX, false);
+            self.navigate_to_filtered_index(usize::MAX, shift);
         }
     }
 
@@ -306,6 +315,23 @@ impl RrawApp {
                     AppViewMode::Develop => AppViewMode::Grid,
                 };
                 self.layout_config.view_mode = self.library.view_mode;
+                self.layout_config.save();
+            }
+            if self.library.view_mode == AppViewMode::Grid
+                && !self.export.show_export_dialog
+                && !self.export.show_shortcuts_dialog
+                && !self.export.show_about_dialog
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                if self.session.loaded_photo.is_none()
+                    && self.layout_config.last_open_photo.is_none()
+                {
+                    if let Some(path) = self.library.selected_photos.iter().next().cloned() {
+                        self.open_raw_file(&path);
+                    }
+                }
+                self.library.view_mode = AppViewMode::Develop;
+                self.layout_config.view_mode = AppViewMode::Develop;
                 self.layout_config.save();
             }
             if ui.input(|i| i.key_pressed(egui::Key::F)) {

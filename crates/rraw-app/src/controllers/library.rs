@@ -65,6 +65,10 @@ pub struct LibraryController {
     pub last_dir_poll: std::time::Instant,
     /// Whether to scroll the bottom filmstrip so the active thumbnail card is brought into view.
     pub scroll_filmstrip_to_active: bool,
+    /// Number of columns currently displayed in the Lighttable Grid.
+    pub grid_cols: usize,
+    /// Whether to scroll the Lighttable Grid so the active thumbnail card is brought into view.
+    pub scroll_grid_to_active: bool,
     /// Centralized rebuildable SQLite library index (`library.db`).
     pub global_library: Option<GlobalLibraryDb>,
     /// Optional override path for `library.db` (used by headless tests to avoid touching user data).
@@ -122,6 +126,8 @@ impl LibraryController {
             exif_search_query: String::new(),
             last_dir_poll: std::time::Instant::now(),
             scroll_filmstrip_to_active: false,
+            grid_cols: 1,
+            scroll_grid_to_active: false,
             global_library: None,
             custom_library_db_path: None,
             session_read_only: false,
