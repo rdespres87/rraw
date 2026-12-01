@@ -1,0 +1,532 @@
+use rraw_color::{apply_agx_edr, apply_opendrt, DisplayTransform, SoftProofResult};
+
+use super::super::masks::eval_all_mask_adjustments_with_brush_grids;
+use super::{clip_saturated_sensor_highlights, PreparedGradingFrame};
+
+impl<'a> PreparedGradingFrame<'a> {
+    #[inline]
+    #[must_use]
+    fn sample_geometry_and_vignette(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        identity_xy: Option<(usize, usize)>,
+    ) -> (usize, f32, f32, f32, f32, f32) {
+        let geom = &self.geometry;
+        let max_sample_idx = self.effective_samples().len().saturating_sub(1);
+        let compute_vignette = |kx: f32, ky: f32| -> f32 {
+            if geom.v_gain > 1e-4 {
+                let norm_r2 = (kx * kx + ky * ky) / geom.max_radius_sq;
+                1.0 + geom.v_gain * norm_r2 + (geom.v_gain * 0.4) * (norm_r2 * norm_r2)
+            } else {
+                1.0
+            }
+        };
+
+        if let Some((ix, iy)) = identity_xy {
+            let s_idx = (iy * geom.preview_w + ix).min(max_sample_idx);
+            let v = compute_vignette(ix as f32 - geom.cx, iy as f32 - geom.cy);
+            let un = (ix as f32 + 0.5) / (geom.preview_w.max(1) as f32);
+            let vn = (iy as f32 + 0.5) / (geom.preview_h.max(1) as f32);
+            return (s_idx, v, un, vn, un, vn);
+        }
+
+        let (kx, ky, src_x, src_y) = geom.map_output_xy_to_source_xy(orig_x, orig_y);
+        let sx =
+            (src_x.round() as isize).clamp(0, geom.preview_w.saturating_sub(1) as isize) as usize;
+        let sy =
+            (src_y.round() as isize).clamp(0, geom.preview_h.saturating_sub(1) as isize) as usize;
+        let s_idx = (sy * geom.preview_w + sx).min(max_sample_idx);
+        let v = compute_vignette(kx, ky);
+        let inv_w = 1.0 / (geom.preview_w.max(1) as f32);
+        let inv_h = 1.0 / (geom.preview_h.max(1) as f32);
+        let un = (orig_x * inv_w).clamp(0.0, 1.0);
+        let vn = (orig_y * inv_h).clamp(0.0, 1.0);
+        let src_u = (src_x * inv_w).clamp(0.0, 1.0);
+        let src_v = (src_y * inv_h).clamp(0.0, 1.0);
+        (s_idx, v, un, vn, src_u, src_v)
+    }
+
+    #[inline]
+    #[must_use]
+    fn evaluate_pre_stage5_from_sample(&self, sample_idx: usize, v_mult: f32) -> [f32; 3] {
+        let u = &self.uniforms;
+        let sample = self
+            .effective_samples()
+            .get(sample_idx)
+            .copied()
+            .unwrap_or([0.0; 3]);
+        let [mean_r, mean_g, mean_b] = clip_saturated_sensor_highlights(sample, u.eff_wb);
+        let mut r_s =
+            (u.combined_mat[0] * mean_r + u.combined_mat[1] * mean_g + u.combined_mat[2] * mean_b)
+                .max(0.0)
+                * v_mult;
+        let mut g_s =
+            (u.combined_mat[3] * mean_r + u.combined_mat[4] * mean_g + u.combined_mat[5] * mean_b)
+                .max(0.0)
+                * v_mult;
+        let mut b_s =
+            (u.combined_mat[6] * mean_r + u.combined_mat[7] * mean_g + u.combined_mat[8] * mean_b)
+                .max(0.0)
+                * v_mult;
+
+        if let Some(gains) = self.smart_lighting_map() {
+            let sl_idx = sample_idx.min(gains.len().saturating_sub(1));
+            let g = gains[sl_idx];
+            r_s *= g;
+            g_s *= g;
+            b_s *= g;
+        }
+
+        if u.has_tonal_adjustment {
+            let lum = 0.2126 * r_s + 0.7152 * g_s + 0.0722 * b_s;
+            let y_norm = lum / (lum + 0.18);
+            let shadow_shift = (self.grading.tone.shadows / 100.0) * 2.5 * (1.0 - y_norm).powi(2);
+            let highlight_shift = (self.grading.tone.highlights / 100.0) * 2.5 * y_norm.powi(2);
+            let blacks_shift = (self.grading.tone.blacks / 100.0) * 1.5 * (1.0 - y_norm).powi(4);
+            let tone_gain = 2.0_f32.powf(shadow_shift + highlight_shift + blacks_shift);
+            [
+                (r_s * tone_gain).max(0.0),
+                (g_s * tone_gain).max(0.0),
+                (b_s * tone_gain).max(0.0),
+            ]
+        } else {
+            [r_s, g_s, b_s]
+        }
+    }
+
+    /// Bilinearly samples the pre-Stage-5 linear buffer at a normalized UV coordinate.
+    #[must_use]
+    fn sample_pre_stage5_bilinear_uv(&self, uv: [f32; 2]) -> [f32; 3] {
+        let w = self.geometry.preview_w;
+        let h = self.geometry.preview_h;
+        if w == 0 || h == 0 {
+            return [0.0; 3];
+        }
+        let u = uv[0].clamp(0.0, 1.0);
+        let v = uv[1].clamp(0.0, 1.0);
+        let fx = (u * w as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+        let fy = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+        let x0 = fx.floor() as usize;
+        let y0 = fy.floor() as usize;
+        let x1 = (x0 + 1).min(w - 1);
+        let y1 = (y0 + 1).min(h - 1);
+        let tx = fx - x0 as f32;
+        let ty = fy - y0 as f32;
+        let c00 = self.evaluate_pre_stage5_linear(x0, y0);
+        let c10 = self.evaluate_pre_stage5_linear(x1, y0);
+        let c01 = self.evaluate_pre_stage5_linear(x0, y1);
+        let c11 = self.evaluate_pre_stage5_linear(x1, y1);
+        let mut out = [0.0_f32; 3];
+        for c in 0..3 {
+            let top = c00[c] + (c10[c] - c00[c]) * tx;
+            let bot = c01[c] + (c11[c] - c01[c]) * tx;
+            out[c] = top + (bot - top) * ty;
+        }
+        out
+    }
+
+    /// Evaluates enabled spot heal/clone patches matching `spot_heal.wgsl`.
+    #[must_use]
+    fn evaluate_pre_stage5_with_spots(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        base_rgb: [f32; 3],
+    ) -> [f32; 3] {
+        let pw = self.geometry.preview_w;
+        let ph = self.geometry.preview_h;
+        if self.grading.masks.spots.is_empty()
+            || !self.grading.masks.spots.iter().any(|s| s.enabled)
+            || pw == 0
+            || ph == 0
+        {
+            return base_rgb;
+        }
+        let u = (orig_x + 0.5) / pw as f32;
+        let v = (orig_y + 0.5) / ph as f32;
+        let aspect = pw as f32 / (ph as f32).max(1.0);
+        let mut color = base_rgb;
+        for spot in self
+            .grading
+            .masks
+            .spots
+            .iter()
+            .filter(|s| s.enabled)
+            .take(64)
+        {
+            let dx = (u - spot.target_uv[0]) * aspect;
+            let dy = v - spot.target_uv[1];
+            let dist = dx.hypot(dy);
+            if dist < spot.radius && spot.radius > 1e-5 {
+                let r_inner = spot.radius * (1.0 - spot.feather.clamp(0.0, 1.0));
+                let w = if dist <= r_inner {
+                    1.0
+                } else {
+                    let t =
+                        ((spot.radius - dist) / (spot.radius - r_inner).max(1e-5)).clamp(0.0, 1.0);
+                    t * t * (3.0 - 2.0 * t)
+                };
+                let src_uv = [
+                    (spot.source_uv[0] + u - spot.target_uv[0]).clamp(0.0, 1.0),
+                    (spot.source_uv[1] + v - spot.target_uv[1]).clamp(0.0, 1.0),
+                ];
+                let src_rgb = self.sample_pre_stage5_bilinear_uv(src_uv);
+                match spot.mode {
+                    rraw_core::SpotMode::Clone => {
+                        for c in 0..3 {
+                            color[c] = color[c] * (1.0 - w) + src_rgb[c] * w;
+                        }
+                    }
+                    rraw_core::SpotMode::Heal => {
+                        let r_ring = (spot.radius * 1.15).min(0.49);
+                        let mut tgt_mean = [0.0_f32; 3];
+                        let mut src_mean = [0.0_f32; 3];
+                        for k in 0..8 {
+                            let ang = k as f32 * std::f32::consts::FRAC_PI_4;
+                            let rdx = ang.cos() * r_ring / aspect;
+                            let rdy = ang.sin() * r_ring;
+                            let tgt_uv = [
+                                (spot.target_uv[0] + rdx).clamp(0.0, 1.0),
+                                (spot.target_uv[1] + rdy).clamp(0.0, 1.0),
+                            ];
+                            let suv = [
+                                (spot.source_uv[0] + rdx).clamp(0.0, 1.0),
+                                (spot.source_uv[1] + rdy).clamp(0.0, 1.0),
+                            ];
+                            let tgt = self.sample_pre_stage5_bilinear_uv(tgt_uv);
+                            let src = self.sample_pre_stage5_bilinear_uv(suv);
+                            for c in 0..3 {
+                                tgt_mean[c] += tgt[c] * 0.125;
+                                src_mean[c] += src[c] * 0.125;
+                            }
+                        }
+                        for c in 0..3 {
+                            let raw_gain = tgt_mean[c] / src_mean[c].max(1e-4);
+                            let gain = if raw_gain.is_finite() {
+                                raw_gain.clamp(0.25, 4.0)
+                            } else {
+                                1.0
+                            };
+                            color[c] = color[c] * (1.0 - w) + (src_rgb[c] * gain) * w;
+                        }
+                    }
+                }
+            }
+        }
+        [color[0].max(0.0), color[1].max(0.0), color[2].max(0.0)]
+    }
+
+    /// Evaluates the pre-Stage-5 linear RGB value at `(px, py)` including optical lens distortion,
+    /// radial vignetting, geometric warp (rotation, flip, keystone), white balance, exposure,
+    /// camera-to-sRGB matrix, Smart Lighting gain map, and shadows/highlights/blacks tonal shift.
+    #[inline]
+    #[must_use]
+    pub fn evaluate_pre_stage5_linear(&self, px: usize, py: usize) -> [f32; 3] {
+        let identity_xy = self.geometry.is_identity_geom_base.then_some((px, py));
+        let (sample_idx, v_mult, _, _, _, _) =
+            self.sample_geometry_and_vignette(px as f32, py as f32, identity_xy);
+        self.evaluate_pre_stage5_from_sample(sample_idx, v_mult)
+    }
+
+    /// Returns the base preview width in pixels.
+    #[inline]
+    #[must_use]
+    pub const fn preview_w(&self) -> usize {
+        self.geometry.preview_w
+    }
+
+    /// Returns the base preview height in pixels.
+    #[inline]
+    #[must_use]
+    pub const fn preview_h(&self) -> usize {
+        self.geometry.preview_h
+    }
+
+    /// Returns true if the frame has identity geometry (no rotation, distortion, keystone, flip, or auto-zoom).
+    #[inline]
+    #[must_use]
+    pub const fn is_identity_geom_base(&self) -> bool {
+        self.geometry.is_identity_geom_base
+    }
+
+    /// Evaluates the pre-Stage-6 linear ACEScg RGB value `(r, g, b)` and normalized coordinates `(u, v)`.
+    #[inline]
+    #[must_use]
+    fn evaluate_pre_stage6_acescg(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        identity_xy: Option<(usize, usize)>,
+    ) -> ([f32; 3], f32, f32, f32, f32) {
+        let u = &self.uniforms;
+        let (sample_idx, v_mult, u_norm, v_norm, src_u, src_v) =
+            self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
+        let base_toned = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
+        let [r_toned, g_toned, b_toned] =
+            self.evaluate_pre_stage5_with_spots(orig_x, orig_y, base_toned);
+        let [r_cb, g_cb, b_cb] = if !self.grading.color.color_balance.is_neutral() {
+            let [r, g, b] = rraw_core::apply_color_balance_acescg(
+                [r_toned, g_toned, b_toned],
+                &self.grading.color.color_balance,
+            );
+            [r.max(0.0), g.max(0.0), b.max(0.0)]
+        } else {
+            [r_toned, g_toned, b_toned]
+        };
+
+        let (r_curved, g_curved, b_curved) = if u.has_curves {
+            let c = rraw_color::curves::apply_tone_curves_lut(
+                glam::Vec3::new(r_cb, g_cb, b_cb),
+                &self.buffers.curves_lut,
+            );
+            (c.x, c.y, c.z)
+        } else {
+            (r_cb, g_cb, b_cb)
+        };
+
+        let (r_lut, g_lut, b_lut) = if let Some(clut) = &self.grading.custom_clut {
+            let out = clut
+                .lut
+                .sample_tetrahedral(glam::Vec3::new(r_curved, g_curved, b_curved));
+            let w = clut.strength.clamp(0.0, 1.0);
+            (
+                r_curved * (1.0 - w) + out.x * w,
+                g_curved * (1.0 - w) + out.y * w,
+                b_curved * (1.0 - w) + out.z * w,
+            )
+        } else {
+            (r_curved, g_curved, b_curved)
+        };
+
+        ([r_lut, g_lut, b_lut], u_norm, v_norm, src_u, src_v)
+    }
+
+    /// Samples the pre-Stage-6 linear ACEScg RGB value at normalized coordinates `(u_norm, v_norm)` in `[0, 1]`.
+    #[must_use]
+    pub fn sample_pre_stage6_acescg(&self, u_norm: f32, v_norm: f32) -> [f32; 3] {
+        let u = u_norm.clamp(0.0, 1.0);
+        let v = v_norm.clamp(0.0, 1.0);
+        let orig_x = u * (self.geometry.preview_w.saturating_sub(1)) as f32;
+        let orig_y = v * (self.geometry.preview_h.saturating_sub(1)) as f32;
+        self.evaluate_pre_stage6_acescg(orig_x, orig_y, None).0
+    }
+
+    /// Evaluates the full per-pixel optical, tonal, curve, 3D LUT, local mask, DRT, and soft-proofing chain.
+    ///
+    /// Returns `([r_post, g_post, b_post], soft_proof_result, u_norm, v_norm)` prior to display OETF quantization.
+    #[inline]
+    #[must_use]
+    pub fn evaluate_pixel(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        identity_xy: Option<(usize, usize)>,
+    ) -> ([f32; 3], SoftProofResult, f32, f32) {
+        let geom = &self.geometry;
+        let u = &self.uniforms;
+        let ([r_lut, g_lut, b_lut], u_norm, v_norm, src_u, src_v) =
+            self.evaluate_pre_stage6_acescg(orig_x, orig_y, identity_xy);
+
+        let (sem_ev, sem_contrast, sem_sat, sem_temp) = if !self.grading.masks.is_empty() {
+            eval_all_mask_adjustments_with_brush_grids(
+                &self.base.semantic_masks,
+                &self.grading.masks.semantic_masks,
+                &self.grading.masks.local_masks,
+                &self.buffers.brush_grids,
+                (src_u, src_v),
+                (u_norm, v_norm),
+                [r_lut, g_lut, b_lut],
+            )
+        } else {
+            (0.0, 0.0, 0.0, 0.0)
+        };
+
+        let (r_sem, g_sem, b_sem) = if sem_ev.abs() > 1e-4 || sem_temp.abs() > 1e-3 {
+            let g_ev = 2.0_f32.powf(sem_ev);
+            let r_t = (1.0 + sem_temp * 0.004).max(0.1);
+            let b_t = (1.0 - sem_temp * 0.004).max(0.1);
+            (
+                (r_lut * g_ev * r_t).max(0.0),
+                (g_lut * g_ev).max(0.0),
+                (b_lut * g_ev * b_t).max(0.0),
+            )
+        } else {
+            (r_lut, g_lut, b_lut)
+        };
+
+        let (r_drt, g_drt, b_drt) = match self.grading.color.display_transform {
+            DisplayTransform::AgX => (
+                apply_agx_edr(r_sem, 1.0),
+                apply_agx_edr(g_sem, 1.0),
+                apply_agx_edr(b_sem, 1.0),
+            ),
+            DisplayTransform::OpenDrt => (
+                apply_opendrt(r_sem, 1.0),
+                apply_opendrt(g_sem, 1.0),
+                apply_opendrt(b_sem, 1.0),
+            ),
+        };
+
+        let eff_factor =
+            (u.base_contrast_factor * (1.0 + (sem_contrast / 100.0).clamp(-0.8, 2.0))).max(0.05);
+        let r_c = ((r_drt - 0.18) * eff_factor + 0.18).max(0.0);
+        let g_c = ((g_drt - 0.18) * eff_factor + 0.18).max(0.0);
+        let b_c = ((b_drt - 0.18) * eff_factor + 0.18).max(0.0);
+
+        let lum_c = 0.2126 * r_c + 0.7152 * g_c + 0.0722 * b_c;
+        let max_val = r_c.max(g_c).max(b_c);
+        let min_val = r_c.min(g_c).min(b_c);
+        let current_sat = if max_val > 1e-4 {
+            (max_val - min_val) / max_val
+        } else {
+            0.0
+        };
+        let vib_weight = (1.0 - current_sat).clamp(0.0, 1.0);
+        let eff_sat = ((1.0 + u.user_sat + (sem_sat / 100.0))
+            * (1.0 + (u.base_vibrance + u.user_vibrance) * vib_weight))
+            .max(0.0);
+
+        let r_s = lum_c + (r_c - lum_c) * eff_sat;
+        let g_s = lum_c + (g_c - lum_c) * eff_sat;
+        let b_s = lum_c + (b_c - lum_c) * eff_sat;
+
+        let (r_s, g_s, b_s) = if u.has_creative_vignette {
+            let u_rel = (orig_x - geom.cx) / geom.cx.max(1.0);
+            let v_rel = (orig_y - geom.cy) / geom.cy.max(1.0);
+            let r_ellip = (u_rel * u_rel + v_rel * v_rel).sqrt();
+            let r_circ = ((orig_x - geom.cx).powi(2) + (orig_y - geom.cy).powi(2)).sqrt()
+                / geom.cx.min(geom.cy).max(1.0);
+            let r_rect = u_rel.abs().max(v_rel.abs());
+            let r_dist = if u.cv_round > 0.0 {
+                r_ellip * (1.0 - u.cv_round) + r_circ * u.cv_round
+            } else {
+                r_ellip * (1.0 + u.cv_round) + r_rect * (-u.cv_round)
+            };
+            let t = ((r_dist - u.cv_mid) / (u.cv_feather.max(0.05) * 1.2)).clamp(0.0, 1.0);
+            let smooth_t = t * t * (3.0 - 2.0 * t);
+            let cv_mult = (1.0 + u.cv_amt * smooth_t).max(0.0);
+            (r_s * cv_mult, g_s * cv_mult, b_s * cv_mult)
+        } else {
+            (r_s, g_s, b_s)
+        };
+
+        let sp_res = rraw_color::evaluate_soft_proof(
+            glam::Vec3::new(r_s, g_s, b_s),
+            &self.grading.soft_proof,
+        );
+
+        let rgb_post = if self.grading.soft_proof.enabled {
+            [
+                sp_res.proofed_rgb.x,
+                sp_res.proofed_rgb.y,
+                sp_res.proofed_rgb.z,
+            ]
+        } else {
+            [r_s.max(0.0), g_s.max(0.0), b_s.max(0.0)]
+        };
+
+        (rgb_post, sp_res, u_norm, v_norm)
+    }
+
+    /// Applies the display toe and gamma 2.2 OETF in floating point `[0.0, 1.0]`.
+    #[inline]
+    #[must_use]
+    pub fn map_display_oetf(x: f32) -> f32 {
+        let clamped = x.clamp(0.0, 1.0);
+        let toe = if clamped < 0.35 {
+            clamped.powf(1.08)
+        } else {
+            clamped
+        };
+        toe.powf(1.0 / 2.2)
+    }
+
+    /// Quantizes a single post-DRT linear channel to 8-bit display space.
+    #[inline]
+    #[must_use]
+    pub fn to_u8_fast(x: f32) -> u8 {
+        (Self::map_display_oetf(x) * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+    }
+
+    /// Converts post-DRT `[r_post, g_post, b_post]` to 8-bit display RGB `[u8; 3]`, honoring monochrome luminance mixing.
+    #[inline]
+    #[must_use]
+    pub fn quantize_display_u8(&self, rgb_post: [f32; 3]) -> [u8; 3] {
+        let ur = Self::to_u8_fast(rgb_post[0]);
+        let ug = Self::to_u8_fast(rgb_post[1]);
+        let ub = Self::to_u8_fast(rgb_post[2]);
+        if self.grading.color.is_monochrome {
+            let lum_val = ((ur as u32 * 54 + ug as u32 * 183 + ub as u32 * 19) >> 8) as u8;
+            [lum_val, lum_val, lum_val]
+        } else {
+            [ur, ug, ub]
+        }
+    }
+
+    /// Converts post-DRT `[r_post, g_post, b_post]` to 16-bit display RGB `[u16; 3]`, honoring monochrome luminance mixing.
+    #[inline]
+    #[must_use]
+    pub fn quantize_display_u16(&self, rgb_post: [f32; 3]) -> [u16; 3] {
+        let fr = Self::map_display_oetf(rgb_post[0]);
+        let fg = Self::map_display_oetf(rgb_post[1]);
+        let fb = Self::map_display_oetf(rgb_post[2]);
+        let [mr, mg, mb] = if self.grading.color.is_monochrome {
+            let lum_val = (fr * 54.0 + fg * 183.0 + fb * 19.0) / 256.0;
+            [lum_val, lum_val, lum_val]
+        } else {
+            [fr, fg, fb]
+        };
+        [
+            (mr * 65535.0).clamp(0.0, 65535.0).round() as u16,
+            (mg * 65535.0).clamp(0.0, 65535.0).round() as u16,
+            (mb * 65535.0).clamp(0.0, 65535.0).round() as u16,
+        ]
+    }
+}
+
+/// Applies Apple Neural Engine / CoreML structure-preserving luminance denoising to linear RGB samples.
+pub(super) fn apply_ane_neural_denoise_rgb(
+    samples: &mut [[f32; 3]],
+    width: usize,
+    height: usize,
+    strength: f32,
+) {
+    if width == 0
+        || height == 0
+        || samples.is_empty()
+        || samples.len() != width.saturating_mul(height)
+        || strength <= 1e-4
+    {
+        return;
+    }
+    let count = samples.len();
+    let mut luma = Vec::with_capacity(count);
+    for &[r, g, b] in samples.iter() {
+        let r_v = if r.is_finite() { r.max(0.0) } else { 0.0 };
+        let g_v = if g.is_finite() { g.max(0.0) } else { 0.0 };
+        let b_v = if b.is_finite() { b.max(0.0) } else { 0.0 };
+        luma.push(0.2126 * r_v + 0.7152 * g_v + 0.0722 * b_v);
+    }
+
+    let engine = rraw_coreml::CoreMlEngine::new();
+    if let Ok(denoised_luma) = engine.run_tile_denoise(&luma, width, height) {
+        for (i, sample) in samples.iter_mut().enumerate() {
+            if let Some(&dl) = denoised_luma.get(i) {
+                let orig_l = luma[i];
+                if orig_l > 1e-5 {
+                    let target_l = (orig_l + (dl - orig_l) * strength).max(0.0);
+                    let scale = target_l / orig_l;
+                    sample[0] = (sample[0] * scale).max(0.0);
+                    sample[1] = (sample[1] * scale).max(0.0);
+                    sample[2] = (sample[2] * scale).max(0.0);
+                } else {
+                    let diff = (dl - orig_l) * strength;
+                    sample[0] = (sample[0] + diff).max(0.0);
+                    sample[1] = (sample[1] + diff).max(0.0);
+                    sample[2] = (sample[2] + diff).max(0.0);
+                }
+            }
+        }
+    }
+}
