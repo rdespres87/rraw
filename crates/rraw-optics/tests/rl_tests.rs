@@ -388,3 +388,42 @@ fn test_rl_moderate_gradient_smoothstep_regularization() {
         assert!(v.is_finite() && v >= 0.0);
     }
 }
+
+#[test]
+fn test_rl_edge_and_ramp_regularization_branches() {
+    let w: u32 = 24;
+    let h: u32 = 24;
+    let mut img = vec![0.05_f32; (w * h * 3) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) * 3) as usize;
+            let val = if x >= 12 { 0.85 } else { 0.05 };
+            img[idx] = val;
+            img[idx + 1] = val;
+            img[idx + 2] = val;
+            if y >= 12 {
+                let ramp = 0.05 + x as f32 * 0.015;
+                img[idx] = ramp;
+                img[idx + 1] = ramp;
+                img[idx + 2] = ramp;
+            }
+        }
+    }
+    let Ok(np) = NoiseProfile::new([0.0005; 3], [0.0002; 3], NoiseProfileSource::CameraTable)
+    else {
+        return;
+    };
+    let params = RichardsonLucyParams {
+        iterations: 3,
+        epsilon: 1e-6,
+        base_psf_sigma: 1.0,
+        deringing_threshold: 0.05,
+        noise_profile: np,
+    };
+    let out = execute_richardson_lucy(&img, w, h, &params);
+    assert_eq!(out.len(), (w * h * 3) as usize);
+    for v in &out {
+        assert!(v.is_finite());
+        assert!(*v >= 0.0);
+    }
+}

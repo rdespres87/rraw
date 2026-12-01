@@ -350,3 +350,64 @@ fn test_extract_camf_raw_to_srgb_synthetic() {
     );
     assert!(mat.is_some());
 }
+
+#[test]
+fn test_decode_true2_plane_nonzero_diffs_and_quattro() -> Result<(), Box<dyn std::error::Error>> {
+    let mut tree = HuffTree::new();
+    tree.insert(1, 0b0, 2)?;
+    let data = [0b0100_0100u8, 0x00];
+    let plane = decode_true2_plane(&data, 2, 2, 100, &tree)?;
+    assert_eq!(plane.len(), 4);
+    assert_eq!(BitReader::new(&[0]).read_bits(0)?, 0);
+    assert!(BitReader::new(&[0]).read_bits(33).is_err());
+
+    let pixels = vec![[200u16, 200, 200]; 100];
+    let rgb = calibrate_foveon_to_linear_srgb(&pixels, 10, 10, None, true)?;
+    assert_eq!(rgb.width(), 10);
+
+    // Format 5 stride & truncation errors
+    let sec_short = vec![0u8; 28 + 2048];
+    assert!(decode_x3f_uncompressed_10bit(&sec_short, 4, 4, 4).is_err());
+    assert!(decode_x3f_uncompressed_10bit(&sec_short, 4, 4, 0).is_err());
+
+    // parse_true2_header truncation & >64 entries errors
+    let trunc_hdr = vec![0u8; 8];
+    assert!(parse_true2_header(&trunc_hdr, 0, false).is_err());
+    let mut big_hdr = vec![0u8; 8 + 66 * 2];
+    for i in 0..66 {
+        big_hdr[8 + i * 2] = 1;
+        big_hdr[8 + i * 2 + 1] = 0;
+    }
+    assert!(parse_true2_header(&big_hdr, 0, false).is_err());
+
+    // Minimal valid TRUE-II (Format 30) and Quattro (Format 35) section payloads
+    let mut t2_sec = vec![0u8; 28];
+    for s in [100_u16, 100, 100, 0] {
+        t2_sec.extend_from_slice(&s.to_le_bytes());
+    }
+    t2_sec.extend_from_slice(&[1, 0, 0, 0]); // 1-bit '0' -> diff_len 0, terminator
+    for _ in 0..3 {
+        t2_sec.extend_from_slice(&16_u32.to_le_bytes()); // plane_size = 16
+    }
+    t2_sec.resize(t2_sec.len() + 48, 0);
+    let t2_out = decode_x3f_true2(&t2_sec, 4, 4, false)?;
+    assert_eq!(t2_out.len(), 16);
+
+    let mut q_sec = vec![0u8; 28];
+    for (cw, ch) in [(2_u16, 2_u16), (2, 2), (4, 4)] {
+        q_sec.extend_from_slice(&cw.to_le_bytes());
+        q_sec.extend_from_slice(&ch.to_le_bytes());
+    }
+    for s in [100_u16, 100, 100, 0] {
+        q_sec.extend_from_slice(&s.to_le_bytes());
+    }
+    q_sec.extend_from_slice(&[1, 0, 0, 0]); // Huffman
+    q_sec.extend_from_slice(&0_u32.to_le_bytes()); // quattro extra u32
+    for _ in 0..3 {
+        q_sec.extend_from_slice(&16_u32.to_le_bytes());
+    }
+    q_sec.resize(q_sec.len() + 48, 0);
+    let (qw, qh, q_out) = decode_x3f_quattro(&q_sec, 4, 4)?;
+    assert_eq!((qw, qh, q_out.len()), (4, 4, 16));
+    Ok(())
+}
