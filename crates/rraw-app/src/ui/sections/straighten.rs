@@ -39,7 +39,10 @@ pub fn render(
     }
 
     ui.horizontal(|ui| {
-        let btn_w = ((ui.available_width() - 8.0) / 3.0).floor().max(40.0);
+        let spacing = ui.spacing().item_spacing.x;
+        let btn_w = ((ui.available_width() - 2.0 * spacing) / 3.0)
+            .floor()
+            .max(40.0);
         if ui
             .add_sized(
                 [btn_w, 22.0],

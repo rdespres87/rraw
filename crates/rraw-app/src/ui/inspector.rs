@@ -787,3 +787,51 @@ impl RrawApp {
         }
     }
 }
+
+#[cfg(test)]
+mod panel_width_tests {
+    use super::*;
+    use crate::i18n::Language;
+
+    #[test]
+    fn darkroom_panel_width_stays_fixed_across_all_families_in_french() {
+        let mut app = RrawApp::new_headless();
+        app.layout_config.language = Language::Fr;
+
+        let families = [
+            ToolFamily::All,
+            ToolFamily::Light,
+            ToolFamily::Color,
+            ToolFamily::Detail,
+            ToolFamily::Geometry,
+            ToolFamily::LocalMasks,
+        ];
+
+        for family in families {
+            app.set_active_tool_family(family);
+
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                ..Default::default()
+            };
+
+            let mut panel_w = 0.0f32;
+            for _ in 0..2 {
+                let mut full = ctx.run_ui(raw.clone(), |ui| {
+                    app.render_darkroom_panel(ui);
+                    panel_w = 1280.0 - ui.available_width();
+                });
+                full.textures_delta.clear();
+            }
+
+            assert!(
+                (panel_w - 360.0).abs() <= 0.5,
+                "panel shifted to {panel_w} in {family:?}"
+            );
+        }
+    }
+}
