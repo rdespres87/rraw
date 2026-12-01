@@ -347,6 +347,7 @@ impl RrawApp {
         self.apply_card_context_actions(ui.ctx(), actions.context);
         if let Some((path, new_r)) = actions.star_change {
             self.set_photo_rating_for_path(&path, new_r);
+            self.prune_selection_to_active_filter();
         }
         for path in actions.thumbs_to_request {
             self.request_thumbnail(path);
@@ -403,20 +404,27 @@ impl RrawApp {
         if actions.clear_selection {
             self.library.selected_photos.clear();
         }
+        let mut metadata_changed = false;
         if let Some((path, rating)) = actions.set_rating {
             for target in self.card_action_targets(&path) {
                 self.set_photo_rating_for_path(&target, rating);
             }
+            metadata_changed = true;
         }
         if let Some((path, pick)) = actions.set_pick {
             for target in self.card_action_targets(&path) {
                 self.set_photo_pick_for_path(&target, pick);
             }
+            metadata_changed = true;
         }
         if let Some((path, label)) = actions.set_label {
             for target in self.card_action_targets(&path) {
                 self.set_photo_label_for_path(&target, label);
             }
+            metadata_changed = true;
+        }
+        if metadata_changed {
+            self.prune_selection_to_active_filter();
         }
     }
 

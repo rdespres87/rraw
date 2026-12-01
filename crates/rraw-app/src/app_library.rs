@@ -612,6 +612,35 @@ impl RrawApp {
         }
     }
 
+    /// Returns the nearest remaining filtered entry after `current` (falling back to the
+    /// closest preceding filtered entry, or `first_filtered_entry` if `current` is absent).
+    #[must_use]
+    pub fn next_filtered_entry_after(&self, current: &Path) -> Option<PathBuf> {
+        let Some(pos) = self
+            .library
+            .directory_entries
+            .iter()
+            .position(|p| p == current)
+        else {
+            return self.first_filtered_entry();
+        };
+        let entries = &self.library.directory_entries;
+        entries
+            .get(pos + 1..)
+            .unwrap_or_default()
+            .iter()
+            .find(|p| self.matches_active_filter(p))
+            .or_else(|| {
+                entries
+                    .get(..pos)
+                    .unwrap_or_default()
+                    .iter()
+                    .rev()
+                    .find(|p| self.matches_active_filter(p))
+            })
+            .cloned()
+    }
+
     /// Returns the first photo in `directory_entries` that satisfies active filmstrip filters.
     #[must_use]
     pub fn first_filtered_entry(&self) -> Option<PathBuf> {

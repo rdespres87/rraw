@@ -143,6 +143,7 @@ impl RrawApp {
         self.apply_card_context_actions(ui.ctx(), actions.context);
         if let Some((path, r)) = actions.star_change {
             self.set_photo_rating_for_path(&path, r);
+            self.prune_selection_to_active_filter();
         }
         if let Some(path) = actions.file_to_open {
             self.open_raw_file(&path);

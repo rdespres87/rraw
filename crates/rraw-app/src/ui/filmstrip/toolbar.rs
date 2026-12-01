@@ -239,9 +239,14 @@ impl RrawApp {
         for p in to_remove {
             self.library.selected_photos.remove(&p);
         }
-        if let Some(loaded) = &self.session.loaded_photo {
-            if !self.matches_active_filter(&loaded.path) {
-                self.open_first_filtered_or_clear();
+        if let Some(loaded_path) = self.session.loaded_photo.as_ref().map(|p| p.path.clone()) {
+            if !self.matches_active_filter(&loaded_path) {
+                if let Some(next) = self.next_filtered_entry_after(&loaded_path) {
+                    self.open_raw_file(&next);
+                    self.library.scroll_filmstrip_to_active = true;
+                } else {
+                    self.clear_loaded_photo();
+                }
             }
         } else if !self.workers.is_decoding {
             self.open_first_filtered_or_clear();

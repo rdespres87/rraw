@@ -210,3 +210,71 @@ fn test_open_first_filtered_or_clear_clears_when_filter_matches_none() {
     app.open_first_filtered_or_clear();
     assert!(app.session.loaded_photo.is_none());
 }
+
+#[test]
+fn test_prune_selection_advances_to_next_filtered_entry_when_current_filtered_out() {
+    let mut app = RrawApp::new_headless();
+    let a = PathBuf::from("photo_a.DNG");
+    let b = PathBuf::from("photo_b.DNG");
+    let c = PathBuf::from("photo_c.DNG");
+    app.library.directory_entries = vec![a.clone(), b.clone(), c.clone()];
+    app.library.photo_ratings.insert(a.clone(), 4);
+    app.library.photo_ratings.insert(b.clone(), 4);
+    app.library.photo_ratings.insert(c.clone(), 4);
+    app.library.rating_filter = RatingFilter::MinStars(3);
+    app.session.loaded_photo = Some(rraw_app::preview::LoadedPhotoView {
+        path: b.clone(),
+        camera_make: String::new(),
+        camera_model: String::new(),
+        lens_model: String::new(),
+        dimensions: (100, 100),
+        iso: 100,
+        shutter_str: String::new(),
+        aperture_str: String::new(),
+        focal_length_str: String::new(),
+        date_time: String::new(),
+        exposure_bias: String::new(),
+        rating: 4,
+        exif_tags: Vec::new(),
+    });
+    app.library.photo_ratings.insert(b, 1);
+    app.prune_selection_to_active_filter();
+    assert!(app
+        .layout_config
+        .last_open_photo
+        .as_ref()
+        .is_some_and(|p| p.ends_with("photo_c.DNG")));
+}
+
+#[test]
+fn test_prune_selection_falls_back_to_previous_filtered_entry_when_last_filtered_out() {
+    let mut app = RrawApp::new_headless();
+    let a = PathBuf::from("photo_a.DNG");
+    let b = PathBuf::from("photo_b.DNG");
+    app.library.directory_entries = vec![a.clone(), b.clone()];
+    app.library.photo_ratings.insert(a.clone(), 4);
+    app.library.photo_ratings.insert(b.clone(), 4);
+    app.library.rating_filter = RatingFilter::MinStars(3);
+    app.session.loaded_photo = Some(rraw_app::preview::LoadedPhotoView {
+        path: b.clone(),
+        camera_make: String::new(),
+        camera_model: String::new(),
+        lens_model: String::new(),
+        dimensions: (100, 100),
+        iso: 100,
+        shutter_str: String::new(),
+        aperture_str: String::new(),
+        focal_length_str: String::new(),
+        date_time: String::new(),
+        exposure_bias: String::new(),
+        rating: 4,
+        exif_tags: Vec::new(),
+    });
+    app.library.photo_ratings.insert(b, 1);
+    app.prune_selection_to_active_filter();
+    assert!(app
+        .layout_config
+        .last_open_photo
+        .as_ref()
+        .is_some_and(|p| p.ends_with("photo_a.DNG")));
+}
