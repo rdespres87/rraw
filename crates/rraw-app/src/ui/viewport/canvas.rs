@@ -83,6 +83,7 @@ pub struct CanvasPaintParams<'a> {
     pub original_texture: Option<&'a egui::TextureHandle>,
     pub show_original: bool,
     pub split_position: Option<f32>,
+    pub crop_uv: Option<egui::Rect>,
 }
 
 /// Paints the background pass-partout frame, the GPU preview texture (or split-compare pair), and border.
@@ -115,6 +116,7 @@ pub fn paint_canvas_image(painter: &egui::Painter, params: &CanvasPaintParams<'_
         texture
     };
 
+    let border_stroke = egui::Stroke::new(1.0, Color32::from_rgb(60, 65, 75));
     match (original_texture, split_position) {
         (Some(orig), Some(split_pos)) if !show_original => {
             let (before, after) =
@@ -122,8 +124,43 @@ pub fn paint_canvas_image(painter: &egui::Painter, params: &CanvasPaintParams<'_
             if before.screen.width() >= 1.0 {
                 painter.image(orig.id(), before.screen, before.uv, Color32::WHITE);
             }
-            if after.screen.width() >= 1.0 {
-                painter.image(texture.id(), after.screen, after.uv, Color32::WHITE);
+            if let Some(crop_uv) = params.crop_uv {
+                if let Some(cropped_after) =
+                    crate::view_tools::cropped_split_after(after, layout.preview_rect, crop_uv)
+                {
+                    painter.image(
+                        texture.id(),
+                        cropped_after.screen,
+                        cropped_after.uv,
+                        Color32::WHITE,
+                    );
+                    painter.rect_stroke(
+                        cropped_after.screen,
+                        0.0,
+                        border_stroke,
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                if before.screen.width() >= 1.0 {
+                    painter
+                        .with_clip_rect(before.screen.expand2(egui::vec2(2.0, 2.0)))
+                        .rect_stroke(
+                            layout.preview_rect,
+                            0.0,
+                            border_stroke,
+                            egui::StrokeKind::Outside,
+                        );
+                }
+            } else {
+                if after.screen.width() >= 1.0 {
+                    painter.image(texture.id(), after.screen, after.uv, Color32::WHITE);
+                }
+                painter.rect_stroke(
+                    layout.preview_rect,
+                    0.0,
+                    border_stroke,
+                    egui::StrokeKind::Outside,
+                );
             }
         }
         _ => {
@@ -133,15 +170,14 @@ pub fn paint_canvas_image(painter: &egui::Painter, params: &CanvasPaintParams<'_
                 layout.uv,
                 Color32::WHITE,
             );
+            painter.rect_stroke(
+                layout.preview_rect,
+                0.0,
+                border_stroke,
+                egui::StrokeKind::Outside,
+            );
         }
     }
-
-    painter.rect_stroke(
-        layout.preview_rect,
-        0.0,
-        egui::Stroke::new(1.0, Color32::from_rgb(60, 65, 75)),
-        egui::StrokeKind::Outside,
-    );
 }
 
 /// Paints the centered decoding or empty-library placeholder message when no preview texture is active.

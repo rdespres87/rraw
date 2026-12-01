@@ -62,11 +62,13 @@ impl RrawApp {
                     .clone()
                     .filter(|_| active_matches_filter)
                 {
+                    let is_split_comparing =
+                        self.viewport.split.active && self.session.original_texture.is_some();
                     let layout = canvas::compute_viewport_layout(
                         available_rect,
                         texture.size_vec2(),
                         &self.session.grading.geometry,
-                        self.viewport.crop.is_editing,
+                        self.viewport.crop.is_editing || is_split_comparing,
                         self.viewport.camera.zoom_level,
                         self.viewport.camera.pan_offset,
                     );
@@ -122,6 +124,21 @@ impl RrawApp {
                         .split
                         .active
                         .then_some(self.viewport.split.position);
+                    let split_crop_uv = (is_split_comparing
+                        && self.session.grading.geometry.crop_enabled
+                        && !self.viewport.crop.is_editing)
+                        .then(|| {
+                            egui::Rect::from_min_max(
+                                egui::pos2(
+                                    self.session.grading.geometry.crop_left,
+                                    self.session.grading.geometry.crop_top,
+                                ),
+                                egui::pos2(
+                                    self.session.grading.geometry.crop_right,
+                                    self.session.grading.geometry.crop_bottom,
+                                ),
+                            )
+                        });
                     let paint_params = canvas::CanvasPaintParams {
                         layout: &layout,
                         soft_proof: &self.session.grading.soft_proof,
@@ -129,6 +146,7 @@ impl RrawApp {
                         original_texture: self.session.original_texture.as_ref(),
                         show_original,
                         split_position: split_pos,
+                        crop_uv: split_crop_uv,
                     };
                     canvas::paint_canvas_image(&painter, &paint_params);
 

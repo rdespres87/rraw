@@ -102,6 +102,66 @@ pub fn split_comparison(screen: Rect, uv: Rect, split: f32) -> (SplitHalf, Split
     (before, after)
 }
 
+/// Clips the `after` half of a split comparison to `crop_uv` (normalized `[0, 1]` within `full_screen`),
+/// returning the visible screen rectangle and its corresponding texture UV rectangle, or `None` if
+/// the cropped region lies completely outside `after.screen`.
+#[must_use]
+pub fn cropped_split_after(
+    after: SplitHalf,
+    full_screen: Rect,
+    crop_uv: Rect,
+) -> Option<SplitHalf> {
+    if !(full_screen.width() > f32::EPSILON && full_screen.height() > f32::EPSILON)
+        || !crop_uv.min.x.is_finite()
+        || !crop_uv.min.y.is_finite()
+        || !crop_uv.max.x.is_finite()
+        || !crop_uv.max.y.is_finite()
+    {
+        return None;
+    }
+
+    let min_u = crop_uv.min.x.clamp(0.0, 1.0);
+    let min_v = crop_uv.min.y.clamp(0.0, 1.0);
+    let max_u = crop_uv.max.x.clamp(0.0, 1.0);
+    let max_v = crop_uv.max.y.clamp(0.0, 1.0);
+    if min_u >= max_u || min_v >= max_v {
+        return None;
+    }
+
+    let crop_screen = Rect::from_min_max(
+        egui::pos2(
+            egui::lerp(full_screen.min.x..=full_screen.max.x, min_u),
+            egui::lerp(full_screen.min.y..=full_screen.max.y, min_v),
+        ),
+        egui::pos2(
+            egui::lerp(full_screen.min.x..=full_screen.max.x, max_u),
+            egui::lerp(full_screen.min.y..=full_screen.max.y, max_v),
+        ),
+    );
+
+    let visible = after.screen.intersect(crop_screen);
+    if visible.width() < 1.0 || visible.height() < 1.0 {
+        return None;
+    }
+
+    let full_size = full_screen.size();
+    let uv = Rect::from_min_max(
+        egui::pos2(
+            ((visible.min.x - full_screen.min.x) / full_size.x).clamp(0.0, 1.0),
+            ((visible.min.y - full_screen.min.y) / full_size.y).clamp(0.0, 1.0),
+        ),
+        egui::pos2(
+            ((visible.max.x - full_screen.min.x) / full_size.x).clamp(0.0, 1.0),
+            ((visible.max.y - full_screen.min.y) / full_size.y).clamp(0.0, 1.0),
+        ),
+    );
+
+    Some(SplitHalf {
+        screen: visible,
+        uv,
+    })
+}
+
 /// Converts a pointer x coordinate into a normalized split position inside `screen`.
 #[must_use]
 pub fn split_from_pointer(screen: Rect, pointer_x: f32) -> f32 {
@@ -230,5 +290,48 @@ mod tests {
         );
         assert_eq!(shooting_summary("", "f/4", "  ", 0), "f/4");
         assert_eq!(shooting_summary("", "", "", 0), "");
+    }
+
+    #[test]
+    fn cropped_after_clips_screen_and_maps_uv_linearly() -> Result<(), &'static str> {
+        let full_screen = rect(0.0, 0.0, 100.0, 100.0);
+        let crop_uv = rect(0.2, 0.1, 0.8, 0.9);
+        let (_, after) = split_comparison(full_screen, rect(0.0, 0.0, 1.0, 1.0), 0.5);
+        let c = cropped_split_after(after, full_screen, crop_uv).ok_or("expected Some")?;
+        assert!((c.screen.min.x - 50.0).abs() < 1e-5);
+        assert!((c.screen.min.y - 10.0).abs() < 1e-5);
+        assert!((c.screen.max.x - 80.0).abs() < 1e-5);
+        assert!((c.screen.max.y - 90.0).abs() < 1e-5);
+        assert!((c.uv.min.x - 0.5).abs() < 1e-5);
+        assert!((c.uv.min.y - 0.1).abs() < 1e-5);
+        assert!((c.uv.max.x - 0.8).abs() < 1e-5);
+        assert!((c.uv.max.y - 0.9).abs() < 1e-5);
+        Ok(())
+    }
+
+    #[test]
+    fn cropped_after_includes_full_crop_when_split_is_left_of_crop() -> Result<(), &'static str> {
+        let full_screen = rect(0.0, 0.0, 100.0, 100.0);
+        let crop_uv = rect(0.2, 0.1, 0.8, 0.9);
+        let (_, after) = split_comparison(full_screen, rect(0.0, 0.0, 1.0, 1.0), 0.1);
+        let c = cropped_split_after(after, full_screen, crop_uv).ok_or("expected Some")?;
+        assert!((c.screen.min.x - 20.0).abs() < 1e-5);
+        assert!((c.screen.min.y - 10.0).abs() < 1e-5);
+        assert!((c.screen.max.x - 80.0).abs() < 1e-5);
+        assert!((c.screen.max.y - 90.0).abs() < 1e-5);
+        assert!((c.uv.min.x - 0.2).abs() < 1e-5);
+        assert!((c.uv.min.y - 0.1).abs() < 1e-5);
+        assert!((c.uv.max.x - 0.8).abs() < 1e-5);
+        assert!((c.uv.max.y - 0.9).abs() < 1e-5);
+        Ok(())
+    }
+
+    #[test]
+    fn cropped_after_returns_none_when_split_is_past_crop_right() {
+        let full_screen = rect(0.0, 0.0, 100.0, 100.0);
+        let crop_uv = rect(0.2, 0.1, 0.8, 0.9);
+        let (_, after) = split_comparison(full_screen, rect(0.0, 0.0, 1.0, 1.0), 0.9);
+        let result = cropped_split_after(after, full_screen, crop_uv);
+        assert!(result.is_none());
     }
 }
