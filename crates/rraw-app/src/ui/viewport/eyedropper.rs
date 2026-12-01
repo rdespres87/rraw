@@ -17,6 +17,7 @@ pub fn handle_parametric_eyedropper(
     ui: &egui::Ui,
     resp: &egui::Response,
     preview_rect: egui::Rect,
+    is_cropped_view: bool,
     base_preview: Option<&BaseRgbPreview>,
     grading: &mut DarkroomGradingState,
 ) -> EyedropperOut {
@@ -43,8 +44,12 @@ pub fn handle_parametric_eyedropper(
     if resp.clicked() {
         if let Some(pos) = resp.interact_pointer_pos() {
             if preview_rect.contains(pos) {
-                let u_norm = ((pos.x - preview_rect.min.x) / preview_rect.width()).clamp(0.0, 1.0);
-                let v_norm = ((pos.y - preview_rect.min.y) / preview_rect.height()).clamp(0.0, 1.0);
+                let [u_norm, v_norm] = crate::view_tools::viewport_pos_to_image_uv(
+                    pos,
+                    preview_rect,
+                    &grading.geometry,
+                    is_cropped_view,
+                );
 
                 if let Some(base) = base_preview {
                     let frame = PreparedGradingFrame::prepare(base, grading, false);

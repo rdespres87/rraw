@@ -91,3 +91,81 @@ fn manual_tab_applies_scaled_distortion_and_vignette() -> Result<(), rraw_core::
     assert!((v_gain - (-0.26)).abs() < 1e-6);
     Ok(())
 }
+
+fn make_left_half_subject_base() -> Result<crate::preview::BaseRgbPreview, rraw_core::CoreError> {
+    let mut base = make_test_base(None)?;
+    let w = 8;
+    let h = 4;
+    base.width = w;
+    base.height = h;
+    base.samples_rgb = vec![[0.2_f32; 3]; w * h].into();
+    let mut subject = vec![0.0_f32; w * h];
+    let mut background = vec![1.0_f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x;
+            let s = if x < w / 2 { 1.0_f32 } else { 0.0_f32 };
+            subject[idx] = s;
+            background[idx] = 1.0 - s;
+        }
+    }
+    base.semantic_masks = std::sync::Arc::new(rraw_ai::SemanticMaskSet {
+        width: w,
+        height: h,
+        subject,
+        sky: vec![0.0_f32; w * h],
+        background,
+        portrait: vec![0.0_f32; w * h],
+    });
+    Ok(base)
+}
+
+#[test]
+fn semantic_mask_follows_horizontal_flip_in_cpu_pipeline() -> Result<(), rraw_core::CoreError> {
+    let base = make_left_half_subject_base()?;
+    let mut grading = DarkroomGradingState::default();
+    grading.geometry.geometry_enabled = true;
+    grading.geometry.flip_horizontal = true;
+    let mut layer = crate::state::SemanticMaskLayer::new(rraw_core::SemanticMaskCategory::Subject);
+    layer.exposure_ev = 2.0;
+    grading.masks.semantic_masks.push(layer);
+
+    let (img, _) = crate::preview::render_preview_from_base(&base, &grading);
+    let row = base.height / 2;
+    let left_px = img.pixels[row * base.width + 1];
+    let right_px = img.pixels[row * base.width + (base.width - 2)];
+    assert!(
+        right_px.r() > left_px.r().saturating_add(20),
+        "expected right_px ({}) > left_px ({}) after horizontal flip",
+        right_px.r(),
+        left_px.r()
+    );
+    Ok(())
+}
+
+#[test]
+fn semantic_mask_overlay_follows_horizontal_flip() -> Result<(), rraw_core::CoreError> {
+    let base = make_left_half_subject_base()?;
+    let mut grading = DarkroomGradingState::default();
+    grading.geometry.geometry_enabled = true;
+    grading.geometry.flip_horizontal = true;
+    grading.masks.show_semantic_mask_overlay = Some(rraw_core::SemanticMaskCategory::Subject);
+
+    let (img, _) = crate::preview::render_preview_from_base(&base, &grading);
+    let row = base.height / 2;
+    let left_px = img.pixels[row * base.width + 1];
+    let right_px = img.pixels[row * base.width + (base.width - 2)];
+    assert!(
+        right_px.r() > left_px.r().saturating_add(20),
+        "expected overlay right_px.r ({}) > left_px.r ({})",
+        right_px.r(),
+        left_px.r()
+    );
+    assert!(
+        right_px.g() < left_px.g().saturating_sub(20),
+        "expected overlay right_px.g ({}) < left_px.g ({})",
+        right_px.g(),
+        left_px.g()
+    );
+    Ok(())
+}

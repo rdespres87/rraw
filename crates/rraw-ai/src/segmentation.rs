@@ -49,17 +49,9 @@ impl SemanticMaskSet {
         out
     }
 
-    /// Bilinearly samples the semantic probability map for `category` at normalized coordinates `(u, v) in [0, 1]²`,
-    /// applying soft feathering transition shaping and optional mask inversion.
+    /// Bilinearly samples the raw unshaped semantic probability for `category` at normalized coordinates `(u, v) in [0, 1]²`.
     #[must_use]
-    pub fn sample_bilinear(
-        &self,
-        category: SemanticMaskCategory,
-        u: f32,
-        v: f32,
-        invert: bool,
-        feather: f32,
-    ) -> f32 {
+    pub fn sample_raw_bilinear(&self, category: SemanticMaskCategory, u: f32, v: f32) -> f32 {
         if self.width == 0 || self.height == 0 {
             return 0.0;
         }
@@ -82,7 +74,24 @@ impl SemanticMaskSet {
 
         let top = p00 * (1.0 - tx) + p10 * tx;
         let bot = p01 * (1.0 - tx) + p11 * tx;
-        let raw_prob = (top * (1.0 - ty) + bot * ty).clamp(0.0, 1.0);
+        (top * (1.0 - ty) + bot * ty).clamp(0.0, 1.0)
+    }
+
+    /// Bilinearly samples the semantic probability map for `category` at normalized coordinates `(u, v) in [0, 1]²`,
+    /// applying soft feathering transition shaping and optional mask inversion.
+    #[must_use]
+    pub fn sample_bilinear(
+        &self,
+        category: SemanticMaskCategory,
+        u: f32,
+        v: f32,
+        invert: bool,
+        feather: f32,
+    ) -> f32 {
+        if self.width == 0 || self.height == 0 {
+            return 0.0;
+        }
+        let raw_prob = self.sample_raw_bilinear(category, u, v);
 
         // Apply feather transition around 0.5: feather=1.0 is linear, smaller feather sharpens transition
         let half_w = feather.clamp(0.02, 0.5);

@@ -3,7 +3,9 @@
 //! Pure, allocation-free viewport helpers: clipping overlays, before/after split geometry
 //! and the shooting-parameter summary shown in the canvas HUD.
 
-use egui::{Color32, Rect};
+use egui::{Color32, Pos2, Rect};
+
+use crate::grading::GeometryGradingParams;
 
 /// Overlay tint applied to fully crushed shadows.
 pub const SHADOW_CLIP_TINT: Color32 = Color32::from_rgb(40, 110, 255);
@@ -186,6 +188,54 @@ pub fn shooting_summary(focal: &str, aperture: &str, shutter: &str, iso: u32) ->
         .join(" · ")
 }
 
+/// Maps a viewport pointer position inside `preview_rect` to normalized full-frame `[u, v]` image coordinates.
+#[must_use]
+pub fn viewport_pos_to_image_uv(
+    pos: Pos2,
+    preview_rect: Rect,
+    geometry: &GeometryGradingParams,
+    is_cropped_view: bool,
+) -> [f32; 2] {
+    if preview_rect.width() <= 1.0 || preview_rect.height() <= 1.0 {
+        return [0.0, 0.0];
+    }
+    let frac_x = ((pos.x - preview_rect.min.x) / preview_rect.width()).clamp(0.0, 1.0);
+    let frac_y = ((pos.y - preview_rect.min.y) / preview_rect.height()).clamp(0.0, 1.0);
+    if is_cropped_view {
+        let u = (geometry.crop_left + frac_x * (geometry.crop_right - geometry.crop_left))
+            .clamp(0.0, 1.0);
+        let v = (geometry.crop_top + frac_y * (geometry.crop_bottom - geometry.crop_top))
+            .clamp(0.0, 1.0);
+        [u, v]
+    } else {
+        [frac_x, frac_y]
+    }
+}
+
+/// Maps normalized full-frame `[u, v]` image coordinates to a viewport position inside `preview_rect`.
+#[must_use]
+pub fn image_uv_to_viewport_pos(
+    uv: [f32; 2],
+    preview_rect: Rect,
+    geometry: &GeometryGradingParams,
+    is_cropped_view: bool,
+) -> Pos2 {
+    let (frac_x, frac_y) = if is_cropped_view {
+        let cw = (geometry.crop_right - geometry.crop_left).max(1e-5);
+        let ch = (geometry.crop_bottom - geometry.crop_top).max(1e-5);
+        (
+            (uv[0] - geometry.crop_left) / cw,
+            (uv[1] - geometry.crop_top) / ch,
+        )
+    } else {
+        (uv[0], uv[1])
+    };
+    Pos2::new(
+        preview_rect.min.x + frac_x * preview_rect.width(),
+        preview_rect.min.y + frac_y * preview_rect.height(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +383,37 @@ mod tests {
         let (_, after) = split_comparison(full_screen, rect(0.0, 0.0, 1.0, 1.0), 0.9);
         let result = cropped_split_after(after, full_screen, crop_uv);
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn cropped_viewport_uv_roundtrip_maps_into_crop_window() {
+        let geometry = GeometryGradingParams {
+            crop_left: 0.2,
+            crop_right: 0.8,
+            crop_top: 0.1,
+            crop_bottom: 0.9,
+            ..Default::default()
+        };
+        let preview_rect = rect(10.0, 20.0, 100.0, 80.0);
+        let pos = Pos2::new(55.0, 50.0);
+        let uv = viewport_pos_to_image_uv(pos, preview_rect, &geometry, true);
+        assert!((uv[0] - 0.5).abs() < 1e-6);
+        assert!((uv[1] - 0.5).abs() < 1e-6);
+        let pos2 = image_uv_to_viewport_pos(uv, preview_rect, &geometry, true);
+        assert!((pos2.x - pos.x).abs() < 1e-3);
+        assert!((pos2.y - pos.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn uncropped_viewport_uv_maps_directly() {
+        let geometry = GeometryGradingParams::default();
+        let preview_rect = rect(0.0, 0.0, 100.0, 50.0);
+        let pos = Pos2::new(25.0, 12.5);
+        let uv = viewport_pos_to_image_uv(pos, preview_rect, &geometry, false);
+        assert!((uv[0] - 0.25).abs() < 1e-6);
+        assert!((uv[1] - 0.25).abs() < 1e-6);
+        let pos2 = image_uv_to_viewport_pos(uv, preview_rect, &geometry, false);
+        assert!((pos2.x - pos.x).abs() < 1e-3);
+        assert!((pos2.y - pos.y).abs() < 1e-3);
     }
 }

@@ -310,7 +310,8 @@ impl RrawApp {
                 ui,
                 resp,
                 painter,
-                preview_rect,
+                brush_ctx,
+                &self.session.grading.geometry,
                 &mut self.session.grading.masks.spots,
                 &mut self.session.grading.masks.active_spot_idx,
             );
@@ -339,6 +340,7 @@ impl RrawApp {
                 ui,
                 resp,
                 preview_rect,
+                brush_ctx.is_cropped_view,
                 self.session.base_preview.as_ref(),
                 &mut self.session.grading,
             );

@@ -142,9 +142,11 @@ pub fn render_preview_from_base_profiled(
                         .iter()
                         .find(|m| m.category == overlay_cat)
                         .map_or((false, 0.35), |m| (m.invert, m.feather));
+                    let (sem_u, sem_v) =
+                        frame.geometry().map_output_uv_to_source_uv(u_norm, v_norm);
                     let mask_w =
                         base.semantic_masks
-                            .sample_bilinear(overlay_cat, u_norm, v_norm, inv, fth)
+                            .sample_bilinear(overlay_cat, sem_u, sem_v, inv, fth)
                             * 0.65;
                     if mask_w > 1e-3 {
                         u8_r = ((u8_r as f32) * (1.0 - mask_w) + 255.0 * mask_w).clamp(0.0, 255.0)

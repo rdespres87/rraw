@@ -41,17 +41,12 @@ pub fn handle_brush_painting(
                 let pw = preview_rect.width();
                 let ph = preview_rect.height();
                 if pw > 1.0 && ph > 1.0 {
-                    let frac_x = (p.x - preview_rect.min.x) / pw;
-                    let frac_y = (p.y - preview_rect.min.y) / ph;
-                    let (u, v) = if is_cropped_view {
-                        (
-                            geometry.crop_left
-                                + frac_x * (geometry.crop_right - geometry.crop_left),
-                            geometry.crop_top + frac_y * (geometry.crop_bottom - geometry.crop_top),
-                        )
-                    } else {
-                        (frac_x, frac_y)
-                    };
+                    let [u, v] = crate::view_tools::viewport_pos_to_image_uv(
+                        p,
+                        preview_rect,
+                        geometry,
+                        is_cropped_view,
+                    );
                     if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
                         if let Some(mask_idx) = active_brush_mask_idx {
                             if let Some(mask) = local_masks.get_mut(mask_idx) {

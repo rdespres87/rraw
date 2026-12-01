@@ -114,7 +114,8 @@ pub fn eval_all_mask_adjustments(
 }
 
 /// Evaluates accumulated local (semantic + geometric gradients + $O(1)$ precomputed brush grids)
-/// mask offsets `(ev, contrast, saturation, temp_shift)` at `(u, v)` with optional ACEScg parametric gating.
+/// mask offsets `(ev, contrast, saturation, temp_shift)` at `(sem_u, sem_v)` for semantic masks
+/// and `(local_u, local_v)` for local geometric/brush masks, with optional ACEScg parametric gating.
 #[inline]
 #[must_use]
 pub fn eval_all_mask_adjustments_with_brush_grids(
@@ -122,8 +123,8 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
     semantic_layers: &[SemanticMaskLayer],
     local_masks: &[LocalMaskLayer],
     brush_grids: &[Option<PrecomputedBrushGrid>],
-    u: f32,
-    v: f32,
+    sem_uv: (f32, f32),
+    local_uv: (f32, f32),
     rgb_acescg: [f32; 3],
 ) -> (f32, f32, f32, f32) {
     let mut ev = 0.0_f32;
@@ -135,8 +136,13 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
         if layer.is_neutral() {
             continue;
         }
-        let w = masks_set.sample_bilinear(layer.category, u, v, layer.invert, layer.feather)
-            * layer.opacity.clamp(0.0, 1.0);
+        let w = masks_set.sample_bilinear(
+            layer.category,
+            sem_uv.0,
+            sem_uv.1,
+            layer.invert,
+            layer.feather,
+        ) * layer.opacity.clamp(0.0, 1.0);
         if w > 1e-4 {
             ev += w * layer.exposure_ev;
             contrast += w * layer.contrast;
@@ -150,9 +156,9 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
             continue;
         }
         let base_w = if let Some(Some(grid)) = brush_grids.get(idx) {
-            grid.sample(u, v)
+            grid.sample(local_uv.0, local_uv.1)
         } else {
-            mask.evaluate_weight(u, v)
+            mask.evaluate_weight(local_uv.0, local_uv.1)
         };
         let w = mask
             .parametric
@@ -166,6 +172,51 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
     }
 
     (ev, contrast, sat, temp)
+}
+
+/// Warps a `SemanticMaskSet` from unwarped source space into post-geometry output space.
+///
+/// Returns `Cow::Borrowed(sem)` with zero allocation when `geom.is_identity_geom_base` is true.
+#[must_use]
+pub fn warp_semantic_masks<'a>(
+    sem: &'a SemanticMaskSet,
+    geom: &super::pipeline::FrameGeometry,
+) -> std::borrow::Cow<'a, SemanticMaskSet> {
+    if geom.is_identity_geom_base || sem.width == 0 || sem.height == 0 {
+        return std::borrow::Cow::Borrowed(sem);
+    }
+    let w = sem.width;
+    let h = sem.height;
+    let len = w.saturating_mul(h);
+    let mut subject = vec![0.0_f32; len];
+    let mut sky = vec![0.0_f32; len];
+    let mut background = vec![0.0_f32; len];
+    let mut portrait = vec![0.0_f32; len];
+    let inv_w = 1.0 / w as f32;
+    let inv_h = 1.0 / h as f32;
+    for sy in 0..h {
+        let v_out = (sy as f32 + 0.5) * inv_h;
+        for sx in 0..w {
+            let u_out = (sx as f32 + 0.5) * inv_w;
+            let (src_u, src_v) = geom.map_output_uv_to_source_uv(u_out, v_out);
+            let idx = sy * w + sx;
+            subject[idx] =
+                sem.sample_raw_bilinear(rraw_core::SemanticMaskCategory::Subject, src_u, src_v);
+            sky[idx] = sem.sample_raw_bilinear(rraw_core::SemanticMaskCategory::Sky, src_u, src_v);
+            background[idx] =
+                sem.sample_raw_bilinear(rraw_core::SemanticMaskCategory::Background, src_u, src_v);
+            portrait[idx] =
+                sem.sample_raw_bilinear(rraw_core::SemanticMaskCategory::Portrait, src_u, src_v);
+        }
+    }
+    std::borrow::Cow::Owned(SemanticMaskSet {
+        width: w,
+        height: h,
+        subject,
+        sky,
+        background,
+        portrait,
+    })
 }
 
 /// Executes GPU Stage 6 local geometric and CoreML AI semantic masks on a GPU context.

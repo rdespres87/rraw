@@ -33,6 +33,46 @@ pub struct FrameGeometry {
     pub is_identity_geom_base: bool,
 }
 
+impl FrameGeometry {
+    /// Inverse-maps output pixel coordinates `(orig_x, orig_y)` to `(kx, ky, src_x, src_y)` in unwarped source pixel space.
+    #[inline]
+    #[must_use]
+    pub fn map_output_xy_to_source_xy(&self, orig_x: f32, orig_y: f32) -> (f32, f32, f32, f32) {
+        let raw_dx = (orig_x - self.cx) * self.flip_x;
+        let raw_dy = (orig_y - self.cy) * self.flip_y;
+        let rx = raw_dx * self.cos_rot + raw_dy * self.sin_rot;
+        let ry = -raw_dx * self.sin_rot + raw_dy * self.cos_rot;
+        let v_scale = (1.0 + self.keystone_v * (ry / self.cy)).max(0.1);
+        let kx = (rx / v_scale) / self.auto_zoom;
+        let h_scale = (1.0 + self.keystone_h * (kx / self.cx)).max(0.1);
+        let ky = (ry / h_scale) / self.auto_zoom;
+
+        let warp = if self.k_dist.abs() > 1e-5 {
+            let r2 = (kx * kx + ky * ky) / self.max_radius_sq;
+            1.0 + self.k_dist * r2
+        } else {
+            1.0
+        };
+        (kx, ky, self.cx + kx * warp, self.cy + ky * warp)
+    }
+
+    /// Inverse-maps normalized output coordinates `(u_norm, v_norm)` to normalized unwarped source coordinates `(src_u, src_v)`.
+    #[inline]
+    #[must_use]
+    pub fn map_output_uv_to_source_uv(&self, u_norm: f32, v_norm: f32) -> (f32, f32) {
+        if self.is_identity_geom_base {
+            return (u_norm.clamp(0.0, 1.0), v_norm.clamp(0.0, 1.0));
+        }
+        let orig_x = u_norm * self.preview_w as f32;
+        let orig_y = v_norm * self.preview_h as f32;
+        let (_, _, src_x, src_y) = self.map_output_xy_to_source_xy(orig_x, orig_y);
+        (
+            (src_x / (self.preview_w.max(1) as f32)).clamp(0.0, 1.0),
+            (src_y / (self.preview_h.max(1) as f32)).clamp(0.0, 1.0),
+        )
+    }
+}
+
 /// Prevents magenta/violet color casts in clipped sensor highlights when white-balance
 /// multipliers exceed the green channel (e.g. R=2.2, G=1.0, B=1.8).
 ///
@@ -576,7 +616,7 @@ impl<'a> PreparedGradingFrame<'a> {
         orig_x: f32,
         orig_y: f32,
         identity_xy: Option<(usize, usize)>,
-    ) -> (usize, f32, f32, f32) {
+    ) -> (usize, f32, f32, f32, f32, f32) {
         let geom = &self.geometry;
         let max_sample_idx = self.effective_samples().len().saturating_sub(1);
         let compute_vignette = |kx: f32, ky: f32| -> f32 {
@@ -593,33 +633,23 @@ impl<'a> PreparedGradingFrame<'a> {
             let v = compute_vignette(ix as f32 - geom.cx, iy as f32 - geom.cy);
             let un = (ix as f32 + 0.5) / (geom.preview_w.max(1) as f32);
             let vn = (iy as f32 + 0.5) / (geom.preview_h.max(1) as f32);
-            return (s_idx, v, un, vn);
+            return (s_idx, v, un, vn, un, vn);
         }
 
-        let raw_dx = (orig_x - geom.cx) * geom.flip_x;
-        let raw_dy = (orig_y - geom.cy) * geom.flip_y;
-        let rx = raw_dx * geom.cos_rot + raw_dy * geom.sin_rot;
-        let ry = -raw_dx * geom.sin_rot + raw_dy * geom.cos_rot;
-        let v_scale = (1.0 + geom.keystone_v * (ry / geom.cy)).max(0.1);
-        let kx = (rx / v_scale) / geom.auto_zoom;
-        let h_scale = (1.0 + geom.keystone_h * (kx / geom.cx)).max(0.1);
-        let ky = (ry / h_scale) / geom.auto_zoom;
-
-        let warp = if geom.k_dist.abs() > 1e-5 {
-            let r2 = (kx * kx + ky * ky) / geom.max_radius_sq;
-            1.0 + geom.k_dist * r2
-        } else {
-            1.0
-        };
-        let sx = ((geom.cx + kx * warp).round() as isize)
-            .clamp(0, geom.preview_w.saturating_sub(1) as isize) as usize;
-        let sy = ((geom.cy + ky * warp).round() as isize)
-            .clamp(0, geom.preview_h.saturating_sub(1) as isize) as usize;
+        let (kx, ky, src_x, src_y) = geom.map_output_xy_to_source_xy(orig_x, orig_y);
+        let sx =
+            (src_x.round() as isize).clamp(0, geom.preview_w.saturating_sub(1) as isize) as usize;
+        let sy =
+            (src_y.round() as isize).clamp(0, geom.preview_h.saturating_sub(1) as isize) as usize;
         let s_idx = (sy * geom.preview_w + sx).min(max_sample_idx);
         let v = compute_vignette(kx, ky);
-        let un = (orig_x / (geom.preview_w.max(1) as f32)).clamp(0.0, 1.0);
-        let vn = (orig_y / (geom.preview_h.max(1) as f32)).clamp(0.0, 1.0);
-        (s_idx, v, un, vn)
+        let inv_w = 1.0 / (geom.preview_w.max(1) as f32);
+        let inv_h = 1.0 / (geom.preview_h.max(1) as f32);
+        let un = (orig_x * inv_w).clamp(0.0, 1.0);
+        let vn = (orig_y * inv_h).clamp(0.0, 1.0);
+        let src_u = (src_x * inv_w).clamp(0.0, 1.0);
+        let src_v = (src_y * inv_h).clamp(0.0, 1.0);
+        (s_idx, v, un, vn, src_u, src_v)
     }
 
     #[inline]
@@ -799,7 +829,7 @@ impl<'a> PreparedGradingFrame<'a> {
     #[must_use]
     pub fn evaluate_pre_stage5_linear(&self, px: usize, py: usize) -> [f32; 3] {
         let identity_xy = self.geometry.is_identity_geom_base.then_some((px, py));
-        let (sample_idx, v_mult, _, _) =
+        let (sample_idx, v_mult, _, _, _, _) =
             self.sample_geometry_and_vignette(px as f32, py as f32, identity_xy);
         self.evaluate_pre_stage5_from_sample(sample_idx, v_mult)
     }
@@ -833,9 +863,9 @@ impl<'a> PreparedGradingFrame<'a> {
         orig_x: f32,
         orig_y: f32,
         identity_xy: Option<(usize, usize)>,
-    ) -> ([f32; 3], f32, f32) {
+    ) -> ([f32; 3], f32, f32, f32, f32) {
         let u = &self.uniforms;
-        let (sample_idx, v_mult, u_norm, v_norm) =
+        let (sample_idx, v_mult, u_norm, v_norm, src_u, src_v) =
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
         let base_toned = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
         let [r_toned, g_toned, b_toned] =
@@ -874,7 +904,7 @@ impl<'a> PreparedGradingFrame<'a> {
             (r_curved, g_curved, b_curved)
         };
 
-        ([r_lut, g_lut, b_lut], u_norm, v_norm)
+        ([r_lut, g_lut, b_lut], u_norm, v_norm, src_u, src_v)
     }
 
     /// Samples the pre-Stage-6 linear ACEScg RGB value at normalized coordinates `(u_norm, v_norm)` in `[0, 1]`.
@@ -900,7 +930,7 @@ impl<'a> PreparedGradingFrame<'a> {
     ) -> ([f32; 3], SoftProofResult, f32, f32) {
         let geom = &self.geometry;
         let u = &self.uniforms;
-        let ([r_lut, g_lut, b_lut], u_norm, v_norm) =
+        let ([r_lut, g_lut, b_lut], u_norm, v_norm, src_u, src_v) =
             self.evaluate_pre_stage6_acescg(orig_x, orig_y, identity_xy);
 
         let (sem_ev, sem_contrast, sem_sat, sem_temp) = if !self.grading.masks.is_empty() {
@@ -909,8 +939,8 @@ impl<'a> PreparedGradingFrame<'a> {
                 &self.grading.masks.semantic_masks,
                 &self.grading.masks.local_masks,
                 &self.buffers.brush_grids,
-                u_norm,
-                v_norm,
+                (src_u, src_v),
+                (u_norm, v_norm),
                 [r_lut, g_lut, b_lut],
             )
         } else {

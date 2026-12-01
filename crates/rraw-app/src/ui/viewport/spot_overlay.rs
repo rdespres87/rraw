@@ -2,7 +2,7 @@
 
 //! Interactive viewport overlay for non-destructive spot removal and healing.
 
-use egui::{Color32, Pos2, Rect, Response, Stroke, Ui};
+use egui::{Color32, Pos2, Response, Stroke, Ui};
 
 /// Output flags emitted by the spot viewport overlay.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -16,28 +16,30 @@ pub fn handle_spot_overlay(
     ui: &Ui,
     resp: &Response,
     painter: &egui::Painter,
-    preview_rect: Rect,
+    viewport_ctx: &super::brush_overlay::BrushViewportContext,
+    geometry: &crate::grading::GeometryGradingParams,
     spots: &mut Vec<rraw_core::SpotPatch>,
     active_spot_idx: &mut Option<usize>,
 ) -> SpotOverlayOut {
+    let preview_rect = viewport_ctx.preview_rect;
+    let is_cropped_view = viewport_ctx.is_cropped_view;
     let mut out = SpotOverlayOut::default();
     let pw = preview_rect.width();
     let ph = preview_rect.height();
     if pw <= 1.0 || ph <= 1.0 {
         return out;
     }
+    let full_pw = if is_cropped_view {
+        pw / (geometry.crop_right - geometry.crop_left).max(1e-5)
+    } else {
+        pw
+    };
 
     let uv_to_pos = |uv: [f32; 2]| -> Pos2 {
-        Pos2::new(
-            preview_rect.min.x + uv[0] * pw,
-            preview_rect.min.y + uv[1] * ph,
-        )
+        crate::view_tools::image_uv_to_viewport_pos(uv, preview_rect, geometry, is_cropped_view)
     };
     let pos_to_uv = |pos: Pos2| -> [f32; 2] {
-        [
-            ((pos.x - preview_rect.min.x) / pw).clamp(0.0, 1.0),
-            ((pos.y - preview_rect.min.y) / ph).clamp(0.0, 1.0),
-        ]
+        crate::view_tools::viewport_pos_to_image_uv(pos, preview_rect, geometry, is_cropped_view)
     };
 
     for (idx, spot) in spots.iter().enumerate() {
@@ -46,7 +48,7 @@ pub fn handle_spot_overlay(
         }
         let t_pos = uv_to_pos(spot.target_uv);
         let s_pos = uv_to_pos(spot.source_uv);
-        let r_px = (spot.radius * pw).max(6.0);
+        let r_px = (spot.radius * full_pw).max(6.0);
         let is_active = Some(idx) == *active_spot_idx;
 
         painter.line_segment(

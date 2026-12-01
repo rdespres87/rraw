@@ -289,7 +289,8 @@ fn execute_gpu_preview_stages(
         ExecutionBackend::GpuMetal,
         num_pixels,
     );
-    let linear_rgb = build_pre_stage5_linear_rgb(base, grading);
+    let (linear_rgb, frame_geom) = build_pre_stage5_linear_rgb(base, grading);
+    let warped_sem = super::masks::warp_semantic_masks(&base.semantic_masks, &frame_geom);
 
     let has_curves = !grading.tone_curves.is_identity();
     let has_clut = grading.custom_clut.is_some();
@@ -328,7 +329,7 @@ fn execute_gpu_preview_stages(
         None
     };
     let sem_rgba = if s6_params.is_some() {
-        build_interleaved_semantic_rgba(&base.semantic_masks)
+        build_interleaved_semantic_rgba(warped_sem.as_ref())
     } else {
         None
     };
@@ -380,15 +381,24 @@ fn execute_gpu_preview_stages(
         &pipes.stage7,
         &fused_req,
     )?;
-    let (color_image, hist_data) =
-        finalize_post_drt_display(base, &fused_out.drt_rgb, preview_w, preview_h, grading);
+    let (color_image, hist_data) = finalize_post_drt_display(
+        warped_sem.as_ref(),
+        &fused_out.drt_rgb,
+        preview_w,
+        preview_h,
+        grading,
+    );
     t_s7.finish_and_record(&mut timing);
 
     Ok((color_image, hist_data, timing, fused_out.has_clipping))
 }
 
-fn build_pre_stage5_linear_rgb(base: &BaseRgbPreview, grading: &DarkroomGradingState) -> Vec<f32> {
+fn build_pre_stage5_linear_rgb(
+    base: &BaseRgbPreview,
+    grading: &DarkroomGradingState,
+) -> (Vec<f32>, super::pipeline::FrameGeometry) {
     let frame = PreparedGradingFrame::prepare(base, grading, false);
+    let geom = *frame.geometry();
     let preview_w = frame.preview_w();
     let preview_h = frame.preview_h();
     let mut flat = vec![0.0_f32; preview_w.saturating_mul(preview_h).saturating_mul(3)];
@@ -399,7 +409,7 @@ fn build_pre_stage5_linear_rgb(base: &BaseRgbPreview, grading: &DarkroomGradingS
                 *dst = frame.evaluate_pre_stage5_linear(px, py);
             }
         });
-    flat
+    (flat, geom)
 }
 
 fn build_interleaved_semantic_rgba(sem: &rraw_ai::SemanticMaskSet) -> Option<(Vec<f32>, u32, u32)> {
@@ -476,7 +486,7 @@ fn apply_creative_vignette(
 /// Blends semantic and local mask visualization overlays onto an 8-bit RGB pixel.
 fn apply_mask_overlays(
     rgb: &mut [u8; 3],
-    base: &BaseRgbPreview,
+    semantic_masks: &rraw_ai::SemanticMaskSet,
     grading: &DarkroomGradingState,
     u_norm: f32,
     v_norm: f32,
@@ -496,10 +506,7 @@ fn apply_mask_overlays(
             .iter()
             .find(|m| m.category == overlay_cat)
             .map_or((false, 0.35), |m| (m.invert, m.feather));
-        let mask_w = base
-            .semantic_masks
-            .sample_bilinear(overlay_cat, u_norm, v_norm, inv, fth)
-            * 0.65;
+        let mask_w = semantic_masks.sample_bilinear(overlay_cat, u_norm, v_norm, inv, fth) * 0.65;
         blend_overlay(rgb, mask_w);
     }
 
@@ -553,7 +560,7 @@ fn merge_row_histograms(row_hists: Vec<RowHist>) -> HistogramData {
 }
 
 fn finalize_post_drt_display(
-    base: &BaseRgbPreview,
+    semantic_masks: &rraw_ai::SemanticMaskSet,
     drt_rgb: &[f32],
     preview_w: usize,
     preview_h: usize,
@@ -615,7 +622,7 @@ fn finalize_post_drt_display(
                 };
                 let (sem_contrast, sem_sat) = if has_post_drt_mask_adj {
                     let (_, c, s, _) = crate::preview::masks::eval_all_mask_adjustments(
-                        &base.semantic_masks,
+                        semantic_masks,
                         &grading.masks.semantic_masks,
                         &grading.masks.local_masks,
                         u_norm,
@@ -680,7 +687,7 @@ fn finalize_post_drt_display(
                 };
 
                 if has_overlay {
-                    apply_mask_overlays(&mut u8_rgb, base, grading, u_norm, v_norm);
+                    apply_mask_overlays(&mut u8_rgb, semantic_masks, grading, u_norm, v_norm);
                 }
 
                 hr[u8_rgb[0] as usize] += 1;
