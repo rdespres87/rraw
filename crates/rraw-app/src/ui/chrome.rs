@@ -121,61 +121,73 @@ impl RrawApp {
 
     fn handle_file_and_tab_shortcuts(&mut self, ui: &mut egui::Ui) {
         // Top-level file & dialog shortcuts (Cmd/Ctrl + O / Shift+O / E / 1 / 2 / 3)
-        let (cmd_open_file, cmd_open_folder, cmd_export, switch_tab_1, switch_tab_2, switch_tab_3) =
-            ui.input(|i| {
-                let cmd = i.modifiers.command || i.modifiers.ctrl;
-                let mut tab1 = false;
-                let mut tab2 = false;
-                let mut tab3 = false;
+        let (
+            cmd_open_file,
+            cmd_open_folder,
+            cmd_export,
+            switch_tab_1,
+            switch_tab_2,
+            switch_tab_3,
+            switch_tab_4,
+        ) = ui.input(|i| {
+            let cmd = i.modifiers.command || i.modifiers.ctrl;
+            let mut tab1 = false;
+            let mut tab2 = false;
+            let mut tab3 = false;
+            let mut tab4 = false;
 
-                if cmd {
-                    if i.key_pressed(egui::Key::Num1) {
-                        tab1 = true;
-                    }
-                    if i.key_pressed(egui::Key::Num2) {
-                        tab2 = true;
-                    }
-                    if i.key_pressed(egui::Key::Num3) {
-                        tab3 = true;
-                    }
+            if cmd {
+                if i.key_pressed(egui::Key::Num1) {
+                    tab1 = true;
+                }
+                if i.key_pressed(egui::Key::Num2) {
+                    tab2 = true;
+                }
+                if i.key_pressed(egui::Key::Num3) {
+                    tab3 = true;
+                }
+                if i.key_pressed(egui::Key::Num4) {
+                    tab4 = true;
+                }
 
-                    // Inspect events to support both physical keys (AZERTY Mac) and logical keys (QWERTY)
-                    for event in &i.events {
-                        if let egui::Event::Key {
-                            key,
-                            physical_key,
-                            pressed: true,
-                            modifiers,
-                            ..
-                        } = event
-                        {
-                            if modifiers.command || modifiers.ctrl {
-                                if *key == egui::Key::Num1 || *physical_key == Some(egui::Key::Num1)
-                                {
-                                    tab1 = true;
-                                }
-                                if *key == egui::Key::Num2 || *physical_key == Some(egui::Key::Num2)
-                                {
-                                    tab2 = true;
-                                }
-                                if *key == egui::Key::Num3 || *physical_key == Some(egui::Key::Num3)
-                                {
-                                    tab3 = true;
-                                }
+                // Inspect events to support both physical keys (AZERTY Mac) and logical keys (QWERTY)
+                for event in &i.events {
+                    if let egui::Event::Key {
+                        key,
+                        physical_key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } = event
+                    {
+                        if modifiers.command || modifiers.ctrl {
+                            if *key == egui::Key::Num1 || *physical_key == Some(egui::Key::Num1) {
+                                tab1 = true;
+                            }
+                            if *key == egui::Key::Num2 || *physical_key == Some(egui::Key::Num2) {
+                                tab2 = true;
+                            }
+                            if *key == egui::Key::Num3 || *physical_key == Some(egui::Key::Num3) {
+                                tab3 = true;
+                            }
+                            if *key == egui::Key::Num4 || *physical_key == Some(egui::Key::Num4) {
+                                tab4 = true;
                             }
                         }
                     }
                 }
+            }
 
-                (
-                    cmd && !i.modifiers.shift && i.key_pressed(egui::Key::O),
-                    cmd && i.modifiers.shift && i.key_pressed(egui::Key::O),
-                    cmd && i.key_pressed(egui::Key::E),
-                    tab1,
-                    tab2,
-                    tab3,
-                )
-            });
+            (
+                cmd && !i.modifiers.shift && i.key_pressed(egui::Key::O),
+                cmd && i.modifiers.shift && i.key_pressed(egui::Key::O),
+                cmd && i.key_pressed(egui::Key::E),
+                tab1,
+                tab2,
+                tab3,
+                tab4,
+            )
+        });
 
         if cmd_open_file {
             self.open_image_dialog();
@@ -195,6 +207,10 @@ impl RrawApp {
             ui.ctx().request_repaint();
         } else if switch_tab_3 {
             self.set_left_panel_tab(LeftPanelTab::Exif);
+            self.layout_config.save();
+            ui.ctx().request_repaint();
+        } else if switch_tab_4 {
+            self.set_left_panel_tab(LeftPanelTab::History);
             self.layout_config.save();
             ui.ctx().request_repaint();
         }

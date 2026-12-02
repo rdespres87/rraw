@@ -458,10 +458,12 @@ impl RrawApp {
                 ui.separator();
 
                 let (tab1_label, tab2_label, tab3_label) = crate::i18n::left_panel_tab_labels(lang);
+                let tab4_label = crate::i18n::left_panel_history_tab_label(lang);
                 let tabs = [
                     (LeftPanelTab::Explorer, tab1_label, "Cmd + 1"),
                     (LeftPanelTab::Presets, tab2_label, "Cmd + 2"),
                     (LeftPanelTab::Exif, tab3_label, "Cmd + 3"),
+                    (LeftPanelTab::History, tab4_label, "Cmd + 4"),
                 ];
                 if let Some(tab) = render_left_panel_tab_bar(ui, self.left_panel_tab, &tabs) {
                     self.set_left_panel_tab(tab);
@@ -480,6 +482,7 @@ impl RrawApp {
                             LeftPanelTab::Explorer => self.render_explorer_tab(ui),
                             LeftPanelTab::Presets => self.render_presets_section(ui),
                             LeftPanelTab::Exif => self.render_exif_panel(ui),
+                            LeftPanelTab::History => self.render_history_tab(ui),
                         }
                     });
             });
@@ -546,23 +549,31 @@ pub(crate) fn render_left_panel_tab_bar<T: Copy + PartialEq>(
 
     let avail = ui.available_width().max(64.0);
     let spacing = 4.0f32;
-    let min_tab_w = 64.0f32;
+    let min_tab_w = 88.0f32;
     let single_w = ((avail - spacing * (tabs.len() - 1) as f32) / tabs.len() as f32).floor();
 
     let (cols, tab_w) = if single_w >= min_tab_w {
         (tabs.len(), single_w)
     } else {
-        let cols = ((avail + spacing) / (min_tab_w + spacing)).floor().max(1.0) as usize;
+        let max_cols = ((avail + spacing) / (min_tab_w + spacing)).floor().max(1.0) as usize;
+        let cols = if tabs.len() == 4 && max_cols >= 2 {
+            2
+        } else {
+            max_cols
+        };
         let tab_w = ((avail - spacing * (cols.saturating_sub(1)) as f32) / cols as f32)
             .floor()
-            .max(min_tab_w)
+            .max(64.0)
             .min(avail);
         (cols, tab_w)
     };
 
     let mut clicked = None;
 
-    for row in tabs.chunks(cols) {
+    for (row_idx, row) in tabs.chunks(cols).enumerate() {
+        if row_idx > 0 {
+            ui.add_space(4.0);
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(spacing, 0.0);
             for (tab, label, tip) in row {

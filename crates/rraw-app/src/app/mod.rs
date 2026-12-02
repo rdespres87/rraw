@@ -512,16 +512,36 @@ impl eframe::App for RrawApp {
         self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         if let Some(loaded) = &self.session.loaded_photo {
             self.layout_config.explorer.last_open_photo = Some(loaded.path.clone());
-            if self.session.sidecar_dirty {
+            if self.session.sidecar_dirty && !self.library.session_read_only {
                 let rating = match self.library.photo_ratings.get(&loaded.path).copied() {
                     Some(r) => r,
                     None => loaded.rating,
                 };
-                save_photo_sidecars_lazy(
+                let pick_status = self
+                    .library
+                    .photo_picks
+                    .get(&loaded.path)
+                    .copied()
+                    .unwrap_or(rraw_core::PickStatus::Unflagged);
+                let color_label = self
+                    .library
+                    .photo_labels
+                    .get(&loaded.path)
+                    .copied()
+                    .unwrap_or(rraw_core::ColorLabel::None);
+                let history = crate::sidecar::SidecarHistoryRef {
+                    snapshots: &self.session.snapshots,
+                    virtual_copies: &self.session.virtual_copies,
+                    active_virtual_copy: self.session.active_virtual_copy,
+                    master_recipe: self.session.master_recipe.as_deref(),
+                };
+                crate::sidecar::save_photo_sidecars_with_history(
                     &loaded.path,
                     &self.session.grading,
                     rating,
-                    self.library.session_read_only,
+                    pick_status,
+                    color_label,
+                    history,
                 );
             }
         }

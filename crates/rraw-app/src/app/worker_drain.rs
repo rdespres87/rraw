@@ -82,9 +82,17 @@ impl RrawApp {
             self.session.cached_linear_rgb = payload.linear_rgb.clone();
             self.session.original_texture = None;
 
-            // Restore per-photo grading state
+            // Restore per-photo grading state and sidecar history
+            let loaded_sidecar = crate::sidecar::load_photo_sidecars_full(&payload.path);
+            self.session.snapshots = loaded_sidecar.snapshots;
+            self.session.virtual_copies = loaded_sidecar.virtual_copies;
+            self.session.active_virtual_copy = loaded_sidecar.active_virtual_copy;
+            self.session.master_recipe = loaded_sidecar.master_recipe;
             if let Some(saved) = self.library.photo_gradings.get(&payload.path) {
                 self.session.grading = saved.clone();
+                self.session.current_preset = self.session.grading.preset;
+            } else if let Some(g) = loaded_sidecar.grading {
+                self.session.grading = g;
                 self.session.current_preset = self.session.grading.preset;
             } else {
                 self.session.grading = DarkroomGradingState::default();

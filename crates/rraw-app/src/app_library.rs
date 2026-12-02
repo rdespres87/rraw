@@ -898,7 +898,9 @@ impl RrawApp {
         self.session.is_comparing_original = false;
 
         // Check sidecars on disk first
-        let (disk_grading, disk_rating) = load_photo_sidecars(&abs_path);
+        let loaded_sidecar = crate::sidecar::load_photo_sidecars_full(&abs_path);
+        let disk_grading = loaded_sidecar.grading;
+        let disk_rating = loaded_sidecar.rating;
         if let Some(r) = disk_rating {
             self.library.photo_ratings.insert(abs_path.clone(), r);
         }
@@ -907,6 +909,10 @@ impl RrawApp {
                 .photo_gradings
                 .insert(abs_path.clone(), g.clone());
         }
+        self.session.snapshots = loaded_sidecar.snapshots;
+        self.session.virtual_copies = loaded_sidecar.virtual_copies;
+        self.session.active_virtual_copy = loaded_sidecar.active_virtual_copy;
+        self.session.master_recipe = loaded_sidecar.master_recipe;
 
         // Check if photo is already cached in memory for instantaneous 0 ms switching
         if let Some(pos) = self

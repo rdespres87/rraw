@@ -48,7 +48,10 @@ impl RrawApp {
                             ("I", tc(lang, "Shortcuts.View.Hud")),
                             ("F9", tc(lang, "Shortcuts.View.Filmstrip")),
                             ("O", tc(lang, "Shortcuts.View.MaskOverlay")),
-                            ("Cmd + 1 / 2 / 3", tc(lang, "Shortcuts.View.LeftPanelTabs")),
+                            (
+                                "Cmd + 1 / 2 / 3 / 4",
+                                tc(lang, "Shortcuts.View.LeftPanelTabs"),
+                            ),
                             (
                                 tc(lang, "Shortcuts.Key.DoubleClick"),
                                 tc(lang, "Shortcuts.View.FitZoom"),

@@ -73,7 +73,7 @@ impl RrawApp {
         self.session.needs_preview_update = false;
     }
 
-    /// Persists current photo grading and rating to `.rraw/<photo>.rraw.json` and memory cache.
+    /// Persists current photo grading, rating, snapshots, and virtual copies to `.rraw/<photo>.rraw.json` and memory cache.
     pub fn save_current_photo_sidecar(&mut self) {
         if let Some(photo) = &self.session.loaded_photo {
             let rating = self
@@ -82,15 +82,37 @@ impl RrawApp {
                 .get(&photo.path)
                 .copied()
                 .unwrap_or(photo.rating);
+            let pick_status = self
+                .library
+                .photo_picks
+                .get(&photo.path)
+                .copied()
+                .unwrap_or(rraw_core::PickStatus::Unflagged);
+            let color_label = self
+                .library
+                .photo_labels
+                .get(&photo.path)
+                .copied()
+                .unwrap_or(rraw_core::ColorLabel::None);
             self.library
                 .photo_gradings
                 .insert(photo.path.clone(), self.session.grading.clone());
-            save_photo_sidecars_lazy(
-                &photo.path,
-                &self.session.grading,
-                rating,
-                self.library.session_read_only,
-            );
+            if !self.library.session_read_only {
+                let history = crate::sidecar::SidecarHistoryRef {
+                    snapshots: &self.session.snapshots,
+                    virtual_copies: &self.session.virtual_copies,
+                    active_virtual_copy: self.session.active_virtual_copy,
+                    master_recipe: self.session.master_recipe.as_deref(),
+                };
+                crate::sidecar::save_photo_sidecars_with_history(
+                    &photo.path,
+                    &self.session.grading,
+                    rating,
+                    pick_status,
+                    color_label,
+                    history,
+                );
+            }
             self.session.sidecar_dirty = false;
         }
     }
@@ -119,7 +141,7 @@ impl RrawApp {
         self.sync_active_photo_grading_cache();
     }
 
-    fn sync_active_photo_grading_cache(&mut self) {
+    pub(crate) fn sync_active_photo_grading_cache(&mut self) {
         if let Some(photo) = &self.session.loaded_photo {
             self.library
                 .photo_gradings

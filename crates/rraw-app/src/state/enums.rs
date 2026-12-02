@@ -9,6 +9,7 @@ pub enum LeftPanelTab {
     Explorer,
     Presets,
     Exif,
+    History,
 }
 
 /// Active channel in the interactive tone curve editor.

@@ -330,6 +330,12 @@ pub fn left_panel_tab_labels(lang: Language) -> (&'static str, &'static str, &'s
     )
 }
 
+/// Returns the localized left sidebar History tab label.
+#[must_use]
+pub fn left_panel_history_tab_label(lang: Language) -> &'static str {
+    tc(lang, "LeftPanel.TabHistory")
+}
+
 /// Returns the localized checkbox label for ISO 21496-1 Gain Map HDR export.
 #[must_use]
 pub fn export_hdr_gain_map_checkbox_label(lang: Language) -> &'static str {

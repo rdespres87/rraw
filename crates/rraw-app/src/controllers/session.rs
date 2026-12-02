@@ -3,6 +3,7 @@
 //! Dedicated domain controller managing the active photograph session and its development state.
 
 use crate::preview::{BaseRgbPreview, LoadedPhotoView};
+use crate::sidecar::{current_epoch_secs, GradingSnapshot, SidecarRecipe, VirtualCopy};
 use crate::state::{DarkroomGradingState, GradingPreset};
 use rraw_core::SignedCfaBuffer;
 use std::collections::VecDeque;
@@ -39,6 +40,14 @@ pub struct PhotoSession {
     pub sidecar_dirty: bool,
     /// Tracks whether a continuous slider/curve drag is currently active so intermediate drag frames coalesce into a single Undo snapshot.
     pub is_continuous_drag_active: bool,
+    /// Persistent named grading snapshots stored in the photo's sidecar (capped at `MAX_SNAPSHOTS`).
+    pub snapshots: Vec<GradingSnapshot>,
+    /// Persistent named virtual copies stored in the photo's sidecar (capped at `MAX_VIRTUAL_COPIES`).
+    pub virtual_copies: Vec<VirtualCopy>,
+    /// Active virtual copy index (`None` = Master copy).
+    pub active_virtual_copy: Option<usize>,
+    /// Preserved Master recipe when a virtual copy is currently active.
+    pub master_recipe: Option<Box<SidecarRecipe>>,
 }
 
 impl Default for PhotoSession {
@@ -50,6 +59,10 @@ impl Default for PhotoSession {
 impl PhotoSession {
     /// Maximum number of Undo snapshots retained per active photograph session.
     pub const MAX_UNDO_HISTORY: usize = 64;
+    /// Maximum number of persistent snapshots retained per photograph.
+    pub const MAX_SNAPSHOTS: usize = crate::sidecar::MAX_SNAPSHOTS;
+    /// Maximum number of virtual copies retained per photograph.
+    pub const MAX_VIRTUAL_COPIES: usize = crate::sidecar::MAX_VIRTUAL_COPIES;
 
     /// Creates an empty initial photo session with default grading and no loaded photo.
     #[must_use]
@@ -69,6 +82,10 @@ impl PhotoSession {
             redo_stack: Vec::new(),
             sidecar_dirty: false,
             is_continuous_drag_active: false,
+            snapshots: Vec::new(),
+            virtual_copies: Vec::new(),
+            active_virtual_copy: None,
+            master_recipe: None,
         }
     }
 
@@ -230,6 +247,10 @@ impl PhotoSession {
         self.redo_stack.clear();
         self.is_continuous_drag_active = false;
         self.sidecar_dirty = false;
+        self.snapshots.clear();
+        self.virtual_copies.clear();
+        self.active_virtual_copy = None;
+        self.master_recipe = None;
     }
 
     /// Resets the active grading parameters to the untouched raw sensor reference state, recording an Undo snapshot.
@@ -239,6 +260,127 @@ impl PhotoSession {
         self.current_preset = GradingPreset::AsShot;
         self.sidecar_dirty = true;
         self.mark_dirty();
+    }
+
+    /// Creates a named persistent snapshot of the current grading state, capped at `MAX_SNAPSHOTS`.
+    pub fn create_snapshot(
+        &mut self,
+        name: impl Into<String>,
+        rating: u8,
+    ) -> Result<(), &'static str> {
+        if self.snapshots.len() >= Self::MAX_SNAPSHOTS {
+            return Err("Snapshot limit reached (10)");
+        }
+        let snap = GradingSnapshot {
+            name: name.into(),
+            created_at_epoch_secs: current_epoch_secs(),
+            recipe: Box::new(SidecarRecipe::from_state(&self.grading, rating)),
+        };
+        self.snapshots.push(snap);
+        self.sidecar_dirty = true;
+        Ok(())
+    }
+
+    /// Restores a persistent snapshot onto the active grading state, recording an Undo entry first.
+    pub fn restore_snapshot(&mut self, index: usize) -> bool {
+        let Some(snap) = self.snapshots.get(index).cloned() else {
+            return false;
+        };
+        self.record_undo_snapshot();
+        snap.recipe.apply_to(&mut self.grading);
+        self.current_preset = self.grading.preset;
+        self.needs_preview_update = true;
+        self.sidecar_dirty = true;
+        true
+    }
+
+    /// Deletes a persistent snapshot by index.
+    pub fn delete_snapshot(&mut self, index: usize) -> bool {
+        if index >= self.snapshots.len() {
+            return false;
+        }
+        self.snapshots.remove(index);
+        self.sidecar_dirty = true;
+        true
+    }
+
+    /// Creates a new virtual copy initialized from the current grading state, capped at `MAX_VIRTUAL_COPIES`.
+    pub fn create_virtual_copy(
+        &mut self,
+        name: impl Into<String>,
+        rating: u8,
+    ) -> Result<usize, &'static str> {
+        if self.virtual_copies.len() >= Self::MAX_VIRTUAL_COPIES {
+            return Err("Virtual copy limit reached (8)");
+        }
+        let copy = VirtualCopy {
+            name: name.into(),
+            created_at_epoch_secs: current_epoch_secs(),
+            recipe: Box::new(SidecarRecipe::from_state(&self.grading, rating)),
+        };
+        let idx = self.virtual_copies.len();
+        self.virtual_copies.push(copy);
+        self.sidecar_dirty = true;
+        Ok(idx)
+    }
+
+    /// Switches between the Master copy (`None`) and a Virtual Copy (`Some(index)`), persisting the outgoing state.
+    pub fn switch_virtual_copy(&mut self, target: Option<usize>, rating: u8) -> bool {
+        if target == self.active_virtual_copy {
+            return false;
+        }
+        if let Some(i) = target {
+            if i >= self.virtual_copies.len() {
+                return false;
+            }
+        }
+
+        if let Some(cur) = self.active_virtual_copy {
+            if let Some(slot) = self.virtual_copies.get_mut(cur) {
+                *slot.recipe = SidecarRecipe::from_state(&self.grading, rating);
+            }
+        } else {
+            self.master_recipe = Some(Box::new(SidecarRecipe::from_state(&self.grading, rating)));
+        }
+
+        match target {
+            Some(i) => {
+                if let Some(slot) = self.virtual_copies.get(i) {
+                    slot.recipe.apply_to(&mut self.grading);
+                }
+            }
+            None => {
+                if let Some(master) = self.master_recipe.as_deref() {
+                    master.apply_to(&mut self.grading);
+                }
+            }
+        }
+
+        self.active_virtual_copy = target;
+        self.current_preset = self.grading.preset;
+        self.needs_preview_update = true;
+        self.sidecar_dirty = true;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        true
+    }
+
+    /// Deletes a virtual copy by index, switching back to Master if it was active.
+    pub fn delete_virtual_copy(&mut self, index: usize, rating: u8) -> bool {
+        if index >= self.virtual_copies.len() {
+            return false;
+        }
+        if self.active_virtual_copy == Some(index) {
+            self.switch_virtual_copy(None, rating);
+        }
+        self.virtual_copies.remove(index);
+        if let Some(cur) = self.active_virtual_copy {
+            if cur > index {
+                self.active_virtual_copy = Some(cur - 1);
+            }
+        }
+        self.sidecar_dirty = true;
+        true
     }
 }
 
@@ -299,5 +441,75 @@ mod tests {
             s.record_undo_snapshot();
         }
         assert_eq!(s.undo_len(), PhotoSession::MAX_UNDO_HISTORY);
+    }
+
+    #[test]
+    fn test_snapshot_lifecycle_and_cap() {
+        let mut session = PhotoSession::new();
+        assert_eq!(PhotoSession::MAX_SNAPSHOTS, 10);
+
+        for i in 0..PhotoSession::MAX_SNAPSHOTS {
+            session.grading.tone.exposure_ev = i as f32 * 0.1;
+            assert!(session.create_snapshot(format!("Snap {i}"), 3).is_ok());
+        }
+        assert!(session.create_snapshot("Snap overflow", 3).is_err());
+
+        session.grading.tone.exposure_ev = 2.5;
+        assert!(session.restore_snapshot(0));
+        assert!((session.grading.tone.exposure_ev - 0.0).abs() < 1e-6);
+        assert!(!session.undo_stack.is_empty());
+
+        assert!(session.undo());
+        assert!((session.grading.tone.exposure_ev - 2.5).abs() < 1e-6);
+
+        assert!(session.delete_snapshot(0));
+        assert!(session.create_snapshot("New Snap", 3).is_ok());
+    }
+
+    #[test]
+    fn test_virtual_copy_lifecycle_and_master_isolation() {
+        let mut session = PhotoSession::new();
+        assert_eq!(PhotoSession::MAX_VIRTUAL_COPIES, 8);
+        session.grading.tone.exposure_ev = 0.25;
+
+        for i in 0..PhotoSession::MAX_VIRTUAL_COPIES {
+            assert!(session.create_virtual_copy(format!("VC {i}"), 3).is_ok());
+        }
+        assert!(session.create_virtual_copy("VC overflow", 3).is_err());
+
+        assert!(session.switch_virtual_copy(Some(0), 3));
+        assert_eq!(session.active_virtual_copy, Some(0));
+        session.grading.tone.exposure_ev = 1.75;
+
+        assert!(session.switch_virtual_copy(None, 3));
+        assert_eq!(session.active_virtual_copy, None);
+        assert!((session.grading.tone.exposure_ev - 0.25).abs() < 1e-6);
+
+        assert!(session.switch_virtual_copy(Some(0), 3));
+        assert!((session.grading.tone.exposure_ev - 1.75).abs() < 1e-6);
+        assert!(session.delete_virtual_copy(0, 3));
+        assert_eq!(session.active_virtual_copy, None);
+    }
+
+    #[test]
+    fn test_undo_history_does_not_evict_snapshots_or_virtual_copies() {
+        let mut session = PhotoSession::new();
+        for i in 0..PhotoSession::MAX_SNAPSHOTS {
+            assert!(session.create_snapshot(format!("Snap {i}"), 3).is_ok());
+        }
+        for i in 0..PhotoSession::MAX_VIRTUAL_COPIES {
+            assert!(session.create_virtual_copy(format!("VC {i}"), 3).is_ok());
+        }
+
+        for i in 0..(PhotoSession::MAX_UNDO_HISTORY + 10) {
+            session.grading.tone.exposure_ev = (i as f32) * 0.05;
+            session.record_undo_snapshot();
+        }
+
+        assert_eq!(session.snapshots.len(), PhotoSession::MAX_SNAPSHOTS);
+        assert_eq!(
+            session.virtual_copies.len(),
+            PhotoSession::MAX_VIRTUAL_COPIES
+        );
     }
 }
