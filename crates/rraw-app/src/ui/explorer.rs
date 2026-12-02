@@ -342,13 +342,9 @@ impl RrawApp {
         let mut recent_open = self.layout_config.explorer.explorer_recent_folders_open;
         let mut quick_changed = false;
         let mut recent_changed = false;
-        let pinned_folders = self.layout_config.explorer.pinned_folders.clone();
-        let recent_folders = self.layout_config.explorer.recent_folders.clone();
-        let quick_entries = self
-            .library
-            .folder_tree
-            .quick_access_dirs(Some(ui.ctx()))
-            .to_vec();
+        let pinned_folders = &self.layout_config.explorer.pinned_folders;
+        let recent_folders = &self.layout_config.explorer.recent_folders;
+        let quick_entries = self.library.folder_tree.quick_access_dirs(Some(ui.ctx()));
         let mut unpin_path: Option<PathBuf> = None;
 
         crate::ui::inspector::show_persisted_collapsing(
@@ -365,7 +361,7 @@ impl RrawApp {
                             .clicked()
                         {
                             *tree_root_to_set = Some(entry.path.clone());
-                            *dir_to_open = Some(entry.path);
+                            *dir_to_open = Some(entry.path.clone());
                         }
                     }
                 });
@@ -408,7 +404,7 @@ impl RrawApp {
                                         .unwrap_or_default();
                                     if ui.button(format!("🕐 {name}")).clicked() {
                                         *tree_root_to_set = Some(path.clone());
-                                        *dir_to_open = Some(path);
+                                        *dir_to_open = Some(path.clone());
                                     }
                                 }
                             });
