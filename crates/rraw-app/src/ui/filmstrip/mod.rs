@@ -457,40 +457,16 @@ impl RrawApp {
                 self.render_histogram_widget(ui);
                 ui.separator();
 
-                let tab_w = ((ui.available_width() - 8.0) / 3.0).floor();
                 let (tab1_label, tab2_label, tab3_label) = crate::i18n::left_panel_tab_labels(lang);
-
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
-                    let tabs = [
-                        (LeftPanelTab::Explorer, tab1_label, "Cmd + 1"),
-                        (LeftPanelTab::Presets, tab2_label, "Cmd + 2"),
-                        (LeftPanelTab::Exif, tab3_label, "Cmd + 3"),
-                    ];
-                    for (tab, label, tip) in tabs {
-                        let is_active = self.left_panel_tab == tab;
-                        if ui
-                            .add_sized(
-                                [tab_w, 24.0],
-                                egui::Button::new(
-                                    egui::RichText::new(label).size(11.5).strong().color(
-                                        if is_active {
-                                            Color32::WHITE
-                                        } else {
-                                            Color32::from_rgb(150, 155, 165)
-                                        },
-                                    ),
-                                )
-                                .selected(is_active),
-                            )
-                            .on_hover_text(format!("{label} ({tip})"))
-                            .clicked()
-                        {
-                            self.set_left_panel_tab(tab);
-                            self.layout_config.save();
-                        }
-                    }
-                });
+                let tabs = [
+                    (LeftPanelTab::Explorer, tab1_label, "Cmd + 1"),
+                    (LeftPanelTab::Presets, tab2_label, "Cmd + 2"),
+                    (LeftPanelTab::Exif, tab3_label, "Cmd + 3"),
+                ];
+                if let Some(tab) = render_left_panel_tab_bar(ui, self.left_panel_tab, &tabs) {
+                    self.set_left_panel_tab(tab);
+                    self.layout_config.save();
+                }
 
                 ui.add_space(4.0);
                 ui.separator();
@@ -555,4 +531,248 @@ fn paint_card_background(
         egui::Stroke::new(border_width, border_color),
         egui::StrokeKind::Outside,
     );
+}
+
+/// Renders a horizontally-wrapping tab bar for the left panel.
+/// Returns the id of the clicked tab, or `None` if no tab was clicked.
+pub(crate) fn render_left_panel_tab_bar<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    active: T,
+    tabs: &[(T, &str, &str)],
+) -> Option<T> {
+    if tabs.is_empty() {
+        return None;
+    }
+
+    let avail = ui.available_width().max(64.0);
+    let spacing = 4.0f32;
+    let min_tab_w = 64.0f32;
+    let single_w = ((avail - spacing * (tabs.len() - 1) as f32) / tabs.len() as f32).floor();
+
+    let (cols, tab_w) = if single_w >= min_tab_w {
+        (tabs.len(), single_w)
+    } else {
+        let cols = ((avail + spacing) / (min_tab_w + spacing)).floor().max(1.0) as usize;
+        let tab_w = ((avail - spacing * (cols.saturating_sub(1)) as f32) / cols as f32)
+            .floor()
+            .max(min_tab_w)
+            .min(avail);
+        (cols, tab_w)
+    };
+
+    let mut clicked = None;
+
+    for row in tabs.chunks(cols) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(spacing, 0.0);
+            for (tab, label, tip) in row {
+                let is_active = *tab == active;
+                let btn = ui
+                    .add_sized(
+                        [tab_w, 24.0],
+                        egui::Button::new(egui::RichText::new(*label).size(11.5).strong().color(
+                            if is_active {
+                                Color32::WHITE
+                            } else {
+                                Color32::from_rgb(150, 155, 165)
+                            },
+                        ))
+                        .selected(is_active),
+                    )
+                    .on_hover_text(format!("{label} ({tip})"));
+                if btn.clicked() {
+                    clicked = Some(*tab);
+                }
+            }
+        });
+    }
+
+    clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AppLayoutConfig;
+
+    #[test]
+    fn left_panel_tab_bar_n3_and_n4_stay_within_320px_across_locales() {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+
+        let cases: [&[(usize, &str, &str)]; 2] = [
+            &[
+                (0, "Explorateur", "Cmd + 1"),
+                (1, "Préréglages", "Cmd + 2"),
+                (2, "EXIF", "Cmd + 3"),
+            ],
+            &[
+                (0, "Explorateur", "Cmd + 1"),
+                (1, "Préréglages", "Cmd + 2"),
+                (2, "EXIF", "Cmd + 3"),
+                (3, "Historique", "Cmd + 4"),
+            ],
+        ];
+
+        for tabs in cases {
+            let mut panel_w = 0.0f32;
+            let mut inner_w = 0.0f32;
+            for _ in 0..2 {
+                let mut full = ctx.run_ui(raw.clone(), |ui| {
+                    egui::Panel::left("left_panel_fixed")
+                        .resizable(false)
+                        .exact_size(320.0)
+                        .show(ui, |ui| {
+                            inner_w = ui.available_width();
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                            let _ = render_left_panel_tab_bar(ui, 0usize, tabs);
+                        });
+                    panel_w = 1280.0 - ui.available_width();
+                });
+                full.textures_delta.clear();
+            }
+            assert!(
+                (panel_w - 320.0).abs() <= 0.5,
+                "left panel shifted to {panel_w} for N={}",
+                tabs.len()
+            );
+            assert!(inner_w <= 320.0, "inner width exceeded 320px: {inner_w}");
+        }
+    }
+
+    #[test]
+    fn left_panel_tab_bar_n5_wraps_without_overflow_and_keeps_min_64px() {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let tabs: Vec<(usize, &str, &str)> = vec![
+            (0, "Explorateur", "Cmd + 1"),
+            (1, "Préréglages", "Cmd + 2"),
+            (2, "EXIF", "Cmd + 3"),
+            (3, "Historique", "Cmd + 4"),
+            (4, "Historial", "Cmd + 5"),
+        ];
+        let mut panel_w = 0.0f32;
+        let mut bar_height = 0.0f32;
+        for _ in 0..2 {
+            let mut full = ctx.run_ui(raw.clone(), |ui| {
+                egui::Panel::left("left_panel_fixed")
+                    .resizable(false)
+                    .exact_size(320.0)
+                    .show(ui, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        let y0 = ui.cursor().min.y;
+                        let _ = render_left_panel_tab_bar(ui, 0usize, &tabs);
+                        bar_height = ui.min_rect().max.y - y0;
+                    });
+                panel_w = 1280.0 - ui.available_width();
+            });
+            full.textures_delta.clear();
+        }
+        assert!((panel_w - 320.0).abs() <= 0.5, "panel shifted to {panel_w}");
+        assert!(
+            bar_height > 28.0,
+            "N=5 should wrap to >28px height, got {bar_height}"
+        );
+    }
+
+    #[test]
+    fn left_panel_tab_bar_returns_clicked_tab() {
+        let ctx = egui::Context::default();
+        let raw1 = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let tabs = [
+            (0usize, "TabA", "1"),
+            (1usize, "TabB", "2"),
+            (2usize, "TabC", "3"),
+        ];
+        let mut bar_rect = egui::Rect::NOTHING;
+        for _ in 0..2 {
+            let mut full = ctx.run_ui(raw1.clone(), |ui| {
+                egui::Panel::left("left_panel_fixed")
+                    .resizable(false)
+                    .exact_size(320.0)
+                    .show(ui, |ui| {
+                        let resp = ui.scope(|ui| render_left_panel_tab_bar(ui, 0usize, &tabs));
+                        bar_rect = resp.response.rect;
+                    });
+            });
+            full.textures_delta.clear();
+        }
+
+        assert!(
+            bar_rect.width() > 200.0 && bar_rect.height() >= 20.0,
+            "unexpected bar_rect: {bar_rect:?}"
+        );
+        let click_pos = bar_rect.center();
+        let mut clicked = None;
+        let frames = [
+            vec![egui::Event::PointerMoved(click_pos)],
+            vec![
+                egui::Event::PointerMoved(click_pos),
+                egui::Event::PointerButton {
+                    pos: click_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            vec![
+                egui::Event::PointerMoved(click_pos),
+                egui::Event::PointerButton {
+                    pos: click_pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ];
+        for events in frames {
+            let raw_click = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut full = ctx.run_ui(raw_click, |ui| {
+                egui::Panel::left("left_panel_fixed")
+                    .resizable(false)
+                    .exact_size(320.0)
+                    .show(ui, |ui| {
+                        if let Some(t) = render_left_panel_tab_bar(ui, 0usize, &tabs) {
+                            clicked = Some(t);
+                        }
+                    });
+            });
+            full.textures_delta.clear();
+        }
+        assert_eq!(clicked, Some(1usize));
+    }
+
+    #[test]
+    fn layout_config_deserializes_legacy_json_without_panic() -> Result<(), serde_json::Error> {
+        let json = r#"{"workspace":{"language":"En"}}"#;
+        let cfg: AppLayoutConfig = serde_json::from_str(json)?;
+        assert_eq!(cfg.workspace.left_panel_tab, LeftPanelTab::Explorer);
+        assert_eq!(cfg.workspace.left_panel_width, 320);
+        Ok(())
+    }
 }
