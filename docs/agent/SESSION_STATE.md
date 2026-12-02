@@ -4,8 +4,15 @@
 
 ## Current Status
 
-- **Active Release Baseline**: `v0.5.0` release candidate (local commits ahead of `origin/main`)
-- **Last Verified Baseline**: **702 tests passing across 104 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), **91.05% deterministic 4-crate CPU line coverage** (`rraw-core`, `rraw-color`, `rraw-optics`, `rraw-decode`; CI gate `>= 85%`), `cargo deny check` clean (`deny.toml`), SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Active Release Baseline**: `v0.5.0` + Daily-Driver Feature Expansion (local commits ahead of `origin/main`)
+- **Last Verified Baseline**: **737 tests passing across 104 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), `cargo deny check` clean (`deny.toml`), SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Recent Feature & Modularization Commits (`b0a4648`..`ba0796c` + anti-monolith splits)**:
+  - `ba0796c` — `feat(masks): add boolean mask blend modes (add, subtract, intersect)`
+  - `45eaa81` — `feat(viewport): add synchronized 2-up and 4-up compare culling view`
+  - `504e80b` — `feat(grading): add ACEScg 8-band HSL, Point Color with eyedropper, Texture, Clarity, and Dehaze`
+  - `8b96fd5` — `feat(history): add History tab, persistent snapshots, and virtual copies`
+  - `b0a4648` — `refactor(ui): extract generic zero-shift N-tab bar in left panel`
+  - Modularized `rraw-storage/src/dam/` (`mod.rs`, `indexing.rs`, `query.rs`), `rraw-app/src/ui/sections/masks/` (`mod.rs`, `local.rs`, `semantic.rs`), and `rraw-app/src/ui/chrome/` (`mod.rs`, `shortcuts.rs`, `topbar.rs`), keeping each module under 450 LOC.
 - **Recent Release Hardening Commits (`1cd5481`..`477e33c`)**:
   - `477e33c` — `test(i18n): isolate custom language codes in parallel soft-proof tests`
   - `a84bac7` — `perf(explorer,bench): cache explorer breadcrumbs and add criterion benchmarks`

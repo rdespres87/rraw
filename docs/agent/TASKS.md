@@ -393,3 +393,13 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **Deterministic Storage Tests (`555188d`, `rraw-storage`)**: Replaced `thread::sleep` with deterministic `File::set_modified` in thumbnail LRU test.
 - [x] **Breadcrumb Cache & Microbenchmarks (`a84bac7`, `rraw-app`, `rraw-core`, `rraw-color`, `rraw-decode`)**: Added `FolderTreeState::breadcrumbs_for` cache and Criterion microbenchmarks (`demosaic_bench`, `color_bench`, `decode_bench`).
 - [x] **Agent Docs Sync & Final Verification (`docs/agent/*`)**: Synchronized `SESSION_STATE.md`, `TASKS.md`, and `HANDOFF.md` with verified `702` passing tests across `104` suites.
+
+---
+
+## Daily-Driver Feature Expansion & Modularization (Complete)
+- [x] **Zero-Shift Left Panel Tab Bar (`b0a4648`, `rraw-app`)**: Extracted generic `N`-tab layout in `ui/filmstrip/mod.rs` preserving fixed `320.0 px` / `360.0 px` side panels across all languages.
+- [x] **History Tab, Snapshots & Virtual Copies (`8b96fd5`, `rraw-core`, `rraw-app`)**: Added `Cmd+4` History tab, up to 10 persistent `GradingSnapshot` entries, and up to 8 `VirtualCopy` recipes per `.rraw.json` without consuming volatile Undo/Redo slots.
+- [x] **ACEScg 8-Band HSL, Point Color & Texture/Clarity/Dehaze (`504e80b`, `rraw-core`, `rraw-gpu`, `rraw-app`)**: Added Stage 5 WGSL + CPU parity 8-band HSL, Point Color with interactive viewport eyedropper, and multi-scale Texture/Clarity/Dehaze.
+- [x] **Synchronized 2-Up / 4-Up Compare Culling View (`45eaa81`, `rraw-app`)**: Added isolated `CompareViewportState`, synchronized pan/zoom with realignment, focus peaking toggle, and persistent compare slots.
+- [x] **Boolean Mask Blend Modes (`ba0796c`, `rraw-core`, `rraw-gpu`, `rraw-app`)**: Added `MaskBlendOp { Add, Subtract, Intersect }` in Stage 6 WGSL + CPU with compact UI selector (`737` workspace tests passing).
+- [x] **Anti-Monolith Module Splits & Agent Docs Sync (`rraw-storage`, `rraw-app`, `docs/agent/*`)**: Split `dam.rs`, `ui/sections/masks.rs`, and `ui/chrome.rs` into focused submodules under 450 LOC and synced `SESSION_STATE.md`, `TASKS.md`, and `HANDOFF.md`.

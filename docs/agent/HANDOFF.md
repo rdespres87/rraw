@@ -2,8 +2,9 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Release `v0.5.0` ready to version-bump/push/tag when authorized** (`1cd5481`..`477e33c` + `docs/agent/*` sync ahead of `origin/main`).
-  - **Verified Baseline**: **702 tests passing across 104 suites**, 0 clippy warnings, **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, **91.05%** 4-crate CPU line coverage (`>= 85%` CI gate), `cargo deny check` passing (`deny.toml`), SHA-pinned GitHub Actions, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), multi-OS CI (`ci-macos` + `ci-linux`), `cargo audit` security workflow, 5 `cargo-fuzz` targets, and `docs/adr/` baseline.
+- **Ready for P1/P2 Feature Roadmap** (following completion of daily-driver workflow features `b0a4648`..`ba0796c` and modularization of `dam`, `masks`, and `chrome`):
+  - **Verified Baseline**: **737 tests passing across 104 suites**, 0 clippy warnings, **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
+  - **Next Planned Work**: Granular AI Masking (`rraw-coreml` / `rraw-ai`), ACEScg Film Grain & Halation/Bloom (`rraw-color` / `rraw-gpu`), AI Inpainting & Auto Sensor Dust Sync, Linear ACEScg HDR Merge & DNG Panorama Stitch, Multi-Criteria DAM Filtering & Smart Collections, Advanced Export Watermark/Presets & Batch CLI, and Pure-Rust Tethering (`nusb` + watched folder).
 
 ---
 
