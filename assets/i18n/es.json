@@ -598,6 +598,7 @@
   "Shortcuts.Brush.Erase": "Borrar porciones de la máscara",
   "Shortcuts.Brush.Paint": "Pintar un trazo de máscara en la imagen",
   "Shortcuts.Brush.Radius": "Reducir / aumentar el radio del pincel",
+  "Shortcuts.Cull.Compare": "Alternar vista Comparar multi-imagen (2-up / 4-up)",
   "Shortcuts.Cull.ContextMenu": "Valoración, estado y color de una miniatura (o la selección)",
   "Shortcuts.Cull.Grid": "Alternar entre Cuadrícula y Revelado",
   "Shortcuts.Cull.Labels": "Etiqueta Roja / Amarilla / Verde / Azul (pulsar de nuevo para quitar)",

@@ -598,6 +598,7 @@
   "Shortcuts.Brush.Erase": "Gommer / effacer des portions du masque",
   "Shortcuts.Brush.Paint": "Peindre un trait de masque sur l'image",
   "Shortcuts.Brush.Radius": "Diminuer / augmenter le rayon du pinceau",
+  "Shortcuts.Cull.Compare": "Basculer la vue Comparaison multi-images (2-up / 4-up)",
   "Shortcuts.Cull.ContextMenu": "Note, statut et couleur d'une vignette (ou de la sélection)",
   "Shortcuts.Cull.Grid": "Basculer entre Grille et Développement",
   "Shortcuts.Cull.Labels": "Couleur Rouge / Jaune / Vert / Bleu (ré-appuyer pour retirer)",

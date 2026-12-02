@@ -598,6 +598,7 @@
   "Shortcuts.Brush.Erase": "Erase mask strokes from image",
   "Shortcuts.Brush.Paint": "Paint mask stroke onto image",
   "Shortcuts.Brush.Radius": "Decrease / increase brush radius",
+  "Shortcuts.Cull.Compare": "Toggle multi-image Compare view (2-up / 4-up)",
   "Shortcuts.Cull.ContextMenu": "Rating, status and color of a thumbnail (or the selection)",
   "Shortcuts.Cull.Grid": "Toggle between Grid and Develop",
   "Shortcuts.Cull.Labels": "Red / Yellow / Green / Blue label (press again to clear)",

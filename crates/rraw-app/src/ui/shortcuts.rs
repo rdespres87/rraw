@@ -43,7 +43,7 @@ impl RrawApp {
                     .show(ui, |ui| {
                         let sec_view = [
                             ("Y", tc(lang, "Shortcuts.View.SplitCompare")),
-                            ("D, P, \\", tc(lang, "Shortcuts.View.HoldOriginal")),
+                            ("D / \\", tc(lang, "Shortcuts.View.HoldOriginal")),
                             ("J", tc(lang, "Shortcuts.View.Clipping")),
                             ("I", tc(lang, "Shortcuts.View.Hud")),
                             ("F9", tc(lang, "Shortcuts.View.Filmstrip")),
@@ -85,7 +85,8 @@ impl RrawApp {
                         ];
                         let sec_culling = [
                             ("G", tc(lang, "Shortcuts.Cull.Grid")),
-                            ("F", tc(lang, "Shortcuts.Cull.Pick")),
+                            ("C", tc(lang, "Shortcuts.Cull.Compare")),
+                            ("F / P", tc(lang, "Shortcuts.Cull.Pick")),
                             ("X", tc(lang, "Shortcuts.Cull.Reject")),
                             ("U", tc(lang, "Shortcuts.Cull.Unflag")),
                             ("6 / 7 / 8 / 9", tc(lang, "Shortcuts.Cull.Labels")),
