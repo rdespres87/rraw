@@ -184,6 +184,25 @@ pub fn render(
     }
 
     ui.add_space(4.0);
+    for (label_key, field) in [
+        ("InspectorParamTexture", &mut tone.local_detail.texture),
+        ("InspectorParamClarity", &mut tone.local_detail.clarity),
+        ("InspectorParamDehaze", &mut tone.local_detail.dehaze),
+    ] {
+        ui.label(crate::i18n::tc(cur_lang, label_key));
+        let mut pct = *field * 100.0;
+        if ui
+            .add(egui::Slider::new(&mut pct, -100.0..=100.0).show_value(true))
+            .changed()
+        {
+            *field = (pct / 100.0).clamp(-1.0, 1.0);
+            out.mark_custom_preset = true;
+            out.needs_preview_update = true;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    ui.add_space(4.0);
 
     if ui.button(t(Key::InspectorResetTone)).clicked() {
         reset_tone_defaults(tone, smart_lighting);
@@ -203,6 +222,7 @@ pub(crate) fn reset_tone_defaults(
     tone.exposure_ev = 0.0;
     tone.contrast = 0.0;
     tone.highlights = 0.0;
+    tone.local_detail = rraw_core::LocalDetailParams::neutral();
     tone.shadows = 0.0;
     tone.blacks = 0.0;
     *smart_lighting = crate::state::DarkroomGradingState::default().smart_lighting;

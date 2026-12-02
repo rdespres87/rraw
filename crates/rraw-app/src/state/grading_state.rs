@@ -77,6 +77,8 @@ pub struct SectionToggles {
     #[serde(default = "default_true_bool")]
     pub white_balance: bool,
     #[serde(default = "default_true_bool")]
+    pub hsl_color: bool,
+    #[serde(default = "default_true_bool")]
     pub detail_denoise: bool,
     #[serde(default = "default_true_bool")]
     pub optics: bool,
@@ -94,6 +96,7 @@ impl Default for SectionToggles {
             exposure_tone: true,
             tone_curves: true,
             white_balance: true,
+            hsl_color: true,
             detail_denoise: true,
             optics: true,
             effects: true,
@@ -111,6 +114,7 @@ impl SectionToggles {
             exposure_tone: false,
             tone_curves: false,
             white_balance: false,
+            hsl_color: false,
             detail_denoise: false,
             optics: false,
             effects: false,
@@ -173,6 +177,7 @@ impl DarkroomGradingState {
             DarkroomSection::ExposureTone => self.section_toggles.exposure_tone,
             DarkroomSection::ToneCurves => self.section_toggles.tone_curves,
             DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance,
+            DarkroomSection::HslColor => self.section_toggles.hsl_color,
             DarkroomSection::SoftProofing => self.soft_proof.enabled,
             DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise,
             DarkroomSection::Crop => self.geometry.crop_enabled,
@@ -192,6 +197,7 @@ impl DarkroomGradingState {
             DarkroomSection::ExposureTone => self.section_toggles.exposure_tone = enabled,
             DarkroomSection::ToneCurves => self.section_toggles.tone_curves = enabled,
             DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance = enabled,
+            DarkroomSection::HslColor => self.section_toggles.hsl_color = enabled,
             DarkroomSection::SoftProofing => self.soft_proof.enabled = enabled,
             DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise = enabled,
             DarkroomSection::Crop => self.geometry.crop_enabled = enabled,
@@ -222,8 +228,13 @@ impl DarkroomGradingState {
             out.tone_curves = rraw_core::curves::ToneCurvesRecipe::default();
         }
         if !self.section_toggles.white_balance {
+            let preserved_hsl = out.color.hsl_color;
             out.color = ColorGradingParams::untouched_raw();
+            out.color.hsl_color = preserved_hsl;
             out.custom_clut = None;
+        }
+        if !self.section_toggles.hsl_color {
+            out.color.hsl_color = rraw_core::HslColorGradingParams::neutral();
         }
         if !self.section_toggles.detail_denoise {
             out.denoise_sharpen = DenoiseSharpenParams::untouched_raw();

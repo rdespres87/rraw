@@ -11,6 +11,7 @@ pub struct ColorGradingParams {
     pub display_transform: DisplayTransform,
     pub is_monochrome: bool,
     pub color_balance: rraw_core::ColorBalanceParams,
+    pub hsl_color: rraw_core::HslColorGradingParams,
 }
 
 impl Default for ColorGradingParams {
@@ -21,6 +22,7 @@ impl Default for ColorGradingParams {
             display_transform: DisplayTransform::AgX,
             is_monochrome: false,
             color_balance: rraw_core::ColorBalanceParams::default(),
+            hsl_color: rraw_core::HslColorGradingParams::neutral(),
         }
     }
 }
@@ -35,17 +37,19 @@ impl ColorGradingParams {
             display_transform: DisplayTransform::AgX,
             is_monochrome: false,
             color_balance: rraw_core::ColorBalanceParams::default(),
+            hsl_color: rraw_core::HslColorGradingParams::neutral(),
         }
     }
 
     /// Returns true if white balance deviates from D55 daylight, monochrome is active,
-    /// or 3-way color balance is non-neutral.
+    /// or 3-way color balance / HSL / Point Color is non-neutral.
     #[must_use]
     pub fn is_active(&self) -> bool {
         (self.kelvin - 5500.0).abs() > 1e-2
             || self.tint.abs() > 1e-2
             || self.is_monochrome
             || !self.color_balance.is_neutral()
+            || !self.hsl_color.is_neutral()
     }
 }
 
@@ -59,6 +63,8 @@ pub struct ColorRecipeParams {
     pub is_monochrome: bool,
     #[serde(default)]
     pub color_balance: rraw_core::ColorBalanceParams,
+    #[serde(default)]
+    pub hsl_color: rraw_core::HslColorGradingParams,
 }
 
 impl From<&ColorGradingParams> for ColorRecipeParams {
@@ -72,6 +78,7 @@ impl From<&ColorGradingParams> for ColorRecipeParams {
             },
             is_monochrome: c.is_monochrome,
             color_balance: c.color_balance,
+            hsl_color: c.hsl_color,
         }
     }
 }
@@ -87,5 +94,6 @@ impl ColorRecipeParams {
         };
         target.is_monochrome = self.is_monochrome;
         target.color_balance = self.color_balance;
+        target.hsl_color = self.hsl_color;
     }
 }

@@ -88,7 +88,8 @@ impl RrawApp {
                             != ParallelToolPhase::Inactive
                         || is_brush_active
                         || is_spot_active
-                        || is_eyedropper_active;
+                        || is_eyedropper_active
+                        || self.viewport.point_color_picker_active;
 
                     if is_brush_active {
                         interaction::handle_brush_radius_shortcuts(ui, &mut self.session.grading);
@@ -347,6 +348,24 @@ impl RrawApp {
             if eye_out.sampled {
                 self.session.needs_preview_update = true;
                 self.session.sidecar_dirty = true;
+                ui.ctx().request_repaint();
+            }
+        }
+
+        if self.viewport.point_color_picker_active && !brush_ctx.is_panning_override {
+            let pre_pick = self.session.grading.clone();
+            let eye_out = eyedropper::handle_point_color_eyedropper(
+                ui,
+                resp,
+                preview_rect,
+                brush_ctx.is_cropped_view,
+                self.session.base_preview.as_ref(),
+                &mut self.session.grading,
+                &mut self.viewport.point_color_picker_active,
+            );
+            if eye_out.sampled {
+                self.notify_grading_edited(pre_pick, false);
+                self.session.needs_preview_update = true;
                 ui.ctx().request_repaint();
             }
         }

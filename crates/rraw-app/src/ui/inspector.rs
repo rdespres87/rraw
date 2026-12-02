@@ -52,6 +52,7 @@ impl RrawApp {
                     || self.session.grading.tone.blacks != 0.0
                     || self.session.grading.tone.saturation != 0.0
                     || self.session.grading.tone.vibrance != 0.0
+                    || !self.session.grading.tone.local_detail.is_neutral()
                     || self.session.grading.smart_lighting.mode
                         != rraw_core::SmartLightingMode::Slight
                     || (self.session.grading.smart_lighting.intensity - 1.0).abs() > 0.01
@@ -71,6 +72,7 @@ impl RrawApp {
                     || self.session.grading.color.is_monochrome
                     || !self.session.grading.color.color_balance.is_neutral()
             }
+            DarkroomSection::HslColor => !self.session.grading.color.hsl_color.is_neutral(),
             DarkroomSection::SoftProofing => self.session.grading.soft_proof.enabled,
             DarkroomSection::DetailDenoise => {
                 (self.session.grading.denoise_sharpen.wavelet_denoise_sigma - 1.0).abs() > 0.01
@@ -135,6 +137,7 @@ impl RrawApp {
                 self.session.grading.tone.blacks = 0.0;
                 self.session.grading.tone.saturation = 0.0;
                 self.session.grading.tone.vibrance = 0.0;
+                self.session.grading.tone.local_detail = rraw_core::LocalDetailParams::neutral();
                 self.session.grading.smart_lighting =
                     DarkroomGradingState::default().smart_lighting;
             }
@@ -148,6 +151,9 @@ impl RrawApp {
                 self.session.grading.color.is_monochrome = false;
                 self.session.grading.color.color_balance = rraw_core::ColorBalanceParams::default();
                 self.session.grading.color.display_transform = rraw_color::DisplayTransform::AgX;
+            }
+            DarkroomSection::HslColor => {
+                self.session.grading.color.hsl_color = rraw_core::HslColorGradingParams::neutral();
             }
             DarkroomSection::SoftProofing => {
                 self.session.grading.soft_proof.enabled = false;
@@ -559,6 +565,7 @@ impl RrawApp {
         let prev_brush = self.session.grading.masks.active_brush_mask_idx;
         let prev_spot = self.session.grading.masks.spot_tool_active;
         let prev_picker = self.session.grading.masks.active_parametric_picker;
+        let prev_point_picker = self.viewport.point_color_picker_active;
         let result = f(self);
         self.reconcile_canvas_tool_transitions(prev_crop, prev_horizon, prev_phase, prev_brush);
         if !prev_spot && self.session.grading.masks.spot_tool_active {
@@ -570,6 +577,11 @@ impl RrawApp {
                     crate::controllers::viewport::ActiveCanvasTool::ParametricEyedropper(target),
                 );
             }
+        }
+        if !prev_point_picker && self.viewport.point_color_picker_active {
+            self.activate_canvas_tool(
+                crate::controllers::viewport::ActiveCanvasTool::PointColorEyedropper,
+            );
         }
         result
     }
@@ -594,6 +606,14 @@ impl RrawApp {
                 &mut self.session.grading.tone,
                 cur_lang,
             ),
+            DarkroomSection::HslColor => self.with_canvas_tool_reconcile(|app| {
+                sections::hsl_color::render(
+                    ui,
+                    &mut app.session.grading.color.hsl_color,
+                    &mut app.viewport.point_color_picker_active,
+                    cur_lang,
+                )
+            }),
             DarkroomSection::Spots => self.with_canvas_tool_reconcile(|app| {
                 let mut spot_ctx = sections::spots::SpotUiContext {
                     spots: &mut app.session.grading.masks.spots,

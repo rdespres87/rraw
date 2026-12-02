@@ -110,6 +110,8 @@ fn test_scale_invariance_rmse_between_levels() {
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
         color_balance: rraw_core::ColorBalanceParams::default(),
+        hsl_color: rraw_core::HslColorGradingParams::neutral(),
+        local_detail: rraw_core::LocalDetailParams::neutral(),
     };
 
     let params_l2 = Stage5Params {
@@ -124,6 +126,8 @@ fn test_scale_invariance_rmse_between_levels() {
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
         color_balance: rraw_core::ColorBalanceParams::default(),
+        hsl_color: rraw_core::HslColorGradingParams::neutral(),
+        local_detail: rraw_core::LocalDetailParams::neutral(),
     };
 
     let res_l0 = pipeline.execute(&ctx, &rgb_in, &params_l0);
@@ -274,6 +278,8 @@ fn test_stage5_gpu_tone_curves_matches_cpu_reference() {
         smart_lighting_shadow_lift: 0.0,
         smart_lighting_highlight_compression: 0.0,
         color_balance: rraw_core::ColorBalanceParams::default(),
+        hsl_color: rraw_core::HslColorGradingParams::neutral(),
+        local_detail: rraw_core::LocalDetailParams::neutral(),
     };
 
     let gpu_res = pipeline.execute(&ctx, &rgb_in, &params);
@@ -516,5 +522,113 @@ fn stage5_color_balance_acescg_gpu_cpu_parity_and_nan_safety(
         }
     }
 
+    Ok(())
+}
+
+#[test]
+fn stage5_hsl_and_point_color_gpu_cpu_parity_colorchecker_24(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ctx = GpuContext::new_headless()?;
+    let pipeline = Stage5Pipeline::new(&ctx)?;
+
+    // 24 ColorChecker-like ACEScg patches + 8 synthetic gradient/edge patches (8x4 = 32 pixels).
+    let mut rgb_in = Vec::with_capacity(32 * 3);
+    for idx in 0..24 {
+        let phase = (idx as f32) * 0.27;
+        rgb_in.push(0.05 + 0.7 * (0.5 + 0.5 * phase.sin()));
+        rgb_in.push(0.05 + 0.7 * (0.5 + 0.5 * (phase + 2.094).sin()));
+        rgb_in.push(0.05 + 0.7 * (0.5 + 0.5 * (phase + 4.188).sin()));
+    }
+    for idx in 0..8 {
+        let t = (idx as f32) / 7.0;
+        rgb_in.push(t * 0.9);
+        rgb_in.push(t * 0.45);
+        rgb_in.push(t * 0.15);
+    }
+
+    let mut hsl = rraw_core::HslColorGradingParams::neutral();
+    hsl.bands[0].hue_shift = 0.25;
+    hsl.bands[3].saturation = 0.45;
+    hsl.bands[5].luminance = -0.3;
+    hsl.point_color = rraw_core::PointColorParams {
+        enabled: true,
+        target_hue_deg: 210.0,
+        target_sat: 0.65,
+        target_luma: 0.35,
+        hue_range: 0.2,
+        sat_range: 0.4,
+        luma_range: 0.4,
+        hue_shift: -0.2,
+        sat_shift: 0.35,
+        luma_shift: 0.1,
+    };
+
+    let params = Stage5Params::new(8, 4, 0, 0, 0.0).with_hsl_color(hsl);
+    let rgb_out = pipeline.execute(&ctx, &rgb_in, &params)?;
+
+    for &v in &rgb_out {
+        assert!(v.is_finite() && v >= 0.0, "invalid Stage5 HSL output: {v}");
+    }
+    for p in 0..32 {
+        let px = [rgb_in[p * 3], rgb_in[p * 3 + 1], rgb_in[p * 3 + 2]];
+        let cpu = rraw_core::apply_hsl_color_acescg(px, &hsl);
+        for c in 0..3 {
+            let gpu = rgb_out[p * 3 + c];
+            assert!(
+                (gpu - cpu[c]).abs() < 1e-4,
+                "HSL parity mismatch at pixel {p} ch {c}: gpu={gpu} cpu={}",
+                cpu[c]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stage5_local_detail_uniform_dehaze_parity_and_perf() -> Result<(), Box<dyn std::error::Error>> {
+    let ctx = GpuContext::new_headless()?;
+    let pipeline = Stage5Pipeline::new(&ctx)?;
+
+    let detail = rraw_core::LocalDetailParams {
+        texture: 0.4,
+        clarity: -0.25,
+        dehaze: 0.35,
+    };
+    let hsl = rraw_core::HslColorGradingParams::neutral();
+
+    // Uniform 8x8 patch: detail_fine = 0, detail_mid = 0, base_rgb = px -> exact dehaze parity.
+    let mut small_in = Vec::with_capacity(64 * 3);
+    for _ in 0..64 {
+        small_in.extend_from_slice(&[0.32, 0.28, 0.22]);
+    }
+    let small_params = Stage5Params::new(8, 8, 0, 0, 0.0).with_local_detail(detail);
+    let small_out = pipeline.execute(&ctx, &small_in, &small_params)?;
+    let expected = rraw_core::apply_local_detail_acescg(
+        [0.32, 0.28, 0.22],
+        [0.0; 3],
+        [0.0; 3],
+        [0.32, 0.28, 0.22],
+        &detail,
+    );
+    for c in 0..3 {
+        assert!((small_out[c] - expected[c]).abs() < 1e-4);
+    }
+
+    // Performance check on 512x512 frame (warmed up).
+    let w = 512u32;
+    let h = 512u32;
+    let large_in = vec![0.25f32; (w * h * 3) as usize];
+    let large_params = Stage5Params::new(w, h, 0, 5, 0.2)
+        .with_local_detail(detail)
+        .with_hsl_color(hsl);
+    let _warmup = pipeline.execute(&ctx, &large_in, &large_params)?;
+    let t0 = std::time::Instant::now();
+    let large_out = pipeline.execute(&ctx, &large_in, &large_params)?;
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert!(large_out.iter().all(|v| v.is_finite() && *v >= 0.0));
+    assert!(
+        elapsed_ms < 50.0,
+        "Stage 5 512x512 took {elapsed_ms:.2} ms (unexpected regression)"
+    );
     Ok(())
 }

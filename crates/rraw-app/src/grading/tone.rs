@@ -15,6 +15,8 @@ pub struct ToneGradingParams {
     pub saturation: f32,
     #[serde(default)]
     pub vibrance: f32,
+    #[serde(default)]
+    pub local_detail: rraw_core::LocalDetailParams,
 }
 
 impl Default for ToneGradingParams {
@@ -27,6 +29,7 @@ impl Default for ToneGradingParams {
             blacks: 0.0,
             saturation: 0.0,
             vibrance: 0.0,
+            local_detail: rraw_core::LocalDetailParams::neutral(),
         }
     }
 }
@@ -43,6 +46,7 @@ impl ToneGradingParams {
             blacks: 0.0,
             saturation: 0.0,
             vibrance: 0.0,
+            local_detail: rraw_core::LocalDetailParams::neutral(),
         }
     }
 
@@ -56,5 +60,6 @@ impl ToneGradingParams {
             || self.blacks.abs() > 1e-4
             || self.saturation.abs() > 1e-4
             || self.vibrance.abs() > 1e-4
+            || !self.local_detail.is_neutral()
     }
 }

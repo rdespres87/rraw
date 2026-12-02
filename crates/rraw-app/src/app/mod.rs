@@ -308,6 +308,8 @@ impl RrawApp {
             ActiveCanvasTool::SpotTool
         } else if let Some(target) = self.session.grading.masks.active_parametric_picker {
             ActiveCanvasTool::ParametricEyedropper(target)
+        } else if self.viewport.point_color_picker_active {
+            ActiveCanvasTool::PointColorEyedropper
         } else {
             ActiveCanvasTool::None
         }
@@ -328,6 +330,7 @@ impl RrawApp {
         self.session.grading.masks.active_brush_mask_idx = None;
         self.session.grading.masks.spot_tool_active = false;
         self.session.grading.masks.active_parametric_picker = None;
+        self.viewport.point_color_picker_active = false;
 
         match tool {
             ActiveCanvasTool::None => {}
@@ -353,6 +356,9 @@ impl RrawApp {
             }
             ActiveCanvasTool::ParametricEyedropper(target) => {
                 self.session.grading.masks.active_parametric_picker = Some(target);
+            }
+            ActiveCanvasTool::PointColorEyedropper => {
+                self.viewport.point_color_picker_active = true;
             }
         }
     }

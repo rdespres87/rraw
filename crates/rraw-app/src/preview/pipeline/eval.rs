@@ -250,6 +250,55 @@ impl<'a> PreparedGradingFrame<'a> {
         self.geometry.is_identity_geom_base
     }
 
+    /// Evaluates Texture, Clarity, and Dehaze on CPU with the same 5-tap Laplacian bands as Stage 5 WGSL.
+    #[must_use]
+    fn evaluate_local_detail_cpu(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        center_rgb: [f32; 3],
+    ) -> [f32; 3] {
+        let max_x = self.geometry.preview_w.saturating_sub(1);
+        let max_y = self.geometry.preview_h.saturating_sub(1);
+        let ix = (orig_x.round() as isize).clamp(0, max_x as isize);
+        let iy = (orig_y.round() as isize).clamp(0, max_y as isize);
+        let sample_clamped = |sx: isize, sy: isize| -> [f32; 3] {
+            let cx = sx.clamp(0, max_x as isize) as usize;
+            let cy = sy.clamp(0, max_y as isize) as usize;
+            self.evaluate_pre_stage5_linear(cx, cy)
+        };
+
+        let mut base_rgb = center_rgb;
+        let mut detail_fine = [0.0f32; 3];
+        let mut detail_mid = [0.0f32; 3];
+        for k in 0..5u32 {
+            let step = 1isize << k;
+            let c0 = sample_clamped(ix - step, iy);
+            let c1 = sample_clamped(ix + step, iy);
+            let c2 = sample_clamped(ix, iy - step);
+            let c3 = sample_clamped(ix, iy + step);
+            let mut blurred = [0.0f32; 3];
+            for ch in 0..3 {
+                blurred[ch] = (c0[ch] + c1[ch] + c2[ch] + c3[ch] + 4.0 * center_rgb[ch]) * 0.125;
+                let detail = center_rgb[ch] - blurred[ch];
+                if k < 2 {
+                    detail_fine[ch] += detail / (1.0 + k as f32);
+                } else {
+                    detail_mid[ch] += detail / (1.0 + (k - 2) as f32 * 0.5);
+                }
+            }
+            base_rgb = blurred;
+        }
+
+        rraw_core::apply_local_detail_acescg(
+            center_rgb,
+            detail_fine,
+            detail_mid,
+            base_rgb,
+            &self.grading.tone.local_detail,
+        )
+    }
+
     /// Evaluates the pre-Stage-6 linear ACEScg RGB value `(r, g, b)` and normalized coordinates `(u, v)`.
     #[inline]
     #[must_use]
@@ -263,8 +312,12 @@ impl<'a> PreparedGradingFrame<'a> {
         let (sample_idx, v_mult, u_norm, v_norm, src_u, src_v) =
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
         let base_toned = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
-        let [r_toned, g_toned, b_toned] =
-            self.evaluate_pre_stage5_with_spots(orig_x, orig_y, base_toned);
+        let spots_toned = self.evaluate_pre_stage5_with_spots(orig_x, orig_y, base_toned);
+        let [r_toned, g_toned, b_toned] = if !self.grading.tone.local_detail.is_neutral() {
+            self.evaluate_local_detail_cpu(orig_x, orig_y, spots_toned)
+        } else {
+            spots_toned
+        };
         let [r_cb, g_cb, b_cb] = if !self.grading.color.color_balance.is_neutral() {
             let [r, g, b] = rraw_core::apply_color_balance_acescg(
                 [r_toned, g_toned, b_toned],
@@ -274,15 +327,20 @@ impl<'a> PreparedGradingFrame<'a> {
         } else {
             [r_toned, g_toned, b_toned]
         };
+        let [r_hsl, g_hsl, b_hsl] = if !self.grading.color.hsl_color.is_neutral() {
+            rraw_core::apply_hsl_color_acescg([r_cb, g_cb, b_cb], &self.grading.color.hsl_color)
+        } else {
+            [r_cb, g_cb, b_cb]
+        };
 
         let (r_curved, g_curved, b_curved) = if u.has_curves {
             let c = rraw_color::curves::apply_tone_curves_lut(
-                glam::Vec3::new(r_cb, g_cb, b_cb),
+                glam::Vec3::new(r_hsl, g_hsl, b_hsl),
                 &self.buffers.curves_lut,
             );
             (c.x, c.y, c.z)
         } else {
-            (r_cb, g_cb, b_cb)
+            (r_hsl, g_hsl, b_hsl)
         };
 
         let (r_lut, g_lut, b_lut) = if let Some(clut) = &self.grading.custom_clut {

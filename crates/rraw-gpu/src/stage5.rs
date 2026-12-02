@@ -35,6 +35,8 @@ pub struct Stage5Params {
     pub smart_lighting_shadow_lift: f32,
     pub smart_lighting_highlight_compression: f32,
     pub color_balance: rraw_core::ColorBalanceParams,
+    pub hsl_color: rraw_core::HslColorGradingParams,
+    pub local_detail: rraw_core::LocalDetailParams,
 }
 
 impl Stage5Params {
@@ -59,6 +61,8 @@ impl Stage5Params {
             smart_lighting_shadow_lift: 0.0,
             smart_lighting_highlight_compression: 0.0,
             color_balance: rraw_core::ColorBalanceParams::default(),
+            hsl_color: rraw_core::HslColorGradingParams::neutral(),
+            local_detail: rraw_core::LocalDetailParams::neutral(),
         }
     }
 
@@ -106,6 +110,20 @@ impl Stage5Params {
         self.color_balance = color_balance;
         self
     }
+
+    /// Attaches 8-band HSL and Point Color grading parameters.
+    #[must_use]
+    pub const fn with_hsl_color(mut self, hsl_color: rraw_core::HslColorGradingParams) -> Self {
+        self.hsl_color = hsl_color;
+        self
+    }
+
+    /// Attaches Texture, Clarity, and Dehaze local detail parameters.
+    #[must_use]
+    pub const fn with_local_detail(mut self, local_detail: rraw_core::LocalDetailParams) -> Self {
+        self.local_detail = local_detail;
+        self
+    }
 }
 
 #[repr(C)]
@@ -130,6 +148,11 @@ struct Stage5UniformsGpu {
     cb_slope: [f32; 4],
     cb_offset: [f32; 4],
     cb_power: [f32; 4],
+    hsl_bands: [[f32; 4]; 8],
+    pt_target: [f32; 4],
+    pt_range: [f32; 4],
+    pt_shift: [f32; 4],
+    local_detail: [f32; 4],
 }
 
 /// Headless GPU compute pipeline for Stage 5.
@@ -399,6 +422,27 @@ impl Stage5Pipeline {
 
         let enable_color_balance = u32::from(!params.color_balance.is_neutral());
         let (cb_s, cb_o, cb_p) = params.color_balance.to_slope_offset_power();
+        let enable_hsl = if params.hsl_color.is_neutral() {
+            0.0
+        } else {
+            1.0
+        };
+        let mut hsl_bands = [[0.0f32; 4]; 8];
+        for (i, band) in params.hsl_color.bands.iter().enumerate() {
+            hsl_bands[i] = [
+                band.hue_shift,
+                band.saturation,
+                band.luminance,
+                rraw_core::HSL_BAND_CENTERS_DEG[i],
+            ];
+        }
+        let pc = &params.hsl_color.point_color;
+        let pt_enabled = if pc.enabled { 1.0 } else { 0.0 };
+        let enable_detail = if params.local_detail.is_neutral() {
+            0.0
+        } else {
+            1.0
+        };
 
         let uniforms = Stage5UniformsGpu {
             width: params.width,
@@ -420,6 +464,16 @@ impl Stage5Pipeline {
             cb_slope: [cb_s[0], cb_s[1], cb_s[2], 1.0],
             cb_offset: [cb_o[0], cb_o[1], cb_o[2], 0.0],
             cb_power: [cb_p[0], cb_p[1], cb_p[2], 1.0],
+            hsl_bands,
+            pt_target: [pc.target_hue_deg, pc.target_sat, pc.target_luma, enable_hsl],
+            pt_range: [pc.hue_range, pc.sat_range, pc.luma_range, pt_enabled],
+            pt_shift: [pc.hue_shift, pc.sat_shift, pc.luma_shift, 0.0],
+            local_detail: [
+                params.local_detail.texture,
+                params.local_detail.clarity,
+                params.local_detail.dehaze,
+                enable_detail,
+            ],
         };
 
         let uniform_buffer = ctx

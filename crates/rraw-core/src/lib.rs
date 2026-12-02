@@ -9,6 +9,8 @@ pub mod color_balance;
 pub mod curves;
 pub mod demosaic;
 pub mod denoise;
+pub mod hsl_color;
+pub mod local_detail;
 pub mod profiling;
 pub mod recipe;
 
@@ -17,6 +19,8 @@ pub use color_balance::*;
 pub use curves::*;
 pub use demosaic::*;
 pub use denoise::*;
+pub use hsl_color::*;
+pub use local_detail::*;
 pub use profiling::*;
 pub use recipe::*;
 

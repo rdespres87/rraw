@@ -106,6 +106,7 @@ mod section_toggle_tests {
             DarkroomSection::Straighten,
             DarkroomSection::ExposureTone,
             DarkroomSection::WhiteBalanceColor,
+            DarkroomSection::HslColor,
             DarkroomSection::DetailDenoise,
             DarkroomSection::OpticalCorrections,
             DarkroomSection::Effects,
@@ -140,6 +141,42 @@ mod section_toggle_tests {
         assert_eq!(state.effects.creative_vignette_amount, -40.0);
         assert_eq!(state.denoise_sharpen.luma_denoise, 30.0);
         assert_eq!(state.optics.distortion_amount, 15.0);
+    }
+
+    #[test]
+    fn test_hsl_color_toggle_and_undo_restores_resolved_render() {
+        let mut session = crate::controllers::PhotoSession::new();
+        session.grading.color.hsl_color.bands[0].saturation = 0.5;
+        assert!(!session
+            .grading
+            .resolved_for_render()
+            .color
+            .hsl_color
+            .is_neutral());
+
+        let pre_toggle = session.grading.clone();
+        session
+            .grading
+            .set_section_enabled(DarkroomSection::HslColor, false);
+        session.notify_grading_edited(pre_toggle, false);
+        assert!(session
+            .grading
+            .resolved_for_render()
+            .color
+            .hsl_color
+            .is_neutral());
+        assert!(!session.grading.color.hsl_color.is_neutral());
+
+        assert!(session.undo());
+        assert!(session
+            .grading
+            .is_section_enabled(DarkroomSection::HslColor));
+        assert!(!session
+            .grading
+            .resolved_for_render()
+            .color
+            .hsl_color
+            .is_neutral());
     }
 
     #[test]

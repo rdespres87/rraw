@@ -362,6 +362,7 @@ pub enum DarkroomSection {
     AiSemanticMasks,
     ToneCurves,
     WhiteBalanceColor,
+    HslColor,
     SoftProofing,
     Timelapse,
     Crop,
@@ -376,10 +377,11 @@ pub enum DarkroomSection {
 }
 
 impl DarkroomSection {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ExposureTone,
         Self::ToneCurves,
         Self::WhiteBalanceColor,
+        Self::HslColor,
         Self::SoftProofing,
         Self::DetailDenoise,
         Self::Crop,
@@ -401,7 +403,7 @@ impl DarkroomSection {
     pub const fn family(self) -> ToolFamily {
         match self {
             Self::ExposureTone | Self::ToneCurves | Self::Effects => ToolFamily::Light,
-            Self::WhiteBalanceColor | Self::SoftProofing => ToolFamily::Color,
+            Self::WhiteBalanceColor | Self::HslColor | Self::SoftProofing => ToolFamily::Color,
             Self::DetailDenoise => ToolFamily::Detail,
             Self::Crop | Self::Straighten | Self::Geometry | Self::OpticalCorrections => {
                 ToolFamily::Geometry
@@ -419,6 +421,7 @@ impl DarkroomSection {
             Self::AiSemanticMasks => Key::SectionAiSemanticMasks.translate(lang),
             Self::ToneCurves => Key::SectionToneCurves.translate(lang),
             Self::WhiteBalanceColor => Key::SectionWhiteBalanceColor.translate(lang),
+            Self::HslColor => crate::i18n::tc(lang, "SectionHslColor"),
             Self::SoftProofing => Key::SectionSoftProofing.translate(lang),
             Self::Timelapse => Key::SectionTimelapse.translate(lang),
             Self::Crop => Key::SectionCrop.translate(lang),

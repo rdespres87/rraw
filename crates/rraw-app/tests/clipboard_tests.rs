@@ -30,6 +30,7 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
             blacks: -0.15,
             saturation: -0.20,
             vibrance: 0.10,
+            ..Default::default()
         },
         color: ColorGradingParams {
             kelvin: 6800.0,

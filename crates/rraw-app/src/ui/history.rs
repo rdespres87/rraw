@@ -143,16 +143,18 @@ impl RrawApp {
                 if ui
                     .add_enabled(self.session.can_undo(), egui::Button::new("↩ Undo"))
                     .clicked()
+                    && self.undo_grading()
                 {
-                    self.session.undo();
                     self.sync_active_photo_grading_cache();
+                    ui.ctx().request_repaint();
                 }
                 if ui
                     .add_enabled(self.session.can_redo(), egui::Button::new("↪ Redo"))
                     .clicked()
+                    && self.redo_grading()
                 {
-                    self.session.redo();
                     self.sync_active_photo_grading_cache();
+                    ui.ctx().request_repaint();
                 }
             });
         });

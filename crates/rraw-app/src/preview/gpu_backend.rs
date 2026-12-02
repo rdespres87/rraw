@@ -298,22 +298,31 @@ fn execute_gpu_preview_stages(
     let has_curves = !grading.tone_curves.is_identity();
     let has_clut = grading.custom_clut.is_some();
     let has_color_balance = !grading.color.color_balance.is_neutral();
-    let s5_params = if has_curves || has_clut || has_color_balance {
-        let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
-        if has_color_balance {
-            params = params.with_color_balance(grading.color.color_balance);
-        }
-        if has_curves {
-            let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
-            params = params.with_tone_curves(lut);
-        }
-        if let Some(clut) = &grading.custom_clut {
-            params = params.with_clut_3d_arc(Arc::clone(&clut.lut), clut.strength);
-        }
-        Some(params)
-    } else {
-        None
-    };
+    let has_hsl_color = !grading.color.hsl_color.is_neutral();
+    let has_local_detail = !grading.tone.local_detail.is_neutral();
+    let s5_params =
+        if has_curves || has_clut || has_color_balance || has_hsl_color || has_local_detail {
+            let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
+            if has_color_balance {
+                params = params.with_color_balance(grading.color.color_balance);
+            }
+            if has_hsl_color {
+                params = params.with_hsl_color(grading.color.hsl_color);
+            }
+            if has_local_detail {
+                params = params.with_local_detail(grading.tone.local_detail);
+            }
+            if has_curves {
+                let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
+                params = params.with_tone_curves(lut);
+            }
+            if let Some(clut) = &grading.custom_clut {
+                params = params.with_clut_3d_arc(Arc::clone(&clut.lut), clut.strength);
+            }
+            Some(params)
+        } else {
+            None
+        };
     t_s5.finish_and_record(&mut timing);
 
     let t_s6 = StageTimer::start(

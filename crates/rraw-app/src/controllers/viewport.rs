@@ -20,6 +20,8 @@ pub enum ActiveCanvasTool {
     SpotTool,
     /// Interactive ACEScg L/C/h eyedropper populating the specified local mask's parametric qualifier.
     ParametricEyedropper(usize),
+    /// Interactive ACEScg eyedropper populating Point Color target hue/sat/luma.
+    PointColorEyedropper,
 }
 
 /// Camera pan/zoom state for the central viewport.
@@ -200,6 +202,8 @@ pub struct ViewportController {
     pub crop: CropToolState,
     /// Tone curve editor.
     pub curve_editor: CurveEditorState,
+    /// When `true`, clicking the viewport samples an ACEScg color for Point Color.
+    pub point_color_picker_active: bool,
 }
 
 impl Default for ViewportController {
@@ -221,6 +225,7 @@ impl ViewportController {
             geometry_tools: GeometryToolsState::default(),
             crop: CropToolState::default(),
             curve_editor: CurveEditorState::default(),
+            point_color_picker_active: false,
         }
     }
 
