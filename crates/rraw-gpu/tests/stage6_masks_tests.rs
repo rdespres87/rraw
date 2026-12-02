@@ -23,6 +23,7 @@ fn test_linear_gradient_mask_weights() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let params = Stage6Params {
@@ -92,6 +93,7 @@ fn test_radial_gradient_mask_weights() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let params = Stage6Params {
@@ -166,6 +168,7 @@ fn test_parametric_luminance_mask_weights() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let params = Stage6Params {
@@ -249,6 +252,7 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let subj_mask = GeometricMask {
@@ -265,6 +269,7 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let params = Stage6Params {
@@ -330,6 +335,7 @@ fn test_semantic_ai_mask_gpu_weights_and_invert() {
         opacity: 1.0,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
     let inv_params = Stage6Params {
         width,
@@ -386,6 +392,7 @@ fn stage6_nested_parametric_lch_gpu_cpu_parity() {
             }),
             combine_mode: ParametricCombineMode::And,
         },
+        blend_op: Default::default(),
     };
     let params = Stage6Params {
         width: 2,
@@ -401,4 +408,91 @@ fn stage6_nested_parametric_lch_gpu_cpu_parity() {
     let g1 = 2.0_f32.powf(mask.parametric.combine_weight(1.0, 0.05, 0.8, 0.05) * 1.0);
     assert!((out[0] - rgb_in[0] * g0).abs() < 1e-3);
     assert!((out[4] - rgb_in[4] * g1).abs() < 1e-3);
+}
+
+#[test]
+fn stage6_boolean_blend_ops_and_invert_gpu_cpu_parity() {
+    use rraw_core::MaskBlendOp;
+
+    let Ok(ctx) = GpuContext::new_headless() else {
+        return;
+    };
+    let Ok(pipeline) = Stage6Pipeline::new(&ctx) else {
+        return;
+    };
+
+    let width = 16_u32;
+    let height = 16_u32;
+    let rgb_in = vec![0.4_f32; (width * height * 3) as usize];
+
+    let full_mask =
+        |id: &str, invert: bool, opacity: f32, ev: f32, blend_op: MaskBlendOp| GeometricMask {
+            id: id.to_owned(),
+            kind: MaskKind::RadialGradient {
+                center: [0.5, 0.5],
+                radius: [
+                    if invert { 0.01 } else { 4.0 },
+                    if invert { 0.01 } else { 4.0 },
+                ],
+                rotation_deg: 0.0,
+            },
+            exposure_offset_ev: ev,
+            temperature_shift: 0.0,
+            invert,
+            feather: 0.05,
+            opacity,
+            enabled: true,
+            parametric: Default::default(),
+            blend_op,
+        };
+
+    // Case 1: Add (0.8, +1 EV) -> Subtract (inverted corner mask -> weight 1.0, opacity 0.5)
+    let m_add = full_mask("m_add", false, 0.8, 1.0, MaskBlendOp::Add);
+    let m_sub = full_mask("m_sub", true, 0.5, 0.0, MaskBlendOp::Subtract);
+    let params_sub = Stage6Params {
+        width,
+        height,
+        masks: Stage6MasksParams {
+            masks: vec![m_add.clone(), m_sub],
+        },
+    };
+    let Ok(out_sub) = pipeline.execute(&ctx, &rgb_in, &params_sub) else {
+        return;
+    };
+    let mut accum_w = 0.0_f32;
+    let mut totals = [0.0_f32; 4];
+    MaskBlendOp::Add.compose_adjustments(&mut accum_w, &mut totals, 0.8, [1.0, 0.0, 0.0, 0.0]);
+    MaskBlendOp::Subtract.compose_adjustments(&mut accum_w, &mut totals, 0.5, [0.0; 4]);
+    let expected_sub = 0.4 * 2.0_f32.powf(totals[0]);
+    // Corner pixel (0, 0) is far outside radius 0.01, so inverted weight == 1.0 -> w_eff == 0.5
+    assert!(
+        (out_sub[0] - expected_sub).abs() < 1e-3,
+        "GPU/CPU mismatch for Subtract: gpu={} cpu={}",
+        out_sub[0],
+        expected_sub
+    );
+
+    // Case 2: Add (0.8, +1 EV) -> Intersect (0.5, 0 EV)
+    let m_int = full_mask("m_int", false, 0.5, 0.0, MaskBlendOp::Intersect);
+    let params_int = Stage6Params {
+        width,
+        height,
+        masks: Stage6MasksParams {
+            masks: vec![m_add, m_int],
+        },
+    };
+    let Ok(out_int) = pipeline.execute(&ctx, &rgb_in, &params_int) else {
+        return;
+    };
+    let mut accum_w2 = 0.0_f32;
+    let mut totals2 = [0.0_f32; 4];
+    MaskBlendOp::Add.compose_adjustments(&mut accum_w2, &mut totals2, 0.8, [1.0, 0.0, 0.0, 0.0]);
+    MaskBlendOp::Intersect.compose_adjustments(&mut accum_w2, &mut totals2, 0.5, [0.0; 4]);
+    let expected_int = 0.4 * 2.0_f32.powf(totals2[0]);
+    assert!(
+        (out_int[0] - expected_int).abs() < 1e-3,
+        "GPU/CPU mismatch for Intersect: gpu={} cpu={}",
+        out_int[0],
+        expected_int
+    );
 }

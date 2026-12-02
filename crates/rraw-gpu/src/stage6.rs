@@ -299,7 +299,9 @@ impl Stage6Pipeline {
                     rraw_core::ParametricCombineMode::And => 0.0,
                     rraw_core::ParametricCombineMode::Subtract => 1.0,
                 };
-                gm.param_mode = [mode_flag, 1.0, 0.0, 0.0];
+                gm.param_mode = [mode_flag, 1.0, mask.blend_op.as_gpu_f32(), 0.0];
+            } else {
+                gm.param_mode[2] = mask.blend_op.as_gpu_f32();
             }
             gpu_masks.push(gm);
         }

@@ -150,3 +150,56 @@ fn test_freehand_brush_fine_precision_radius_and_zoomed_bounds() {
         "Points outside ultra-fine radius must be strictly 0.0"
     );
 }
+
+#[test]
+fn test_boolean_mask_blend_ops_and_invert_composition() {
+    use rraw_ai::SemanticMaskSet;
+    use rraw_app::preview::eval_all_mask_adjustments;
+    use rraw_core::{MaskBlendOp, SemanticMaskCategory};
+
+    let sem = SemanticMaskSet {
+        width: 2,
+        height: 2,
+        subject: vec![1.0; 4],
+        sky: vec![0.0; 4],
+        background: vec![0.0; 4],
+        portrait: vec![0.0; 4],
+    };
+
+    let mut base = LocalMaskLayer::new_radial("Base", [0.5, 0.5], [2.0, 2.0]);
+    base.exposure_ev = 1.0;
+    base.opacity = 0.8;
+    base.blend_op = MaskBlendOp::Add;
+
+    // Neutral cutout mask (0 EV, 0 contrast, etc.) must NOT be skipped when Subtract/Intersect!
+    let mut cutout = LocalMaskLayer::new_radial("Cutout", [0.5, 0.5], [2.0, 2.0]);
+    cutout.opacity = 0.2;
+    cutout.blend_op = MaskBlendOp::Subtract;
+    assert!(!cutout.is_neutral());
+
+    let (ev, _, _, _) = eval_all_mask_adjustments(
+        &sem,
+        &[],
+        &[base.clone(), cutout],
+        0.5,
+        0.5,
+        [0.5, 0.5, 0.5],
+    );
+    assert!(
+        (ev - 0.6).abs() < 1e-4,
+        "expected 0.6 EV after Subtract, got {ev}"
+    );
+
+    // Intersect with SemanticMaskLayer (subject = 1.0, invert = false, opacity = 0.5)
+    let mut sem_int = rraw_app::mask_layers::SemanticMaskLayer::new(SemanticMaskCategory::Subject);
+    sem_int.blend_op = MaskBlendOp::Intersect;
+    sem_int.opacity = 0.5;
+    assert!(!sem_int.is_neutral());
+
+    let (ev_int, _, _, _) =
+        eval_all_mask_adjustments(&sem, &[sem_int], &[base], 0.5, 0.5, [0.5, 0.5, 0.5]);
+    assert!(
+        (ev_int - 0.4).abs() < 1e-4,
+        "expected 0.4 EV after Intersect, got {ev_int}"
+    );
+}

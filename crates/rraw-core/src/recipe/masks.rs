@@ -300,6 +300,79 @@ pub enum MaskKind {
     },
 }
 
+/// Boolean composition operator for ordered Stage 6 mask layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskBlendOp {
+    /// Additive union: accumulates this mask's adjustments and clamps coverage to `[0.0, 1.0]`.
+    #[default]
+    Add,
+    /// Subtractive cutout: attenuates previously accumulated mask coverage by `clamp(accum - w, 0.0, 1.0)`.
+    Subtract,
+    /// Multiplicative intersection: gates previously accumulated mask coverage by `clamp(accum * w, 0.0, 1.0)`.
+    Intersect,
+}
+
+impl MaskBlendOp {
+    /// Returns the GPU uniform encoding (`0.0 = Add`, `1.0 = Subtract`, `2.0 = Intersect`).
+    #[must_use]
+    pub const fn as_gpu_f32(self) -> f32 {
+        match self {
+            Self::Add => 0.0,
+            Self::Subtract => 1.0,
+            Self::Intersect => 2.0,
+        }
+    }
+
+    /// Composes one mask's effective weight `w` (`[0.0, 1.0]`) and 4-channel adjustments
+    /// `[ev, contrast, saturation, temp]` into `(accum_w, totals)`.
+    #[inline]
+    pub fn compose_adjustments(
+        self,
+        accum_w: &mut f32,
+        totals: &mut [f32; 4],
+        w: f32,
+        adjustments: [f32; 4],
+    ) {
+        let w = if w.is_finite() {
+            w.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        match self {
+            Self::Add => {
+                *accum_w = (*accum_w + w).clamp(0.0, 1.0);
+                for (t, a) in totals.iter_mut().zip(adjustments) {
+                    *t += w * a;
+                }
+            }
+            Self::Subtract => {
+                let new_w = (*accum_w - w).clamp(0.0, 1.0);
+                if *accum_w > 1e-6 {
+                    let scale = new_w / *accum_w;
+                    for t in totals.iter_mut() {
+                        *t *= scale;
+                    }
+                }
+                *accum_w = new_w;
+            }
+            Self::Intersect => {
+                let new_w = (*accum_w * w).clamp(0.0, 1.0);
+                if *accum_w > 1e-6 {
+                    let scale = new_w / *accum_w;
+                    for t in totals.iter_mut() {
+                        *t *= scale;
+                    }
+                }
+                for (t, a) in totals.iter_mut().zip(adjustments) {
+                    *t += new_w * a;
+                }
+                *accum_w = new_w;
+            }
+        }
+    }
+}
+
 /// Local adjustment mask record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GeometricMask {
@@ -325,6 +398,9 @@ pub struct GeometricMask {
     /// Optional nested L/C/h parametric qualifier gating this mask's weight.
     #[serde(default)]
     pub parametric: ParametricQualifier,
+    /// Boolean composition operator (`Add`, `Subtract`, `Intersect`) against prior masks.
+    #[serde(default)]
+    pub blend_op: MaskBlendOp,
 }
 
 /// Stage 6 parameter set: Post-warp geometric and ACEScg parametric masks.

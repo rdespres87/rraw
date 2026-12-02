@@ -414,6 +414,7 @@ mod tests {
             temperature_shift: 10.0,
             enabled: true,
             parametric: Default::default(),
+            blend_op: Default::default(),
         });
         let s6_params = Stage6Params {
             width,

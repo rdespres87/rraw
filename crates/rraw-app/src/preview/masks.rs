@@ -75,24 +75,8 @@ pub fn eval_all_mask_adjustments(
     v: f32,
     rgb_acescg: [f32; 3],
 ) -> (f32, f32, f32, f32) {
-    let mut ev = 0.0_f32;
-    let mut contrast = 0.0_f32;
-    let mut sat = 0.0_f32;
-    let mut temp = 0.0_f32;
-
-    for layer in semantic_layers {
-        if layer.is_neutral() {
-            continue;
-        }
-        let w = masks_set.sample_bilinear(layer.category, u, v, layer.invert, layer.feather)
-            * layer.opacity.clamp(0.0, 1.0);
-        if w > 1e-4 {
-            ev += w * layer.exposure_ev;
-            contrast += w * layer.contrast;
-            sat += w * layer.saturation;
-            temp += w * layer.temperature_shift;
-        }
-    }
+    let mut accum_w = 0.0_f32;
+    let mut totals = [0.0_f32; 4];
 
     for mask in local_masks {
         if mask.is_neutral() {
@@ -102,15 +86,39 @@ pub fn eval_all_mask_adjustments(
         let w = mask
             .parametric
             .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
-        if w > 1e-4 {
-            ev += w * mask.exposure_ev;
-            contrast += w * mask.contrast;
-            sat += w * mask.saturation;
-            temp += w * mask.temperature_shift;
-        }
+        mask.blend_op.compose_adjustments(
+            &mut accum_w,
+            &mut totals,
+            w,
+            [
+                mask.exposure_ev,
+                mask.contrast,
+                mask.saturation,
+                mask.temperature_shift,
+            ],
+        );
     }
 
-    (ev, contrast, sat, temp)
+    for layer in semantic_layers {
+        if layer.is_neutral() {
+            continue;
+        }
+        let w = masks_set.sample_bilinear(layer.category, u, v, layer.invert, layer.feather)
+            * layer.opacity.clamp(0.0, 1.0);
+        layer.blend_op.compose_adjustments(
+            &mut accum_w,
+            &mut totals,
+            w,
+            [
+                layer.exposure_ev,
+                layer.contrast,
+                layer.saturation,
+                layer.temperature_shift,
+            ],
+        );
+    }
+
+    (totals[0], totals[1], totals[2], totals[3])
 }
 
 /// Evaluates accumulated local (semantic + geometric gradients + $O(1)$ precomputed brush grids)
@@ -127,29 +135,8 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
     local_uv: (f32, f32),
     rgb_acescg: [f32; 3],
 ) -> (f32, f32, f32, f32) {
-    let mut ev = 0.0_f32;
-    let mut contrast = 0.0_f32;
-    let mut sat = 0.0_f32;
-    let mut temp = 0.0_f32;
-
-    for layer in semantic_layers {
-        if layer.is_neutral() {
-            continue;
-        }
-        let w = masks_set.sample_bilinear(
-            layer.category,
-            sem_uv.0,
-            sem_uv.1,
-            layer.invert,
-            layer.feather,
-        ) * layer.opacity.clamp(0.0, 1.0);
-        if w > 1e-4 {
-            ev += w * layer.exposure_ev;
-            contrast += w * layer.contrast;
-            sat += w * layer.saturation;
-            temp += w * layer.temperature_shift;
-        }
-    }
+    let mut accum_w = 0.0_f32;
+    let mut totals = [0.0_f32; 4];
 
     for (idx, mask) in local_masks.iter().enumerate() {
         if mask.is_neutral() {
@@ -163,15 +150,44 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
         let w = mask
             .parametric
             .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
-        if w > 1e-4 {
-            ev += w * mask.exposure_ev;
-            contrast += w * mask.contrast;
-            sat += w * mask.saturation;
-            temp += w * mask.temperature_shift;
-        }
+        mask.blend_op.compose_adjustments(
+            &mut accum_w,
+            &mut totals,
+            w,
+            [
+                mask.exposure_ev,
+                mask.contrast,
+                mask.saturation,
+                mask.temperature_shift,
+            ],
+        );
     }
 
-    (ev, contrast, sat, temp)
+    for layer in semantic_layers {
+        if layer.is_neutral() {
+            continue;
+        }
+        let w = masks_set.sample_bilinear(
+            layer.category,
+            sem_uv.0,
+            sem_uv.1,
+            layer.invert,
+            layer.feather,
+        ) * layer.opacity.clamp(0.0, 1.0);
+        layer.blend_op.compose_adjustments(
+            &mut accum_w,
+            &mut totals,
+            w,
+            [
+                layer.exposure_ev,
+                layer.contrast,
+                layer.saturation,
+                layer.temperature_shift,
+            ],
+        );
+    }
+
+    (totals[0], totals[1], totals[2], totals[3])
 }
 
 /// Warps a `SemanticMaskSet` from unwarped source space into post-geometry output space.

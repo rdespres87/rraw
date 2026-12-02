@@ -75,6 +75,9 @@ pub struct SemanticMaskLayer {
     pub saturation: f32,
     /// Local temperature shift (`-100.0..=+100.0`).
     pub temperature_shift: f32,
+    /// Boolean composition operator (`Add`, `Subtract`, `Intersect`) against prior masks.
+    #[serde(default)]
+    pub blend_op: rraw_core::MaskBlendOp,
 }
 
 impl SemanticMaskLayer {
@@ -91,6 +94,7 @@ impl SemanticMaskLayer {
             contrast: 0.0,
             saturation: 0.0,
             temperature_shift: 0.0,
+            blend_op: rraw_core::MaskBlendOp::Add,
         }
     }
 
@@ -98,11 +102,13 @@ impl SemanticMaskLayer {
     #[must_use]
     pub fn is_neutral(&self) -> bool {
         !self.enabled
-            || self.opacity <= 1e-4
-            || (self.exposure_ev.abs() < 1e-4
-                && self.contrast.abs() < 1e-3
-                && self.saturation.abs() < 1e-3
-                && self.temperature_shift.abs() < 1e-3)
+            || (self.blend_op == rraw_core::MaskBlendOp::Add
+                && (self.opacity <= 1e-4
+                    || (self.exposure_ev.abs() < 1e-4
+                        && self.contrast.abs() < 1e-3
+                        && self.saturation.abs() < 1e-3
+                        && self.temperature_shift.abs() < 1e-3)))
+            || (self.blend_op == rraw_core::MaskBlendOp::Subtract && self.opacity <= 1e-4)
     }
 
     /// Language-aware UI label for a semantic category.
@@ -167,6 +173,8 @@ pub struct LocalMaskLayer {
     pub temperature_shift: f32,
     #[serde(default)]
     pub parametric: rraw_core::ParametricQualifier,
+    #[serde(default)]
+    pub blend_op: rraw_core::MaskBlendOp,
 }
 
 impl LocalMaskLayer {
@@ -189,6 +197,7 @@ impl LocalMaskLayer {
             saturation: 0.0,
             temperature_shift: 0.0,
             parametric: rraw_core::ParametricQualifier::default(),
+            blend_op: rraw_core::MaskBlendOp::Add,
         }
     }
 
@@ -215,6 +224,7 @@ impl LocalMaskLayer {
             saturation: 0.0,
             temperature_shift: 0.0,
             parametric: rraw_core::ParametricQualifier::default(),
+            blend_op: rraw_core::MaskBlendOp::Add,
         }
     }
 
@@ -242,6 +252,7 @@ impl LocalMaskLayer {
             saturation: 0.0,
             temperature_shift: 0.0,
             parametric: rraw_core::ParametricQualifier::default(),
+            blend_op: rraw_core::MaskBlendOp::Add,
         }
     }
 
@@ -307,11 +318,13 @@ impl LocalMaskLayer {
     #[must_use]
     pub fn is_neutral(&self) -> bool {
         !self.enabled
-            || self.opacity <= 1e-4
-            || (self.exposure_ev.abs() < 1e-4
-                && self.contrast.abs() < 1e-3
-                && self.saturation.abs() < 1e-3
-                && self.temperature_shift.abs() < 1e-3)
+            || (self.blend_op == rraw_core::MaskBlendOp::Add
+                && (self.opacity <= 1e-4
+                    || (self.exposure_ev.abs() < 1e-4
+                        && self.contrast.abs() < 1e-3
+                        && self.saturation.abs() < 1e-3
+                        && self.temperature_shift.abs() < 1e-3)))
+            || (self.blend_op == rraw_core::MaskBlendOp::Subtract && self.opacity <= 1e-4)
     }
 
     /// Evaluates the normalized mask weight at normalized coordinates `(u, v) \in [0, 1]²`.

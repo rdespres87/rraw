@@ -46,6 +46,7 @@ fn test_canonical_json_roundtrip_is_idempotent() -> Result<(), Box<dyn std::erro
         opacity: 0.9,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     });
 
     let json_canonical = recipe.to_canonical_json()?;
@@ -252,6 +253,7 @@ fn test_semantic_ai_mask_serialization_and_hash_invariance(
             opacity: 0.85,
             enabled: true,
             parametric: Default::default(),
+            blend_op: Default::default(),
         });
     }
 
@@ -745,5 +747,63 @@ fn spot_patch_serde_roundtrip_and_legacy_default() -> Result<(), Box<dyn std::er
     let serialized = serde_json::to_string(&params)?;
     let roundtrip: Stage4OpticsParams = serde_json::from_str(&serialized)?;
     assert_eq!(roundtrip, params);
+    Ok(())
+}
+
+#[test]
+fn mask_blend_op_serde_default_and_boolean_composition_permutations(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use rraw_core::MaskBlendOp;
+
+    let legacy_mask_json = r#"{
+        "id": "legacy_lin",
+        "kind": { "type": "linear_gradient", "start": [0.0, 0.0], "end": [1.0, 0.0] },
+        "exposure_offset_ev": 1.0,
+        "opacity": 1.0,
+        "enabled": true
+    }"#;
+    let parsed: GeometricMask = serde_json::from_str(legacy_mask_json)?;
+    assert_eq!(parsed.blend_op, MaskBlendOp::Add);
+
+    for (op, expected_gpu) in [
+        (MaskBlendOp::Add, 0.0),
+        (MaskBlendOp::Subtract, 1.0),
+        (MaskBlendOp::Intersect, 2.0),
+    ] {
+        assert_eq!(op.as_gpu_f32(), expected_gpu);
+        let json = serde_json::to_string(&op)?;
+        let rt: MaskBlendOp = serde_json::from_str(&json)?;
+        assert_eq!(rt, op);
+    }
+
+    // Add -> Subtract
+    let mut accum_w = 0.0_f32;
+    let mut totals = [0.0_f32; 4];
+    MaskBlendOp::Add.compose_adjustments(&mut accum_w, &mut totals, 0.8, [1.0, 20.0, -10.0, 5.0]);
+    assert!((accum_w - 0.8).abs() < 1e-6);
+    assert!((totals[0] - 0.8).abs() < 1e-6);
+
+    MaskBlendOp::Subtract.compose_adjustments(&mut accum_w, &mut totals, 0.2, [0.0; 4]);
+    assert!((accum_w - 0.6).abs() < 1e-6);
+    assert!((totals[0] - 0.6).abs() < 1e-6);
+    assert!((totals[1] - 12.0).abs() < 1e-4);
+
+    // Subtract beyond zero clamps cleanly to 0.0
+    MaskBlendOp::Subtract.compose_adjustments(&mut accum_w, &mut totals, 1.0, [0.0; 4]);
+    assert_eq!(accum_w, 0.0);
+    assert_eq!(totals, [0.0; 4]);
+
+    // Add -> Intersect
+    MaskBlendOp::Add.compose_adjustments(&mut accum_w, &mut totals, 0.8, [1.0, 0.0, 0.0, 10.0]);
+    MaskBlendOp::Intersect.compose_adjustments(
+        &mut accum_w,
+        &mut totals,
+        0.5,
+        [0.0, 0.0, 0.0, 0.0],
+    );
+    assert!((accum_w - 0.4).abs() < 1e-6);
+    assert!((totals[0] - 0.4).abs() < 1e-6);
+    assert!((totals[3] - 4.0).abs() < 1e-6);
+
     Ok(())
 }

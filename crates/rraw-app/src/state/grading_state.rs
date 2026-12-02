@@ -297,6 +297,7 @@ impl DarkroomGradingState {
                         opacity: mask.opacity,
                         enabled: mask.enabled,
                         parametric: mask.parametric.clone(),
+                        blend_op: mask.blend_op,
                     });
                 }
                 LocalMaskKind::RadialGradient {
@@ -318,6 +319,7 @@ impl DarkroomGradingState {
                         opacity: mask.opacity,
                         enabled: mask.enabled,
                         parametric: mask.parametric.clone(),
+                        blend_op: mask.blend_op,
                     });
                 }
                 LocalMaskKind::FreehandBrush { dabs, .. } => {
@@ -339,6 +341,7 @@ impl DarkroomGradingState {
                             opacity: (mask.opacity * dab.flow).clamp(0.0, 1.0),
                             enabled: mask.enabled,
                             parametric: mask.parametric.clone(),
+                            blend_op: rraw_core::MaskBlendOp::Add,
                         });
                     }
                 }
@@ -359,6 +362,7 @@ impl DarkroomGradingState {
                 opacity: layer.opacity,
                 enabled: layer.enabled,
                 parametric: rraw_core::ParametricQualifier::default(),
+                blend_op: layer.blend_op,
             });
         }
         rraw_core::Stage6MasksParams { masks }

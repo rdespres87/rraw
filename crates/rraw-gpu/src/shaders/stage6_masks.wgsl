@@ -22,7 +22,7 @@ struct GpuMaskData {
     param_luma: vec4<f32>,   // Nested L/C/h: [min, max, feather, enabled > 0.5]
     param_chroma: vec4<f32>, // Nested L/C/h: [min, max, feather, enabled > 0.5]
     param_hue: vec4<f32>,    // Nested L/C/h: [min, max, feather, enabled > 0.5]
-    param_mode: vec4<f32>,   // Nested L/C/h: [combine_mode (0=And, 1=Subtract), enabled > 0.5, 0, 0]
+    param_mode: vec4<f32>,   // [combine_mode (0=And, 1=Subtract), enabled > 0.5, blend_op (0=Add, 1=Subtract, 2=Intersect), 0]
 };
 
 @group(0) @binding(0) var<uniform> params: Uniforms;
@@ -166,6 +166,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // ACEScg luminance (AP1 coefficients)
     let y_aces = 0.2722287 * r_in + 0.6740818 * g_in + 0.0536895 * b_in;
 
+    var accum_w: f32 = 0.0;
     var total_ev: f32 = 0.0;
     var total_temp: f32 = 0.0;
 
@@ -259,9 +260,34 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             }
         }
 
-        let w_eff = weight * mask.opacity;
-        total_ev = total_ev + (w_eff * mask.exposure_offset_ev);
-        total_temp = total_temp + (w_eff * mask.temperature_shift);
+        let w_eff = clamp(weight * mask.opacity, 0.0, 1.0);
+        let blend_op = u32(round(mask.param_mode.z));
+        if (blend_op == 1u) {
+            // Subtract: attenuate prior accumulated coverage and adjustments
+            let new_w = clamp(accum_w - w_eff, 0.0, 1.0);
+            if (accum_w > 1e-6) {
+                let scale = new_w / accum_w;
+                total_ev = total_ev * scale;
+                total_temp = total_temp * scale;
+            }
+            accum_w = new_w;
+        } else if (blend_op == 2u) {
+            // Intersect: gate prior accumulated coverage and blend this mask's adjustments
+            let new_w = clamp(accum_w * w_eff, 0.0, 1.0);
+            if (accum_w > 1e-6) {
+                let scale = new_w / accum_w;
+                total_ev = total_ev * scale;
+                total_temp = total_temp * scale;
+            }
+            total_ev = total_ev + (new_w * mask.exposure_offset_ev);
+            total_temp = total_temp + (new_w * mask.temperature_shift);
+            accum_w = new_w;
+        } else {
+            // Add (default)
+            accum_w = clamp(accum_w + w_eff, 0.0, 1.0);
+            total_ev = total_ev + (w_eff * mask.exposure_offset_ev);
+            total_temp = total_temp + (w_eff * mask.temperature_shift);
+        }
     }
 
     let gain = exp2(total_ev);

@@ -107,6 +107,7 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
         invert: false,
         enabled: true,
         parametric: Default::default(),
+        blend_op: Default::default(),
     };
 
     let mut target = DarkroomGradingState {

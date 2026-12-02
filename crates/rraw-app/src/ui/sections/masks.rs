@@ -413,6 +413,35 @@ fn render_parametric_qualifier_controls(
     changed
 }
 
+fn render_mask_blend_selector(
+    ui: &mut Ui,
+    blend_op: &mut rraw_core::MaskBlendOp,
+    lang: Language,
+) -> bool {
+    let t = |key: Key| key.translate(lang);
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let ops = [
+            (rraw_core::MaskBlendOp::Add, Key::MaskBlendAdd),
+            (rraw_core::MaskBlendOp::Subtract, Key::MaskBlendSubtract),
+            (rraw_core::MaskBlendOp::Intersect, Key::MaskBlendIntersect),
+        ];
+        for (op, label_key) in ops {
+            if ui
+                .selectable_label(*blend_op == op, t(label_key))
+                .on_hover_text(t(Key::MaskBlendTooltip))
+                .clicked()
+                && *blend_op != op
+            {
+                *blend_op = op;
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
 fn render_local_mask_card(
     ui: &mut Ui,
     idx: usize,
@@ -492,6 +521,13 @@ fn render_local_mask_card(
                 }
             });
 
+            if idx > 0 {
+                changed |= render_mask_blend_selector(ui, &mut mask.blend_op, lang);
+            } else if mask.blend_op != rraw_core::MaskBlendOp::Add {
+                mask.blend_op = rraw_core::MaskBlendOp::Add;
+                changed = true;
+            }
+
             if mask.enabled {
                 changed |= render_local_mask_sliders(ui, mask, lang);
                 changed |= render_local_mask_kind_controls(ui, &mut mask.kind, lang);
@@ -561,6 +597,7 @@ fn adjust_index_after_removal(slot: &mut Option<usize>, remove_idx: usize) {
 fn render_semantic_mask_card(
     ui: &mut Ui,
     layer: &mut SemanticMaskLayer,
+    has_prior_mask: bool,
     active_overlay: &mut Option<SemanticMaskCategory>,
     lang: Language,
 ) -> (bool, bool) {
@@ -622,6 +659,13 @@ fn render_semantic_mask_card(
                     changed = true;
                 }
             });
+
+            if has_prior_mask {
+                changed |= render_mask_blend_selector(ui, &mut layer.blend_op, lang);
+            } else if layer.blend_op != rraw_core::MaskBlendOp::Add {
+                layer.blend_op = rraw_core::MaskBlendOp::Add;
+                changed = true;
+            }
 
             if layer.enabled {
                 changed |= labeled_slider(
@@ -735,9 +779,11 @@ fn render_ai_semantic_masks_section(
     let mut category_to_remove: Option<SemanticMaskCategory> = None;
     let mut active_overlay = *ctx.show_semantic_mask_overlay;
 
-    for layer in ctx.semantic_masks.iter_mut() {
+    let has_local_masks = !ctx.local_masks.is_empty();
+    for (sem_idx, layer) in ctx.semantic_masks.iter_mut().enumerate() {
+        let has_prior_mask = has_local_masks || sem_idx > 0;
         let (card_changed, remove_req) =
-            render_semantic_mask_card(ui, layer, &mut active_overlay, cur_lang);
+            render_semantic_mask_card(ui, layer, has_prior_mask, &mut active_overlay, cur_lang);
         changed |= card_changed;
         if remove_req {
             category_to_remove = Some(layer.category);
