@@ -4,6 +4,7 @@
 
 pub mod brush_overlay;
 pub mod canvas;
+pub mod compare;
 pub mod crop_overlay;
 pub mod eyedropper;
 pub mod hud;
@@ -37,6 +38,17 @@ impl RrawApp {
                 )
                 .show(ui, |ui| {
                     self.render_lighttable_grid(ui);
+                });
+            return;
+        }
+        if self.library.grid.view_mode == AppViewMode::Compare {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::central_panel(ui.style())
+                        .fill(egui::Color32::from_rgb(16, 17, 20)),
+                )
+                .show(ui, |ui| {
+                    self.render_compare_viewport(ui);
                 });
             return;
         }

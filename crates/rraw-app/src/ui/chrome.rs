@@ -329,16 +329,37 @@ impl RrawApp {
                     _ => unreachable!(),
                 };
                 if ui.input(|i| i.key_pressed(key)) {
-                    self.set_current_photo_rating(digit);
+                    if self.library.grid.view_mode == AppViewMode::Compare {
+                        if let Some(path) = self.compare.active_slot_path().cloned() {
+                            self.set_photo_rating_for_path(&path, digit);
+                        }
+                    } else {
+                        self.set_current_photo_rating(digit);
+                    }
                 }
             }
 
             if ui.input(|i| i.key_pressed(egui::Key::G)) {
                 let next = match self.library.grid.view_mode {
                     AppViewMode::Grid => AppViewMode::Develop,
-                    AppViewMode::Develop => AppViewMode::Grid,
+                    AppViewMode::Develop | AppViewMode::Compare => AppViewMode::Grid,
                 };
                 self.set_view_mode(next);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::C)) {
+                let next = match self.library.grid.view_mode {
+                    AppViewMode::Compare => AppViewMode::Develop,
+                    AppViewMode::Develop | AppViewMode::Grid => AppViewMode::Compare,
+                };
+                self.set_view_mode(next);
+            }
+            if self.library.grid.view_mode == AppViewMode::Compare {
+                if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+                    self.compare.cycle_active_slot(-1);
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+                    self.compare.cycle_active_slot(1);
+                }
             }
             if self.library.grid.view_mode == AppViewMode::Grid
                 && !self.export.show_export_dialog
@@ -362,14 +383,32 @@ impl RrawApp {
                 }
                 self.set_view_mode(AppViewMode::Develop);
             }
-            if ui.input(|i| i.key_pressed(egui::Key::F)) {
-                self.set_current_photo_pick(rraw_core::PickStatus::Pick);
+            if ui.input(|i| i.key_pressed(egui::Key::F) || i.key_pressed(egui::Key::P)) {
+                if self.library.grid.view_mode == AppViewMode::Compare {
+                    if let Some(path) = self.compare.active_slot_path().cloned() {
+                        self.set_photo_pick_for_path(&path, rraw_core::PickStatus::Pick);
+                    }
+                } else {
+                    self.set_current_photo_pick(rraw_core::PickStatus::Pick);
+                }
             }
             if ui.input(|i| i.key_pressed(egui::Key::X)) {
-                self.set_current_photo_pick(rraw_core::PickStatus::Reject);
+                if self.library.grid.view_mode == AppViewMode::Compare {
+                    if let Some(path) = self.compare.active_slot_path().cloned() {
+                        self.set_photo_pick_for_path(&path, rraw_core::PickStatus::Reject);
+                    }
+                } else {
+                    self.set_current_photo_pick(rraw_core::PickStatus::Reject);
+                }
             }
             if ui.input(|i| i.key_pressed(egui::Key::U)) {
-                self.set_current_photo_pick(rraw_core::PickStatus::Unflagged);
+                if self.library.grid.view_mode == AppViewMode::Compare {
+                    if let Some(path) = self.compare.active_slot_path().cloned() {
+                        self.set_photo_pick_for_path(&path, rraw_core::PickStatus::Unflagged);
+                    }
+                } else {
+                    self.set_current_photo_pick(rraw_core::PickStatus::Unflagged);
+                }
             }
 
             let color_keys = [
@@ -799,7 +838,49 @@ impl RrawApp {
             });
     }
 
+    pub(crate) fn sync_compare_layout_config(&mut self) {
+        self.layout_config.workspace.compare_layout = self.compare.layout;
+        self.layout_config.workspace.compare_slots = self.compare.slots.clone();
+        self.layout_config.save();
+    }
+
     pub(crate) fn set_view_mode(&mut self, mode: AppViewMode) {
+        if mode == AppViewMode::Compare {
+            let filtered_entries: Vec<std::path::PathBuf> = self
+                .library
+                .directory_entries
+                .iter()
+                .filter(|p| self.matches_active_filter(p))
+                .cloned()
+                .collect();
+            let selected: Vec<std::path::PathBuf> = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .filter(|p| filtered_entries.contains(p))
+                .cloned()
+                .collect();
+            let active = self
+                .session
+                .loaded_photo
+                .as_ref()
+                .map(|p| &p.path)
+                .filter(|p| filtered_entries.contains(p));
+            let slots_stale = self
+                .compare
+                .slots
+                .iter()
+                .flatten()
+                .any(|p| !filtered_entries.contains(p));
+            if self.compare.slots.iter().all(Option::is_none) || slots_stale || selected.len() >= 2
+            {
+                self.compare
+                    .populate_slots(&selected, &filtered_entries, active);
+            }
+            self.layout_config.workspace.compare_layout = self.compare.layout;
+            self.layout_config.workspace.compare_slots = self.compare.slots.clone();
+        }
         self.library.grid.view_mode = mode;
         self.layout_config.workspace.view_mode = mode;
         self.layout_config.save();
@@ -810,7 +891,8 @@ impl RrawApp {
             ui.spacing_mut().item_spacing.x = 6.0;
 
             let lang = self.lang();
-            let is_develop = self.library.grid.view_mode == AppViewMode::Develop;
+            let view_mode = self.library.grid.view_mode;
+            let is_develop = view_mode == AppViewMode::Develop;
 
             let mode_label = |text: &str, active: bool| {
                 let color = if active {
@@ -826,7 +908,10 @@ impl RrawApp {
             };
 
             if ui
-                .add(mode_label(crate::i18n::tc(lang, "View.Grid"), !is_develop))
+                .add(mode_label(
+                    crate::i18n::tc(lang, "View.Grid"),
+                    view_mode == AppViewMode::Grid,
+                ))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(crate::i18n::tc(lang, "View.GridTooltip"))
                 .clicked()
@@ -891,6 +976,36 @@ impl RrawApp {
                 .clicked()
             {
                 self.set_view_mode(AppViewMode::Develop);
+            }
+
+            ui.separator();
+            let is_compare = view_mode == AppViewMode::Compare;
+            let compare_btn = egui::Button::new(
+                egui::RichText::new(crate::i18n::tc(lang, "View.Compare"))
+                    .size(12.0)
+                    .color(if is_compare {
+                        egui::Color32::WHITE
+                    } else {
+                        egui::Color32::from_rgb(175, 182, 195)
+                    }),
+            )
+            .fill(if is_compare {
+                egui::Color32::from_rgb(45, 125, 220)
+            } else {
+                egui::Color32::from_rgb(42, 46, 54)
+            })
+            .corner_radius(4.0);
+            if ui
+                .add(compare_btn)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::tc(lang, "View.CompareTooltip"))
+                .clicked()
+            {
+                self.set_view_mode(if is_compare {
+                    AppViewMode::Develop
+                } else {
+                    AppViewMode::Compare
+                });
             }
 
             rect
@@ -962,5 +1077,63 @@ mod tests {
         click_at(&mut app, center);
         assert_eq!(app.library.grid.view_mode, AppViewMode::Grid);
         assert_eq!(app.layout_config.workspace.view_mode, AppViewMode::Grid);
+    }
+
+    #[test]
+    fn compare_mode_targets_active_slot_and_preserves_panel_widths() {
+        let mut app = RrawApp::new_headless();
+        let left_w = app.layout_config.workspace.left_panel_width;
+        let left_collapsed = app.layout_config.workspace.left_panel_collapsed;
+
+        let p0 = std::path::PathBuf::from("/tmp/compare_a.dng");
+        let p1 = std::path::PathBuf::from("/tmp/compare_b.dng");
+        app.library.directory_entries = vec![p0.clone(), p1.clone()];
+        app.compare.slots[0] = Some(p0.clone());
+        app.compare.slots[1] = Some(p1.clone());
+        app.compare.set_active_slot(1);
+        app.set_view_mode(AppViewMode::Compare);
+
+        let initial_cam_zoom = app.viewport.camera.zoom_level;
+        let initial_cam_pan = app.viewport.camera.pan_offset;
+        app.compare.apply_zoom(2.0);
+        app.compare.apply_pan(egui::vec2(12.0, -8.0));
+        assert!((app.viewport.camera.zoom_level - initial_cam_zoom).abs() < f32::EPSILON);
+        assert_eq!(app.viewport.camera.pan_offset, initial_cam_pan);
+
+        let ctx = egui::Context::default();
+        let key_press = |key: egui::Key| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                events: vec![key_press(egui::Key::Num4), key_press(egui::Key::P)],
+                ..Default::default()
+            },
+            |ui| {
+                app.handle_global_keyboard_shortcuts(ui);
+                app.render_compare_viewport(ui);
+            },
+        );
+        out.textures_delta.clear();
+
+        assert_eq!(app.library.photo_ratings.get(&p1).copied(), Some(4));
+        assert_eq!(
+            app.library.photo_picks.get(&p1).copied(),
+            Some(rraw_core::PickStatus::Pick)
+        );
+        assert_eq!(app.library.photo_ratings.get(&p0), None);
+        assert_eq!(app.layout_config.workspace.left_panel_width, left_w);
+        assert_eq!(
+            app.layout_config.workspace.left_panel_collapsed,
+            left_collapsed
+        );
     }
 }

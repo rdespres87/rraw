@@ -44,6 +44,8 @@ pub struct RrawApp {
     pub session: PhotoSession,
     /// Viewport, zoom, pan, split compare and interactive guides controller.
     pub viewport: ViewportController,
+    /// Synchronized 2-Up / 4-Up multi-image comparison and culling state.
+    pub compare: crate::controllers::CompareViewportState,
     /// Image library, navigation, ratings and multi-selection controller.
     pub library: LibraryController,
     /// Batch export, modal dialogs and timelapse sequence controller.
@@ -155,6 +157,16 @@ impl RrawApp {
         viewport.clipping_overlay.shadows = layout_config.viewport.clipping_shadows;
         viewport.curve_editor.active_channel = layout_config.viewport.curve_active_channel;
 
+        let mut compare = crate::controllers::CompareViewportState::default();
+        compare.set_layout(layout_config.workspace.compare_layout);
+        for (dst, src) in compare
+            .slots
+            .iter_mut()
+            .zip(layout_config.workspace.compare_slots.iter())
+        {
+            *dst = src.as_ref().filter(|p| p.is_file()).cloned();
+        }
+
         let mut app = Self {
             headroom_provider,
             layout_config,
@@ -167,6 +179,7 @@ impl RrawApp {
             photo_cache: Vec::new(),
             session: PhotoSession::new(),
             viewport,
+            compare,
             library,
             export: ExportBatchController::new(),
             workers,
@@ -231,6 +244,7 @@ impl RrawApp {
             photo_cache: Vec::new(),
             session: PhotoSession::new(),
             viewport: ViewportController::new(),
+            compare: crate::controllers::CompareViewportState::default(),
             library,
             export: ExportBatchController::new(),
             workers: BackgroundWorkers::new_headless(),

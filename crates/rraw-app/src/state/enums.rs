@@ -53,11 +53,12 @@ pub enum InspectorTab {
     Exif,
 }
 
-/// Top-level workspace mode (`Develop` single-photo darkroom vs `Grid` lighttable).
+/// Top-level workspace mode (`Develop` single-photo darkroom, `Compare` multi-image culling, or `Grid` lighttable).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum AppViewMode {
     #[default]
     Develop,
+    Compare,
     Grid,
 }
 

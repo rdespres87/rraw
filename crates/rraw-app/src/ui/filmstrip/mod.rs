@@ -357,7 +357,13 @@ impl RrawApp {
             self.request_thumbnail(path);
         }
         if let Some(path) = actions.file_to_open {
-            self.open_raw_file(&path);
+            if self.library.grid.view_mode == crate::state::AppViewMode::Compare {
+                let slot = self.compare.active_slot.min(3);
+                self.compare.slots[slot] = Some(path);
+                self.sync_compare_layout_config();
+            } else {
+                self.open_raw_file(&path);
+            }
         }
     }
 

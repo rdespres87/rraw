@@ -66,6 +66,12 @@ pub struct WorkspaceLayoutConfig {
     pub left_panel_collapsed: bool,
     /// Persisted active workspace view mode (`Develop` vs `Grid`).
     pub view_mode: AppViewMode,
+    /// Persisted comparison grid layout (`TwoUp` vs `FourUp`).
+    #[serde(default)]
+    pub compare_layout: crate::controllers::CompareLayoutMode,
+    /// Persisted comparison slot paths across sessions.
+    #[serde(default)]
+    pub compare_slots: [Option<PathBuf>; 4],
     /// Persisted thumbnail card width in the Lighttable Grid.
     pub grid_thumb_size: Option<f32>,
     /// Persisted main window inner width in logical points.
@@ -86,6 +92,8 @@ impl Default for WorkspaceLayoutConfig {
             left_panel_width: default_left_panel_width(),
             left_panel_collapsed: false,
             view_mode: AppViewMode::Develop,
+            compare_layout: crate::controllers::CompareLayoutMode::default(),
+            compare_slots: [None, None, None, None],
             grid_thumb_size: None,
             window_width: None,
             window_height: None,

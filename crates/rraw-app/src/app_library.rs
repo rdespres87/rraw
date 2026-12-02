@@ -111,6 +111,7 @@ impl RrawApp {
         };
 
         self.library.current_directory = Some(abs_dir.clone());
+        self.compare.slots = [None, None, None, None];
         self.library.cleanup.pending_cleanup_plan = None;
         self.library.cleanup.last_cleanup_status = None;
         self.library.directory_entries = scan_directory_for_images(&abs_dir);
