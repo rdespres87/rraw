@@ -2,13 +2,21 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Pure-Rust USB/PTP Capture & Control Commands** (following completion of P1 & P2 features `5856fb7`..`f713ce7` and post-P2 drift remediation):
-  - **Verified Baseline**: **803 tests passing across 116 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
+- **Ready for `v0.6.0` CI Verification & Tagging, then Pure-Rust USB/PTP Capture & Control Commands**:
+  - **Verified Baseline**: `v0.6.0` (`7c003b6`), **808 tests passing across 116 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
+  - **Release Status**: USB/PTP tethering is documented as discovery-only in `RELEASE_NOTES.md` for `v0.6.0`.
   - **Next Planned Work**: Implement pure-Rust USB/PTP bulk & interrupt endpoints on top of `nusb` and `PtpTransport` in `rraw-storage/src/tether/ptp.rs` (OpenSession, GetDeviceInfo, InitiateCapture, GetObjectInfo, GetObject, property read/write — zero C/C++ FFI).
 
 ---
 
 ## Last Completed Milestone
+
+- **`v0.6.0` Release Hardening, Security/Performance Fixes & Version Bump (Complete)**:
+  - `603ace3` — Hardened VC-5 decoder payload bounds (`128 MiB` cap + checked arithmetic) and PTP capture loop (`512 MiB` object cap, atomic `.tmp.<pid>` + `sync_all` + `rename` writes, guaranteed `close_session()` on error, +5 tests).
+  - `c893308` — Parallelized preview histogram reduction via Rayon `.fold(...).reduce(...)` and hoisted semantic/person mask lookups out of the per-pixel loop.
+  - `b57fd66` — Split `explorer.rs` and `masks/person_lasso.rs` into focused `<150` LOC helpers with shared `MaskLayerGradingMut`.
+  - `7c003b6` — Bumped workspace to `v0.6.0` and updated `RELEASE_NOTES.md` (explicitly documenting USB/PTP tethering as discovery-only).
+  - Verified full workspace: `cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --no-fail-fast` (**808 tests / 116 suites**, 0 warnings).
 
 - **`v0.5.0` Release Hardening & Maintainability Remediation (Complete)**:
   - `1cd5481` — Expanded unit and integration coverage in `rraw-core`, `rraw-optics`, and `rraw-decode` (`91.05%` 4-crate CPU line coverage).

@@ -415,3 +415,12 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **Export Presets, Watermarks & Headless Batch CLI (`7d9c1ee`, `06aa14e`)**: `ExportPreset`, confined text/PNG watermark compositing, `rraw-cli batch`.
 - [x] **Watched-Folder & USB/PTP Tethering Foundation (`f713ce7`)**: `notify` watched-folder ingestion + `nusb` PTP camera scan, bounded(64) channel, non-blocking 120 Hz auto-switch, persistent UI state (`803` tests / `116` suites).
 - [ ] **Pure-Rust USB/PTP Capture & Control Commands (`rraw-storage`, `rraw-app`)**: Bulk/interrupt PTP session transport on top of `nusb` + `PtpTransport` (shutter release, object polling/download, camera property control without C/C++ FFI).
+
+---
+
+## `v0.6.0` Release Hardening & Release Preparation (Complete)
+- [x] **VC-5 & PTP Capture Loop Hardening (`603ace3`, `rraw-decode`, `rraw-storage`)**: Added 128 MiB VC-5 payload cap and checked LL3 byte length, 512 MiB PTP object cap, atomic `.tmp.<pid>` + `sync_all` + `rename` writes, guaranteed `close_session()` on error (+5 unit tests).
+- [x] **Preview Histogram Parallelism & Mask Lookup Hoisting (`c893308`, `rraw-app`)**: Replaced sequential per-row histogram allocations with Rayon `.fold(...).reduce(...)` and hoisted semantic/person mask lookups out of the per-pixel loop.
+- [x] **UI Panel Modularization (`b57fd66`, `rraw-app`)**: Split `explorer.rs` and `masks/person_lasso.rs` into focused `<150` LOC helpers with shared `MaskLayerGradingMut`.
+- [x] **Workspace Bump & Release Notes (`7c003b6`, `Cargo.toml`, `RELEASE_NOTES.md`)**: Bumped workspace to `v0.6.0` and documented USB/PTP tethering as discovery-only (`808` tests / `116` suites).
+- [x] **Agent Docs Sync (`docs/agent/*`)**: Synchronized `SESSION_STATE.md`, `TASKS.md`, and `HANDOFF.md` with `v0.6.0` and verified `808` passing tests.

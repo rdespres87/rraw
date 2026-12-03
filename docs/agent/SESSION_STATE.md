@@ -4,8 +4,13 @@
 
 ## Current Status
 
-- **Active Release Baseline**: `v0.5.0` + P1/P2 Feature Expansion (local commits ahead of `origin/main`)
-- **Last Verified Baseline**: **803 tests passing across 116 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`, with `too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), `cargo deny check` clean (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Active Release Baseline**: `v0.6.0` (`7c003b6`, local commits ahead of `origin/main`)
+- **Last Verified Baseline**: **808 tests passing across 116 test suites** (verified on `cargo test --workspace --no-fail-fast`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`, with `too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), `cargo deny check` clean (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Recent `v0.6.0` Release Hardening & Maintainability Commits (`603ace3`..`7c003b6`)**:
+  - `7c003b6` — `chore(release): bump workspace to v0.6.0 and update release notes` (documents USB/PTP tethering as discovery-only in `RELEASE_NOTES.md`)
+  - `b57fd66` — `refactor(ui): split oversized explorer and person/lasso panels` (`explorer.rs` and `masks/person_lasso.rs` decomposed into `<150` LOC helpers with shared `MaskLayerGradingMut`)
+  - `c893308` — `perf(preview): parallelize histogram reduction and hoist mask lookups` (`RowHistogram` Rayon `.fold(...).reduce(...)` + hoisted semantic/person mask overlay lookups)
+  - `603ace3` — `fix(decode,storage): harden vc5 bounds and ptp capture loop` (`MAX_VC5_TOTAL_PAYLOAD_BYTES` 128 MiB / `checked_ll3_byte_len`, `MAX_PTP_OBJECT_BYTES` 512 MiB, atomic `.tmp.<pid>` + `sync_all` + `rename` writes, guaranteed `close_session()` on error, +5 unit tests)
 - **Recent P1/P2 Feature & Modularization Commits (`5856fb7`..`f713ce7`)**:
   - `f713ce7` — `feat(tether,app,i18n): add watched-folder and USB/PTP live tethering`
   - `06aa14e` — `feat(export-ui,i18n): add PNG watermark picker and watermark translations`
