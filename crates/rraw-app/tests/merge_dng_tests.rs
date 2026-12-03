@@ -2,12 +2,15 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rraw_app::merge::{
-    camera_preview_to_acescg_flat, horizontal_pano_tiles, merge_hdr_frames_to_dng,
-    stitch_panorama_to_dng,
+    camera_preview_to_acescg_flat, decoded_raw_to_acescg_full_res, horizontal_pano_tiles,
+    merge_hdr_frames_to_dng, stitch_panorama_to_dng,
 };
-use rraw_app::preview::BaseRgbPreview;
+use rraw_app::preview::{BaseRgbPreview, PREVIEW_PROXY_MAX_WIDTH};
 use rraw_color::{HdrBracketFrame, HdrMergeConfig};
-use rraw_decode::{PureRustRawDecoder, RawDecoder};
+use rraw_core::{
+    BayerOrigin, CfaPattern, ColorLabel, NoiseProfile, PhotoMetadata, PickStatus, SignedCfaBuffer,
+};
+use rraw_decode::{DecodedRaw, LinearRgbBuffer, PureRustRawDecoder, RawDecoder};
 use rraw_export::LinearDngMetadata;
 use rraw_storage::SidecarPaths;
 
@@ -174,4 +177,132 @@ fn identical_frames_produce_zero_ev_offsets() {
         (None, img.as_slice()),
     ]);
     assert_eq!(evs_luma, vec![0.0, 0.0]);
+}
+
+fn dummy_metadata(width: usize, height: usize) -> PhotoMetadata {
+    PhotoMetadata {
+        camera_make: "Test".to_owned(),
+        camera_model: "Cam".to_owned(),
+        lens_model: None,
+        focal_length_mm: None,
+        aperture_f_number: None,
+        iso: Some(100),
+        width,
+        height,
+        black_levels: [0.0; 4],
+        white_levels: [1.0; 4],
+        cfa_pattern: CfaPattern::Bayer(BayerOrigin::Rggb),
+        noise_profile: NoiseProfile::default(),
+        vignette_handled_by_gainmap: false,
+        dng_warp_rectilinear: None,
+        rating: 0,
+        pick: PickStatus::default(),
+        label: ColorLabel::None,
+        keywords: Vec::new(),
+    }
+}
+
+#[test]
+fn full_res_merge_preserves_dimensions_above_preview_proxy_max_width(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDir::new("full_res_merge");
+    let hdr_path = dir.0.join("full_res_hdr.dng");
+    let pano_path = dir.0.join("full_res_pano.dng");
+
+    let w = PREVIEW_PROXY_MAX_WIDTH + 100;
+    let h = 8;
+    let cfa = SignedCfaBuffer::new(
+        w,
+        h,
+        CfaPattern::Bayer(BayerOrigin::Rggb),
+        vec![0.25_f32; w * h],
+    )?;
+    let decoded = DecodedRaw {
+        metadata: dummy_metadata(w, h),
+        cfa_signed: cfa,
+        linear_rgb: None,
+        wb_coeffs: [1.0, 1.0, 1.0, 1.0],
+        color_matrix: None,
+        exif_tags: Vec::new(),
+        orientation: 1,
+    };
+
+    let (out_w, out_h, flat) = decoded_raw_to_acescg_full_res(&decoded)?;
+    assert_eq!(out_w, w);
+    assert_eq!(out_h, h);
+    assert_eq!(flat.len(), w * h * 3);
+
+    let frames = [
+        HdrBracketFrame {
+            width: out_w,
+            height: out_h,
+            ev_offset: -1.0,
+            acescg_rgb: &flat,
+        },
+        HdrBracketFrame {
+            width: out_w,
+            height: out_h,
+            ev_offset: 0.0,
+            acescg_rgb: &flat,
+        },
+    ];
+    let meta = LinearDngMetadata::default();
+    let res = merge_hdr_frames_to_dng(&hdr_path, &frames, &meta, &HdrMergeConfig::default())?;
+    assert_eq!(res.width, w);
+    assert_eq!(res.height, h);
+
+    let decoded_hdr = PureRustRawDecoder::new().decode_file(&hdr_path)?;
+    assert_eq!(decoded_hdr.metadata.width, w);
+    assert_eq!(decoded_hdr.metadata.height, h);
+
+    let tile_refs = [
+        (out_w, out_h, flat.as_slice()),
+        (out_w, out_h, flat.as_slice()),
+    ];
+    let (tiles, cfg) = horizontal_pano_tiles(&tile_refs, 100);
+    stitch_panorama_to_dng(&pano_path, &tiles, &meta, &cfg)?;
+
+    let decoded_pano = PureRustRawDecoder::new().decode_file(&pano_path)?;
+    assert_eq!(decoded_pano.metadata.width, cfg.canvas_width);
+    assert!(cfg.canvas_width > w);
+
+    Ok(())
+}
+
+#[test]
+fn full_res_linear_rgb_and_exif_orientation_swap_dimensions(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let w = PREVIEW_PROXY_MAX_WIDTH + 100;
+    let h = 10;
+    let linear = LinearRgbBuffer::new(w, h, vec![[0.25_f32; 3]; w * h])?;
+    let decoded = DecodedRaw {
+        metadata: dummy_metadata(w, h),
+        cfa_signed: SignedCfaBuffer::default(),
+        linear_rgb: Some(linear),
+        wb_coeffs: [1.0, 1.0, 1.0, 1.0],
+        color_matrix: None,
+        exif_tags: Vec::new(),
+        orientation: 6,
+    };
+
+    let (out_w, out_h, flat) = decoded_raw_to_acescg_full_res(&decoded)?;
+    assert_eq!(out_w, h);
+    assert_eq!(out_h, w);
+    assert_eq!(flat.len(), w * h * 3);
+
+    Ok(())
+}
+
+#[test]
+fn full_res_empty_decoded_raw_returns_error() {
+    let decoded = DecodedRaw {
+        metadata: dummy_metadata(0, 0),
+        cfa_signed: SignedCfaBuffer::default(),
+        linear_rgb: None,
+        wb_coeffs: [1.0, 1.0, 1.0, 1.0],
+        color_matrix: None,
+        exif_tags: Vec::new(),
+        orientation: 1,
+    };
+    assert!(decoded_raw_to_acescg_full_res(&decoded).is_err());
 }

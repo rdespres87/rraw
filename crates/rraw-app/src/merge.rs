@@ -2,6 +2,7 @@
 
 //! HDR bracketing merge and panorama stitching orchestration producing linear `ACEScg` DNGs.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use rraw_color::{
@@ -13,7 +14,7 @@ use rraw_export::{write_linear_acescg_dng, LinearDngMetadata};
 use rraw_gpu::{GpuContext, HdrMergePipeline, PanoStitchPipeline};
 
 use crate::app::RrawApp;
-use crate::preview::BaseRgbPreview;
+use crate::preview::{apply_exif_orientation_rgb, compute_cam_to_srgb_matrix, BaseRgbPreview};
 use crate::sidecar::save_photo_sidecars;
 use crate::state::DarkroomGradingState;
 
@@ -42,17 +43,71 @@ pub fn is_generated_merge_dng(path: &Path) -> bool {
     is_dng && (name.ends_with("_hdr.dng") || name.ends_with("_pano.dng"))
 }
 
-/// Converts un-white-balanced camera preview RGB into linear `ACEScg` (`AP1`) flat RGB.
-#[must_use]
-pub fn camera_preview_to_acescg_flat(base: &BaseRgbPreview, wb: [f32; 3]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(base.samples_rgb.len() * 3);
-    for &px in base.samples_rgb.iter() {
+/// Converts camera-RGB samples to a flat linear `ACEScg` (`AP1`) vector.
+fn camera_rgb_to_acescg_flat(
+    samples: &[[f32; 3]],
+    cam_to_srgb: [f32; 9],
+    wb: [f32; 3],
+) -> Vec<f32> {
+    let mut out = Vec::with_capacity(samples.len() * 3);
+    for &px in samples {
         let wb_px = [px[0] * wb[0], px[1] * wb[1], px[2] * wb[2]];
-        let srgb = mul_mat3(base.cam_to_srgb, wb_px);
+        let srgb = mul_mat3(cam_to_srgb, wb_px);
         let acescg = mul_mat3(SRGB_D65_TO_ACESCG, srgb);
         out.extend_from_slice(&acescg);
     }
     out
+}
+
+/// Converts un-white-balanced camera preview RGB into linear `ACEScg` (`AP1`) flat RGB.
+#[must_use]
+pub fn camera_preview_to_acescg_flat(base: &BaseRgbPreview, wb: [f32; 3]) -> Vec<f32> {
+    camera_rgb_to_acescg_flat(&base.samples_rgb, base.cam_to_srgb, wb)
+}
+
+/// Converts a decoded RAW frame at full 1:1 sensor resolution into linear `ACEScg` (`AP1`) flat RGB.
+pub fn decoded_raw_to_acescg_full_res(
+    decoded: &rraw_decode::DecodedRaw,
+) -> Result<(usize, usize, Vec<f32>), String> {
+    let wb = [
+        decoded.wb_coeffs[0],
+        decoded.wb_coeffs[1],
+        decoded.wb_coeffs[2],
+    ];
+    let cam_to_srgb = compute_cam_to_srgb_matrix(decoded.color_matrix.as_ref(), &wb);
+
+    let (width, height, samples): (usize, usize, Cow<'_, [[f32; 3]]>) = match &decoded.linear_rgb {
+        Some(buf) => (buf.width(), buf.height(), Cow::Borrowed(buf.samples())),
+        None => {
+            let w = decoded.cfa_signed.width();
+            let h = decoded.cfa_signed.height();
+            let rgb = rraw_core::demosaic_cfa(
+                &decoded.cfa_signed,
+                rraw_core::DemosaicMethod::EdgeAwareAdaptive,
+            )
+            .map_err(|e| format!("Full-resolution demosaic failed: {e}"))?;
+            (w, h, Cow::Owned(rgb))
+        }
+    };
+
+    if width == 0 || height == 0 || samples.len() != width.saturating_mul(height) {
+        return Err(format!(
+            "Invalid decoded frame dimensions: {width}x{height} ({} samples)",
+            samples.len()
+        ));
+    }
+
+    let (final_w, final_h, oriented_samples): (usize, usize, Cow<'_, [[f32; 3]]>) =
+        if matches!(decoded.orientation, 2..=8) {
+            let (new_w, new_h, rotated) =
+                apply_exif_orientation_rgb(&samples, width, height, decoded.orientation);
+            (new_w, new_h, Cow::Owned(rotated))
+        } else {
+            (width, height, samples)
+        };
+
+    let flat_rgb = camera_rgb_to_acescg_flat(&oriented_samples, cam_to_srgb, wb);
+    Ok((final_w, final_h, flat_rgb))
 }
 
 /// Estimates relative EV offsets from per-frame EXIF exposure values or mean ACEScg luminance.
@@ -294,29 +349,14 @@ impl RrawApp {
                     dng_meta.iso = decoded.metadata.iso;
                 }
                 let exif_ev = parse_exif_exposure_ev(&decoded);
-                let wb = [
-                    decoded.wb_coeffs[0],
-                    decoded.wb_coeffs[1],
-                    decoded.wb_coeffs[2],
-                ];
-                let base = if let Some(linear_rgb) = &decoded.linear_rgb {
-                    BaseRgbPreview::from_linear_rgb_with_color(
-                        linear_rgb.samples(),
-                        linear_rgb.width(),
-                        linear_rgb.height(),
-                        wb,
-                        decoded.color_matrix.as_ref(),
-                    )
-                } else {
-                    BaseRgbPreview::from_cfa_with_color(
-                        &decoded.cfa_signed,
-                        wb,
-                        decoded.color_matrix.as_ref(),
-                    )
-                }
-                .with_exif_orientation(decoded.orientation);
-                let flat_rgb = camera_preview_to_acescg_flat(&base, wb);
-                decoded_frames.push((base.width, base.height, exif_ev, flat_rgb));
+                let (frame_w, frame_h, flat_rgb) = match decoded_raw_to_acescg_full_res(&decoded) {
+                    Ok(frame) => frame,
+                    Err(err) => {
+                        send_update(1.0, err.clone(), Some(Err(err)));
+                        return;
+                    }
+                };
+                decoded_frames.push((frame_w, frame_h, exif_ev, flat_rgb));
             }
 
             send_update(0.75, "Merging linear ACEScg DNG...".to_owned(), None);
