@@ -20,8 +20,82 @@ fn adjust_index_on_remove(slot: &mut Option<usize>, removed: usize) {
     }
 }
 
+struct MaskLayerGradingMut<'a> {
+    blend_op: &'a mut rraw_core::MaskBlendOp,
+    exposure_ev: &'a mut f32,
+    contrast: &'a mut f32,
+    saturation: &'a mut f32,
+    temperature_shift: &'a mut f32,
+    feather: &'a mut f32,
+    opacity: &'a mut f32,
+}
+
+fn render_mask_layer_sliders(
+    ui: &mut Ui,
+    lang: crate::i18n::Language,
+    layer: MaskLayerGradingMut<'_>,
+) -> bool {
+    let t = |k: Key| k.translate(lang);
+    let mut changed = false;
+    changed |= render_mask_blend_selector(ui, layer.blend_op, lang);
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorParamExposure),
+        layer.exposure_ev,
+        -3.0..=3.0,
+        Some(0.05),
+    );
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorParamContrast),
+        layer.contrast,
+        -100.0..=100.0,
+        None,
+    );
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorParamSaturation),
+        layer.saturation,
+        -100.0..=100.0,
+        None,
+    );
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorParamKelvin),
+        layer.temperature_shift,
+        -100.0..=100.0,
+        None,
+    );
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorFeather),
+        layer.feather,
+        0.02..=0.5,
+        Some(0.01),
+    );
+    changed |= labeled_slider(
+        ui,
+        t(Key::InspectorParamMaskOpacity),
+        layer.opacity,
+        0.0..=1.0,
+        Some(0.01),
+    );
+    changed
+}
+
 /// Renders the granular AI person-region and freehand lasso mask controls (`360.0 px` panel).
 pub(super) fn render_person_and_lasso_section(
+    ui: &mut Ui,
+    ctx: &mut MaskUiContext<'_>,
+    out: &mut SectionOutput,
+) -> bool {
+    let mut changed = false;
+    changed |= render_person_masks_subsection(ui, ctx, out);
+    changed |= render_lasso_masks_subsection(ui, ctx, out);
+    changed
+}
+
+fn render_person_masks_subsection(
     ui: &mut Ui,
     ctx: &mut MaskUiContext<'_>,
     out: &mut SectionOutput,
@@ -116,48 +190,18 @@ pub(super) fn render_person_and_lasso_section(
                     }
                 });
                 if layer.enabled {
-                    changed |= render_mask_blend_selector(ui, &mut layer.blend_op, ctx.language);
-                    changed |= labeled_slider(
+                    changed |= render_mask_layer_sliders(
                         ui,
-                        t(Key::InspectorParamExposure),
-                        &mut layer.exposure_ev,
-                        -3.0..=3.0,
-                        Some(0.05),
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamContrast),
-                        &mut layer.contrast,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamSaturation),
-                        &mut layer.saturation,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamKelvin),
-                        &mut layer.temperature_shift,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorFeather),
-                        &mut layer.feather,
-                        0.02..=0.5,
-                        Some(0.01),
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamMaskOpacity),
-                        &mut layer.opacity,
-                        0.0..=1.0,
-                        Some(0.01),
+                        ctx.language,
+                        MaskLayerGradingMut {
+                            blend_op: &mut layer.blend_op,
+                            exposure_ev: &mut layer.exposure_ev,
+                            contrast: &mut layer.contrast,
+                            saturation: &mut layer.saturation,
+                            temperature_shift: &mut layer.temperature_shift,
+                            feather: &mut layer.feather,
+                            opacity: &mut layer.opacity,
+                        },
                     );
                 }
             });
@@ -169,6 +213,17 @@ pub(super) fn render_person_and_lasso_section(
         }
         changed = true;
     }
+
+    changed
+}
+
+fn render_lasso_masks_subsection(
+    ui: &mut Ui,
+    ctx: &mut MaskUiContext<'_>,
+    out: &mut SectionOutput,
+) -> bool {
+    let t = |k: Key| k.translate(ctx.language);
+    let mut changed = false;
 
     ui.separator();
     ui.horizontal(|ui| {
@@ -292,48 +347,18 @@ pub(super) fn render_person_and_lasso_section(
                     );
                 }
                 if layer.enabled {
-                    changed |= render_mask_blend_selector(ui, &mut layer.blend_op, ctx.language);
-                    changed |= labeled_slider(
+                    changed |= render_mask_layer_sliders(
                         ui,
-                        t(Key::InspectorParamExposure),
-                        &mut layer.exposure_ev,
-                        -3.0..=3.0,
-                        Some(0.05),
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamContrast),
-                        &mut layer.contrast,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamSaturation),
-                        &mut layer.saturation,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamKelvin),
-                        &mut layer.temperature_shift,
-                        -100.0..=100.0,
-                        None,
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorFeather),
-                        &mut layer.feather,
-                        0.02..=0.5,
-                        Some(0.01),
-                    );
-                    changed |= labeled_slider(
-                        ui,
-                        t(Key::InspectorParamMaskOpacity),
-                        &mut layer.opacity,
-                        0.0..=1.0,
-                        Some(0.01),
+                        ctx.language,
+                        MaskLayerGradingMut {
+                            blend_op: &mut layer.blend_op,
+                            exposure_ev: &mut layer.exposure_ev,
+                            contrast: &mut layer.contrast,
+                            saturation: &mut layer.saturation,
+                            temperature_shift: &mut layer.temperature_shift,
+                            feather: &mut layer.feather,
+                            opacity: &mut layer.opacity,
+                        },
                     );
                 }
             });

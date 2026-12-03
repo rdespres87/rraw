@@ -53,124 +53,12 @@ impl RrawApp {
 
                 ui.add_space(4.0);
 
-                // Interactive Breadcrumb path navigation (for the tree root)
-                let lang = self.lang();
-                let tree_loc = self
-                    .library
-                    .folder_tree
-                    .volume_location(&tree_root, Some(ui.ctx()));
-                let loc_tooltip = match tree_loc {
-                    crate::controllers::folder_tree::VolumeLocation::Local => {
-                        crate::i18n::tc(lang, "Explorer.LocationLocal")
-                    }
-                    crate::controllers::folder_tree::VolumeLocation::SdCard => {
-                        crate::i18n::tc(lang, "Explorer.LocationSdCard")
-                    }
-                    crate::controllers::folder_tree::VolumeLocation::External => {
-                        crate::i18n::tc(lang, "Explorer.LocationExternal")
-                    }
-                    crate::controllers::folder_tree::VolumeLocation::Network => {
-                        crate::i18n::tc(lang, "Explorer.LocationNetwork")
-                    }
-                };
-                let breadcrumbs = self.library.folder_tree.breadcrumbs_for(&tree_root);
-                let crumb_count = breadcrumbs.len();
-                ui.horizontal_wrapped(|ui| {
-                    for (i, seg) in breadcrumbs.iter().enumerate() {
-                        let display_name = if seg.is_root {
-                            tree_loc.icon()
-                        } else {
-                            seg.label.as_str()
-                        };
-                        let resp = ui.small_button(display_name);
-                        let resp = if seg.is_root {
-                            resp.on_hover_text(format!("{loc_tooltip} ({})", seg.target_display))
-                        } else {
-                            resp.on_hover_text(&seg.target_display)
-                        };
-                        if resp.clicked() {
-                            tree_root_to_set = Some(seg.target.clone());
-                            dir_to_open = Some(seg.target.clone());
-                        }
-                        if i + 1 < crumb_count {
-                            ui.label(egui::RichText::new("/").color(Color32::DARK_GRAY));
-                        }
-                    }
-                });
-
-                ui.add_space(6.0);
-
-                // Inline folder filter & sort toggle
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.library.folder_tree.filter_query)
-                            .desired_width(ui.available_width() - 42.0)
-                            .hint_text(crate::i18n::tc(lang, "Explorer.FilterPlaceholder")),
-                    );
-                    let sort_label = match self.library.folder_tree.sort_mode {
-                        FolderSortMode::NameAsc => "A-Z",
-                        FolderSortMode::NameDesc => "Z-A",
-                    };
-                    if ui
-                        .small_button(sort_label)
-                        .on_hover_text(crate::i18n::tc(lang, "Explorer.SortTooltip"))
-                        .clicked()
-                    {
-                        self.library.folder_tree.sort_mode =
-                            match self.library.folder_tree.sort_mode {
-                                FolderSortMode::NameAsc => FolderSortMode::NameDesc,
-                                FolderSortMode::NameDesc => FolderSortMode::NameAsc,
-                            };
-                    }
-                });
-
-                ui.separator();
-
-                // "📁 .." parent directory navigation entry at the top of the list
-                if let Some(parent) = tree_root.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        let btn = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(crate::i18n::explorer_parent_folder_label(
-                                    lang,
-                                ))
-                                .strong()
-                                .color(Color32::from_rgb(140, 190, 255)),
-                            )
-                            .frame(false),
-                        );
-                        if btn
-                            .on_hover_text(crate::i18n::explorer_parent_folder_tooltip(
-                                lang,
-                                &parent.display().to_string(),
-                            ))
-                            .clicked()
-                        {
-                            tree_root_to_set = Some(parent.to_path_buf());
-                            dir_to_open = Some(parent.to_path_buf());
-                        }
-                    }
-                }
-
-                // Hierarchical lazy-loaded subdirectories tree (keeps tree_root stable)
-                self.library.folder_tree.ensure_children_loaded(
+                self.render_explorer_folder_tree(
+                    ui,
                     &tree_root,
-                    &self.layout_config.explorer.ignored_folder_patterns,
-                    Some(ui.ctx()),
+                    &mut dir_to_open,
+                    &mut tree_root_to_set,
                 );
-                let subdirs = self.library.folder_tree.visible_children(&tree_root);
-                if !subdirs.is_empty() {
-                    ui.add_space(2.0);
-                    for subdir in subdirs {
-                        self.render_folder_tree_node(
-                            ui,
-                            &subdir,
-                            0,
-                            &mut dir_to_open,
-                            &mut tree_root_to_set,
-                        );
-                    }
-                }
 
                 let dir = dir_opt.unwrap_or_else(|| tree_root.clone());
 
@@ -184,135 +72,7 @@ impl RrawApp {
 
                 ui.add_space(8.0);
                 ui.separator();
-                let mut cleanup_msgs = Vec::new();
-                if let Ok(rx) = self.library.cleanup.cleanup_rx.lock() {
-                    while let Ok(msg) = rx.try_recv() {
-                        cleanup_msgs.push(msg);
-                    }
-                }
-                for msg in cleanup_msgs {
-                    self.library.cleanup.is_cleanup_busy = false;
-                    match msg {
-                        crate::controllers::library::CleanupWorkerMsg::ScanDone(Ok((
-                            scope,
-                            plan,
-                        ))) => {
-                            self.library.cleanup.pending_cleanup_plan = Some((scope, plan));
-                        }
-                        crate::controllers::library::CleanupWorkerMsg::ScanDone(Err(err)) => {
-                            self.library.cleanup.last_cleanup_status =
-                                Some(format!("Erreur : {err}"));
-                        }
-                        crate::controllers::library::CleanupWorkerMsg::ExecDone(Ok(removed)) => {
-                            self.reset_cleaned_folder_state(&dir);
-                            self.library.cleanup.last_cleanup_status = if removed > 0 {
-                                Some(
-                                    "Dossier nettoyé (retouches et étoiles réinitialisées)."
-                                        .to_owned(),
-                                )
-                            } else {
-                                Some("Dossier déjà propre.".to_owned())
-                            };
-                        }
-                        crate::controllers::library::CleanupWorkerMsg::ExecDone(Err(err)) => {
-                            self.library.cleanup.last_cleanup_status =
-                                Some(format!("Erreur : {err}"));
-                        }
-                    }
-                }
-                ui.horizontal(|ui| {
-                    let busy = self.library.cleanup.is_cleanup_busy;
-                    if ui
-                        .add_enabled(
-                            !busy,
-                            egui::Button::new(crate::i18n::tc(lang, "Explorer.CleanFolder"))
-                                .small(),
-                        )
-                        .on_hover_text(crate::i18n::tc(lang, "Explorer.CleanFolderTooltip"))
-                        .clicked()
-                    {
-                        self.library.cleanup.is_cleanup_busy = true;
-                        self.library.cleanup.last_cleanup_status = None;
-                        let scan_dir = dir.clone();
-                        let tx = self.library.cleanup.cleanup_tx.clone();
-                        let ctx = ui.ctx().clone();
-                        std::thread::spawn(move || {
-                            let res = rraw_storage::scan_cleanup_targets(
-                                &scan_dir,
-                                rraw_storage::CleanupScope::FullPurge,
-                                true,
-                            )
-                            .map(|p| (rraw_storage::CleanupScope::FullPurge, p))
-                            .map_err(|e| e.to_string());
-                            let _ = tx
-                                .send(crate::controllers::library::CleanupWorkerMsg::ScanDone(res));
-                            ctx.request_repaint();
-                        });
-                    }
-                });
-                if self.library.cleanup.is_cleanup_busy {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Analyse en cours…").small());
-                        if ui.small_button("Annuler").clicked() {
-                            self.library
-                                .cleanup
-                                .cleanup_cancel
-                                .store(true, std::sync::atomic::Ordering::Release);
-                        }
-                    });
-                } else if let Some((_, plan)) = &self.library.cleanup.pending_cleanup_plan {
-                    let files = plan.cache_files.len() + plan.sidecar_files.len();
-                    let dirs = plan.rraw_dirs.len();
-                    if dirs == 0 && files == 0 {
-                        ui.label(
-                            egui::RichText::new("Ce dossier est déjà propre.")
-                                .small()
-                                .color(Color32::GRAY),
-                        );
-                    } else {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{dirs} dossier(s) .rraw trouvé(s) ({:.1} KB)",
-                                plan.total_bytes as f64 / 1024.0
-                            ))
-                            .small(),
-                        );
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Confirmer le nettoyage").clicked() {
-                                self.workers.flush_dam_writes();
-                                if let Some(dam) = self.library.session_dam.take() {
-                                    let _ = dam.query_pragma_string("wal_checkpoint(TRUNCATE)");
-                                }
-                                if let Some((_, p)) =
-                                    self.library.cleanup.pending_cleanup_plan.take()
-                                {
-                                    self.library.cleanup.is_cleanup_busy = true;
-                                    let cancel =
-                                        std::sync::Arc::clone(&self.library.cleanup.cleanup_cancel);
-                                    cancel.store(false, std::sync::atomic::Ordering::Release);
-                                    let tx = self.library.cleanup.cleanup_tx.clone();
-                                    let ctx = ui.ctx().clone();
-                                    std::thread::spawn(move || {
-                                        let res = rraw_storage::execute_cleanup_plan(&p, &cancel)
-                                            .map_err(|e| e.to_string());
-                                        let _ = tx.send(
-                                            crate::controllers::library::CleanupWorkerMsg::ExecDone(
-                                                res,
-                                            ),
-                                        );
-                                        ctx.request_repaint();
-                                    });
-                                }
-                            }
-                            if ui.small_button("Annuler").clicked() {
-                                self.library.cleanup.pending_cleanup_plan = None;
-                            }
-                        });
-                    }
-                }
-                if let Some(msg) = &self.library.cleanup.last_cleanup_status {
-                    ui.label(egui::RichText::new(msg).small().color(Color32::GRAY));
-                }
+                self.render_folder_cleanup_section(ui, &dir);
             } else {
                 let lang = self.lang();
                 ui.label(crate::i18n::explorer_no_folder_open(lang));
@@ -336,6 +96,242 @@ impl RrawApp {
         if let Some(d) = dir_to_open {
             self.open_directory(&d);
             self.open_first_filtered_or_clear();
+        }
+    }
+
+    fn render_explorer_folder_tree(
+        &mut self,
+        ui: &mut egui::Ui,
+        tree_root: &Path,
+        dir_to_open: &mut Option<PathBuf>,
+        tree_root_to_set: &mut Option<PathBuf>,
+    ) {
+        let lang = self.lang();
+        let tree_loc = self
+            .library
+            .folder_tree
+            .volume_location(tree_root, Some(ui.ctx()));
+        let loc_tooltip = match tree_loc {
+            crate::controllers::folder_tree::VolumeLocation::Local => {
+                crate::i18n::tc(lang, "Explorer.LocationLocal")
+            }
+            crate::controllers::folder_tree::VolumeLocation::SdCard => {
+                crate::i18n::tc(lang, "Explorer.LocationSdCard")
+            }
+            crate::controllers::folder_tree::VolumeLocation::External => {
+                crate::i18n::tc(lang, "Explorer.LocationExternal")
+            }
+            crate::controllers::folder_tree::VolumeLocation::Network => {
+                crate::i18n::tc(lang, "Explorer.LocationNetwork")
+            }
+        };
+        let breadcrumbs = self.library.folder_tree.breadcrumbs_for(tree_root);
+        let crumb_count = breadcrumbs.len();
+        ui.horizontal_wrapped(|ui| {
+            for (i, seg) in breadcrumbs.iter().enumerate() {
+                let display_name = if seg.is_root {
+                    tree_loc.icon()
+                } else {
+                    seg.label.as_str()
+                };
+                let resp = ui.small_button(display_name);
+                let resp = if seg.is_root {
+                    resp.on_hover_text(format!("{loc_tooltip} ({})", seg.target_display))
+                } else {
+                    resp.on_hover_text(&seg.target_display)
+                };
+                if resp.clicked() {
+                    *tree_root_to_set = Some(seg.target.clone());
+                    *dir_to_open = Some(seg.target.clone());
+                }
+                if i + 1 < crumb_count {
+                    ui.label(egui::RichText::new("/").color(Color32::DARK_GRAY));
+                }
+            }
+        });
+
+        ui.add_space(6.0);
+
+        // Inline folder filter & sort toggle
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.library.folder_tree.filter_query)
+                    .desired_width(ui.available_width() - 42.0)
+                    .hint_text(crate::i18n::tc(lang, "Explorer.FilterPlaceholder")),
+            );
+            let sort_label = match self.library.folder_tree.sort_mode {
+                FolderSortMode::NameAsc => "A-Z",
+                FolderSortMode::NameDesc => "Z-A",
+            };
+            if ui
+                .small_button(sort_label)
+                .on_hover_text(crate::i18n::tc(lang, "Explorer.SortTooltip"))
+                .clicked()
+            {
+                self.library.folder_tree.sort_mode = match self.library.folder_tree.sort_mode {
+                    FolderSortMode::NameAsc => FolderSortMode::NameDesc,
+                    FolderSortMode::NameDesc => FolderSortMode::NameAsc,
+                };
+            }
+        });
+
+        ui.separator();
+
+        // "📁 .." parent directory navigation entry at the top of the list
+        if let Some(parent) = tree_root.parent() {
+            if !parent.as_os_str().is_empty() {
+                let btn = ui.add(
+                    egui::Button::new(
+                        egui::RichText::new(crate::i18n::explorer_parent_folder_label(lang))
+                            .strong()
+                            .color(Color32::from_rgb(140, 190, 255)),
+                    )
+                    .frame(false),
+                );
+                if btn
+                    .on_hover_text(crate::i18n::explorer_parent_folder_tooltip(
+                        lang,
+                        &parent.display().to_string(),
+                    ))
+                    .clicked()
+                {
+                    *tree_root_to_set = Some(parent.to_path_buf());
+                    *dir_to_open = Some(parent.to_path_buf());
+                }
+            }
+        }
+
+        // Hierarchical lazy-loaded subdirectories tree (keeps tree_root stable)
+        self.library.folder_tree.ensure_children_loaded(
+            tree_root,
+            &self.layout_config.explorer.ignored_folder_patterns,
+            Some(ui.ctx()),
+        );
+        let subdirs = self.library.folder_tree.visible_children(tree_root);
+        if !subdirs.is_empty() {
+            ui.add_space(2.0);
+            for subdir in subdirs {
+                self.render_folder_tree_node(ui, &subdir, 0, dir_to_open, tree_root_to_set);
+            }
+        }
+    }
+
+    fn render_folder_cleanup_section(&mut self, ui: &mut egui::Ui, dir: &Path) {
+        let lang = self.lang();
+        let mut cleanup_msgs = Vec::new();
+        if let Ok(rx) = self.library.cleanup.cleanup_rx.lock() {
+            while let Ok(msg) = rx.try_recv() {
+                cleanup_msgs.push(msg);
+            }
+        }
+        for msg in cleanup_msgs {
+            self.library.cleanup.is_cleanup_busy = false;
+            match msg {
+                crate::controllers::library::CleanupWorkerMsg::ScanDone(Ok((scope, plan))) => {
+                    self.library.cleanup.pending_cleanup_plan = Some((scope, plan));
+                }
+                crate::controllers::library::CleanupWorkerMsg::ScanDone(Err(err)) => {
+                    self.library.cleanup.last_cleanup_status = Some(format!("Erreur : {err}"));
+                }
+                crate::controllers::library::CleanupWorkerMsg::ExecDone(Ok(removed)) => {
+                    self.reset_cleaned_folder_state(dir);
+                    self.library.cleanup.last_cleanup_status = if removed > 0 {
+                        Some("Dossier nettoyé (retouches et étoiles réinitialisées).".to_owned())
+                    } else {
+                        Some("Dossier déjà propre.".to_owned())
+                    };
+                }
+                crate::controllers::library::CleanupWorkerMsg::ExecDone(Err(err)) => {
+                    self.library.cleanup.last_cleanup_status = Some(format!("Erreur : {err}"));
+                }
+            }
+        }
+        ui.horizontal(|ui| {
+            let busy = self.library.cleanup.is_cleanup_busy;
+            if ui
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(crate::i18n::tc(lang, "Explorer.CleanFolder")).small(),
+                )
+                .on_hover_text(crate::i18n::tc(lang, "Explorer.CleanFolderTooltip"))
+                .clicked()
+            {
+                self.library.cleanup.is_cleanup_busy = true;
+                self.library.cleanup.last_cleanup_status = None;
+                let scan_dir = dir.to_path_buf();
+                let tx = self.library.cleanup.cleanup_tx.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let res = rraw_storage::scan_cleanup_targets(
+                        &scan_dir,
+                        rraw_storage::CleanupScope::FullPurge,
+                        true,
+                    )
+                    .map(|p| (rraw_storage::CleanupScope::FullPurge, p))
+                    .map_err(|e| e.to_string());
+                    let _ = tx.send(crate::controllers::library::CleanupWorkerMsg::ScanDone(res));
+                    ctx.request_repaint();
+                });
+            }
+        });
+        if self.library.cleanup.is_cleanup_busy {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Analyse en cours…").small());
+                if ui.small_button("Annuler").clicked() {
+                    self.library
+                        .cleanup
+                        .cleanup_cancel
+                        .store(true, std::sync::atomic::Ordering::Release);
+                }
+            });
+        } else if let Some((_, plan)) = &self.library.cleanup.pending_cleanup_plan {
+            let files = plan.cache_files.len() + plan.sidecar_files.len();
+            let dirs = plan.rraw_dirs.len();
+            if dirs == 0 && files == 0 {
+                ui.label(
+                    egui::RichText::new("Ce dossier est déjà propre.")
+                        .small()
+                        .color(Color32::GRAY),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{dirs} dossier(s) .rraw trouvé(s) ({:.1} KB)",
+                        plan.total_bytes as f64 / 1024.0
+                    ))
+                    .small(),
+                );
+                ui.horizontal(|ui| {
+                    if ui.small_button("Confirmer le nettoyage").clicked() {
+                        self.workers.flush_dam_writes();
+                        if let Some(dam) = self.library.session_dam.take() {
+                            let _ = dam.query_pragma_string("wal_checkpoint(TRUNCATE)");
+                        }
+                        if let Some((_, p)) = self.library.cleanup.pending_cleanup_plan.take() {
+                            self.library.cleanup.is_cleanup_busy = true;
+                            let cancel =
+                                std::sync::Arc::clone(&self.library.cleanup.cleanup_cancel);
+                            cancel.store(false, std::sync::atomic::Ordering::Release);
+                            let tx = self.library.cleanup.cleanup_tx.clone();
+                            let ctx = ui.ctx().clone();
+                            std::thread::spawn(move || {
+                                let res = rraw_storage::execute_cleanup_plan(&p, &cancel)
+                                    .map_err(|e| e.to_string());
+                                let _ = tx.send(
+                                    crate::controllers::library::CleanupWorkerMsg::ExecDone(res),
+                                );
+                                ctx.request_repaint();
+                            });
+                        }
+                    }
+                    if ui.small_button("Annuler").clicked() {
+                        self.library.cleanup.pending_cleanup_plan = None;
+                    }
+                });
+            }
+        }
+        if let Some(msg) = &self.library.cleanup.last_cleanup_status {
+            ui.label(egui::RichText::new(msg).small().color(Color32::GRAY));
         }
     }
 
