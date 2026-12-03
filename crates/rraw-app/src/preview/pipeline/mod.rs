@@ -328,7 +328,8 @@ impl<'a> PreparedGradingFrame<'a> {
             allow_defringe_mask,
         );
 
-        let has_creative_vignette = grading.effects.creative_vignette_amount.abs() > 0.1;
+        let has_creative_vignette = grading.effects.vignette_enabled
+            && grading.effects.creative_vignette_amount.abs() > 0.1;
         let cv_amt = grading.effects.creative_vignette_amount / 100.0;
         let cv_mid = (grading.effects.creative_vignette_midpoint / 100.0).clamp(0.05, 0.95);
         let cv_feather = (grading.effects.creative_vignette_feather / 100.0).clamp(0.05, 0.95);

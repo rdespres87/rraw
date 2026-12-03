@@ -288,6 +288,7 @@ fn test_color_tone_recipe_clipboard_isolation_and_application(
         laplacian_local_contrast: 0.85,
         tone_curves: ToneCurvesRecipe::default(),
         smart_lighting: rraw_core::recipe::SmartLightingParams::default(),
+        grain_halation: rraw_core::recipe::GrainHalationParams::default(),
     };
     source_stage5
         .tone_curves
@@ -318,6 +319,7 @@ fn test_color_tone_recipe_clipboard_isolation_and_application(
         laplacian_local_contrast: 0.12,
         tone_curves: ToneCurvesRecipe::default(),
         smart_lighting: rraw_core::recipe::SmartLightingParams::default(),
+        grain_halation: rraw_core::recipe::GrainHalationParams::default(),
     };
 
     clipboard.apply_to_stage5(&mut target_stage5);
@@ -559,6 +561,7 @@ fn test_color_tone_clipboard_preserves_laplacian_and_smart_lighting(
             custom_shadow_lift: 0.0,
             custom_highlight_compression: 0.0,
         },
+        grain_halation: GrainHalationParams::default(),
     };
     let clip = ColorToneRecipeClipboard::from_stage5(&source);
     let mut target = Stage5GradingParams {

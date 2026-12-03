@@ -201,7 +201,7 @@ fn test_tool_family_categorization_and_palette_grouping() {
     // Verify family mapping
     assert_eq!(DarkroomSection::ExposureTone.family(), ToolFamily::Light);
     assert_eq!(DarkroomSection::ToneCurves.family(), ToolFamily::Light);
-    assert_eq!(DarkroomSection::Effects.family(), ToolFamily::Light);
+    assert_eq!(DarkroomSection::Effects.family(), ToolFamily::Effects);
     assert_eq!(
         DarkroomSection::WhiteBalanceColor.family(),
         ToolFamily::Color
@@ -223,7 +223,8 @@ fn test_tool_family_categorization_and_palette_grouping() {
     assert_eq!(DarkroomSection::Timelapse.family(), ToolFamily::Timelapse);
 
     // Verify ToolFamily labels and constants
-    assert_eq!(ToolFamily::ALL.len(), 6);
+    assert_eq!(ToolFamily::ALL.len(), 7);
+    assert_eq!(ToolFamily::Effects.label_lang(Language::Fr), "✨ Effets");
     assert_eq!(ToolFamily::Light.label_lang(Language::Fr), "☀️ Lumière");
     assert_eq!(ToolFamily::Color.label_lang(Language::Fr), "🎨 Couleur");
     assert_eq!(ToolFamily::Detail.label_lang(Language::Fr), "🔍 Détail");
@@ -268,12 +269,16 @@ fn test_layout_config_family_and_active_tools_persistence() -> Result<(), Box<dy
         .collect();
     assert_eq!(
         light_sections,
-        vec![
-            DarkroomSection::ExposureTone,
-            DarkroomSection::ToneCurves,
-            DarkroomSection::Effects,
-        ]
+        vec![DarkroomSection::ExposureTone, DarkroomSection::ToneCurves,]
     );
+    let effects_sections: Vec<_> = restored
+        .inspector
+        .section_order
+        .iter()
+        .filter(|s| s.family() == ToolFamily::Effects)
+        .copied()
+        .collect();
+    assert_eq!(effects_sections, vec![DarkroomSection::Effects]);
 
     Ok(())
 }

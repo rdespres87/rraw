@@ -113,3 +113,15 @@ fn non_finite_acescg_sample_sanitizes_without_nan() {
         .chroma
         .is_some_and(|c| c.min_val.is_finite() && c.max_val.is_finite()));
 }
+
+#[test]
+fn grain_halation_params_default_and_serde_legacy_compat() -> Result<(), Box<dyn std::error::Error>>
+{
+    let p = super::GrainHalationParams::default();
+    assert!(p.is_neutral());
+    let legacy: super::Stage5GradingParams = serde_json::from_str(
+        r#"{"exposure_ev":0.0,"contrast":0.0,"highlights":0.0,"shadows":0.0,"whites":0.0,"blacks":0.0,"saturation":0.0,"vibrance":0.0,"laplacian_local_contrast":0.0}"#,
+    )?;
+    assert_eq!(legacy.grain_halation, super::GrainHalationParams::neutral());
+    Ok(())
+}

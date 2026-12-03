@@ -265,6 +265,153 @@ impl SmartLightingParams {
     }
 }
 
+/// Parameters controlling film grain and halation (bloom) effects in linear ACEScg.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct GrainHalationParams {
+    /// Whether film grain is enabled.
+    #[serde(default = "default_true_bool")]
+    pub grain_enabled: bool,
+    /// Amount of film grain to apply, in the range `0.0..=100.0`.
+    #[serde(default)]
+    pub grain_amount: f32,
+    /// Size of the grain particles, in the range `0.0..=100.0`.
+    #[serde(default = "default_grain_size")]
+    pub grain_size: f32,
+    /// Roughness of the grain texture, in the range `0.0..=100.0`.
+    #[serde(default = "default_grain_roughness")]
+    pub grain_roughness: f32,
+    /// Whether red-orange halation is enabled.
+    #[serde(default = "default_true_bool")]
+    pub halation_enabled: bool,
+    /// Strength of the red-orange halation effect, in the range `0.0..=100.0`.
+    #[serde(default)]
+    pub halation_strength: f32,
+    /// Threshold for triggering halation, in the range `0.0..=100.0`.
+    #[serde(default = "default_halation_threshold")]
+    pub halation_threshold: f32,
+    /// Whether highlight bloom is enabled.
+    #[serde(default = "default_true_bool")]
+    pub bloom_enabled: bool,
+    /// Strength of the highlight bloom effect, in the range `0.0..=100.0`.
+    #[serde(default)]
+    pub bloom_strength: f32,
+    /// Per-photo deterministic seed for grain generation.
+    #[serde(default)]
+    pub seed: u32,
+}
+
+const fn default_true_bool() -> bool {
+    true
+}
+
+/// Default value for `grain_size` (`25.0`).
+#[must_use]
+pub const fn default_grain_size() -> f32 {
+    25.0
+}
+
+/// Default value for `grain_roughness` (`50.0`).
+#[must_use]
+pub const fn default_grain_roughness() -> f32 {
+    50.0
+}
+
+/// Default value for `halation_threshold` (`60.0`).
+#[must_use]
+pub const fn default_halation_threshold() -> f32 {
+    60.0
+}
+
+impl Default for GrainHalationParams {
+    fn default() -> Self {
+        Self::neutral()
+    }
+}
+
+impl GrainHalationParams {
+    /// Returns a neutral instance with no grain, halation, or bloom.
+    #[must_use]
+    pub const fn neutral() -> Self {
+        Self {
+            grain_enabled: true,
+            grain_amount: 0.0,
+            grain_size: default_grain_size(),
+            grain_roughness: default_grain_roughness(),
+            halation_enabled: true,
+            halation_strength: 0.0,
+            halation_threshold: default_halation_threshold(),
+            bloom_enabled: true,
+            bloom_strength: 0.0,
+            seed: 0,
+        }
+    }
+
+    /// Returns effective grain amount (`0.0` when disabled).
+    #[must_use]
+    pub fn effective_grain_amount(&self) -> f32 {
+        if self.grain_enabled {
+            self.grain_amount
+        } else {
+            0.0
+        }
+    }
+
+    /// Returns effective halation strength (`0.0` when disabled).
+    #[must_use]
+    pub fn effective_halation_strength(&self) -> f32 {
+        if self.halation_enabled {
+            self.halation_strength
+        } else {
+            0.0
+        }
+    }
+
+    /// Returns effective bloom strength (`0.0` when disabled).
+    #[must_use]
+    pub fn effective_bloom_strength(&self) -> f32 {
+        if self.bloom_enabled {
+            self.bloom_strength
+        } else {
+            0.0
+        }
+    }
+
+    /// Returns `true` if all enabled grain, halation, and bloom strengths are effectively zero.
+    #[must_use]
+    pub fn is_neutral(&self) -> bool {
+        self.effective_grain_amount() <= 0.01
+            && self.effective_halation_strength() <= 0.01
+            && self.effective_bloom_strength() <= 0.01
+    }
+
+    /// Returns a copy with all floating-point fields clamped to `0.0..=100.0`.
+    ///
+    /// Non-finite values (`NaN`, infinity) are replaced with their respective defaults.
+    #[must_use]
+    pub fn clamped(&self) -> Self {
+        let clamp_f32 = |v: f32, default: f32| -> f32 {
+            if v.is_finite() {
+                v.clamp(0.0, 100.0)
+            } else {
+                default
+            }
+        };
+
+        Self {
+            grain_enabled: self.grain_enabled,
+            grain_amount: clamp_f32(self.grain_amount, 0.0),
+            grain_size: clamp_f32(self.grain_size, default_grain_size()),
+            grain_roughness: clamp_f32(self.grain_roughness, default_grain_roughness()),
+            halation_enabled: self.halation_enabled,
+            halation_strength: clamp_f32(self.halation_strength, 0.0),
+            halation_threshold: clamp_f32(self.halation_threshold, default_halation_threshold()),
+            bloom_enabled: self.bloom_enabled,
+            bloom_strength: clamp_f32(self.bloom_strength, 0.0),
+            seed: self.seed,
+        }
+    }
+}
+
 /// Stage 5 parameter set: Scene colorimetry, exposure, and tone grading (ACEScg AP1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stage5GradingParams {
@@ -292,6 +439,9 @@ pub struct Stage5GradingParams {
     /// Scene-aware Smart Lighting adaptive dynamic range and local tone mapping.
     #[serde(default)]
     pub smart_lighting: SmartLightingParams,
+    /// Film grain, halation, and bloom parameters in linear ACEScg.
+    #[serde(default)]
+    pub grain_halation: GrainHalationParams,
 }
 
 impl Default for Stage5GradingParams {
@@ -308,6 +458,7 @@ impl Default for Stage5GradingParams {
             laplacian_local_contrast: 0.0,
             tone_curves: crate::curves::ToneCurvesRecipe::default(),
             smart_lighting: SmartLightingParams::default(),
+            grain_halation: GrainHalationParams::default(),
         }
     }
 }

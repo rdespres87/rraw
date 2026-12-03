@@ -50,6 +50,7 @@ fn test_grading_recipe_clipboard_capture_and_selective_application(
             creative_vignette_midpoint: 40.0,
             creative_vignette_feather: 60.0,
             creative_vignette_roundness: 20.0,
+            ..Default::default()
         },
         geometry: GeometryGradingParams {
             crop_enabled: true,

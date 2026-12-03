@@ -71,11 +71,13 @@ impl RrawApp {
 
                 ui.add_space(4.0);
 
-                // 2. Family Category Filter Bar (2 balanced rows of 3 buttons with equal width)
+                // 2. Family Category Filter Bar (2 rows: 3 + 4 buttons)
                 let btn_w = ((ui.available_width() - 8.0) / 3.0).floor();
+                let btn_w_row2 = ((ui.available_width() - 12.0) / 4.0).floor();
                 let row1 = [ToolFamily::All, ToolFamily::Light, ToolFamily::Color];
                 let row2 = [
                     ToolFamily::Detail,
+                    ToolFamily::Effects,
                     ToolFamily::Geometry,
                     ToolFamily::LocalMasks,
                 ];
@@ -101,7 +103,7 @@ impl RrawApp {
                         let is_sel = self.active_tool_family == family;
                         let text = egui::RichText::new(family.label_lang(lang)).size(11.0);
                         if ui
-                            .add_sized([btn_w, 22.0], egui::Button::new(text).selected(is_sel))
+                            .add_sized([btn_w_row2, 22.0], egui::Button::new(text).selected(is_sel))
                             .clicked()
                         {
                             self.set_active_tool_family(family);
@@ -420,6 +422,7 @@ mod panel_width_tests {
             ToolFamily::Light,
             ToolFamily::Color,
             ToolFamily::Detail,
+            ToolFamily::Effects,
             ToolFamily::Geometry,
             ToolFamily::LocalMasks,
         ];

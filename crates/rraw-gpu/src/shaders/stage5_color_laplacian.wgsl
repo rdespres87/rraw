@@ -23,6 +23,12 @@ struct Stage5Uniforms {
     pt_range: vec4<f32>,
     pt_shift: vec4<f32>,
     local_detail: vec4<f32>,
+    grain_params: vec4<f32>,
+    halation_params: vec4<f32>,
+    grain_seed: u32,
+    _pad_gh0: u32,
+    _pad_gh1: u32,
+    _pad_gh2: u32,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Stage5Uniforms;
@@ -302,8 +308,127 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         current_rgb = max(current_rgb, vec3<f32>(0.0));
     }
 
+    // Stage 5d: ACEScg film halation, bloom, and silver-halide grain
+    if (uniforms.halation_params.w > 0.5) {
+        if (uniforms.halation_params.x > 0.01 || uniforms.halation_params.z > 0.01) {
+            current_rgb = apply_halation_bloom(i32(x), i32(y), current_rgb);
+        }
+        if (uniforms.grain_params.x > 0.01) {
+            current_rgb = apply_film_grain(current_rgb, x, y);
+        }
+    }
+
     let out_idx = (y * uniforms.width + x) * 3u;
     rgb_output[out_idx] = current_rgb.r;
     rgb_output[out_idx + 1u] = current_rgb.g;
     rgb_output[out_idx + 2u] = current_rgb.b;
+}
+
+fn pcg_hash(v: u32) -> u32 {
+    let state = v * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+fn hash_2d(ix: i32, iy: i32, seed: u32, ch: u32) -> f32 {
+    let h = pcg_hash(
+        (bitcast<u32>(ix) * 374761393u)
+            ^ (bitcast<u32>(iy) * 668265263u)
+            ^ (seed * 1442695041u)
+            ^ (ch * 2246822519u),
+    );
+    return (f32(h) / 4294967295.0) * 2.0 - 1.0;
+}
+
+fn value_noise_2d(fx: f32, fy: f32, seed: u32, ch: u32) -> f32 {
+    let flx = floor(fx);
+    let fly = floor(fy);
+    let ix = i32(flx);
+    let iy = i32(fly);
+    let tx = fx - flx;
+    let ty = fy - fly;
+    let sx = tx * tx * (3.0 - 2.0 * tx);
+    let sy = ty * ty * (3.0 - 2.0 * ty);
+
+    let v00 = hash_2d(ix, iy, seed, ch);
+    let v10 = hash_2d(ix + 1, iy, seed, ch);
+    let v01 = hash_2d(ix, iy + 1, seed, ch);
+    let v11 = hash_2d(ix + 1, iy + 1, seed, ch);
+
+    let top = v00 + (v10 - v00) * sx;
+    let bottom = v01 + (v11 - v01) * sx;
+    return top + (bottom - top) * sy;
+}
+
+fn sample_grain_noise(x: u32, y: u32, seed: u32, ch: u32, size: f32, roughness: f32) -> f32 {
+    let cell_px = 1.5 + (clamp(size, 0.0, 100.0) / 100.0) * 4.5;
+    let rough_w = (clamp(roughness, 0.0, 100.0) / 100.0) * 0.6;
+    let n1 = value_noise_2d(f32(x) / cell_px, f32(y) / cell_px, seed, ch);
+    let n2 = value_noise_2d(f32(x) / (cell_px * 0.5), f32(y) / (cell_px * 0.5), seed ^ 0x9e3779b9u, ch);
+    return (n1 + rough_w * n2) / (1.0 + rough_w);
+}
+
+fn apply_film_grain(rgb: vec3<f32>, x: u32, y: u32) -> vec3<f32> {
+    let r_pos = max(rgb.r, 0.0);
+    let g_pos = max(rgb.g, 0.0);
+    let b_pos = max(rgb.b, 0.0);
+    let y_luma = max(0.2722287 * rgb.r + 0.6740818 * rgb.g + 0.0536895 * rgb.b, 0.0);
+    let y_norm = y_luma / (1.0 + y_luma);
+    let black_taper = clamp(y_luma / 1e-4, 0.0, 1.0);
+    let density_env = (0.15 + 0.85 * 4.0 * y_norm * (1.0 - y_norm)) * black_taper;
+    let amp = (clamp(uniforms.grain_params.x, 0.0, 100.0) / 100.0) * 0.65 * density_env;
+
+    let seed = uniforms.grain_seed;
+    let size = uniforms.grain_params.y;
+    let rough = uniforms.grain_params.z;
+
+    let n_luma = sample_grain_noise(x, y, seed, 0u, size, rough);
+    let nr = 0.7 * n_luma + 0.3 * sample_grain_noise(x, y, seed, 1u, size, rough);
+    let ng = 0.7 * n_luma + 0.3 * sample_grain_noise(x, y, seed, 2u, size, rough);
+    let nb = 0.7 * n_luma + 0.3 * sample_grain_noise(x, y, seed, 3u, size, rough);
+
+    return max(vec3<f32>(
+        r_pos * (1.0 + amp * nr),
+        g_pos * (1.0 + amp * ng),
+        b_pos * (1.0 + amp * nb),
+    ), vec3<f32>(0.0));
+}
+
+fn apply_halation_bloom(x: i32, y: i32, current_rgb: vec3<f32>) -> vec3<f32> {
+    let t_hal = 0.05 + 0.95 * (clamp(uniforms.halation_params.y, 0.0, 100.0) / 100.0);
+    let t_bloom = t_hal * 0.72;
+
+    let offsets = array<vec2<i32>, 17>(
+        vec2<i32>(0, 0),
+        vec2<i32>(3, 0), vec2<i32>(-3, 0), vec2<i32>(0, 3), vec2<i32>(0, -3),
+        vec2<i32>(3, 3), vec2<i32>(3, -3), vec2<i32>(-3, 3), vec2<i32>(-3, -3),
+        vec2<i32>(8, 0), vec2<i32>(-8, 0), vec2<i32>(0, 8), vec2<i32>(0, -8),
+        vec2<i32>(6, 6), vec2<i32>(6, -6), vec2<i32>(-6, 6), vec2<i32>(-6, -6),
+    );
+    let weights = array<f32, 17>(
+        4.0,
+        2.0, 2.0, 2.0, 2.0,
+        1.5, 1.5, 1.5, 1.5,
+        1.0, 1.0, 1.0, 1.0,
+        0.75, 0.75, 0.75, 0.75,
+    );
+
+    var hal_acc = 0.0;
+    var bloom_acc = vec3<f32>(0.0);
+
+    for (var i = 0u; i < 17u; i = i + 1u) {
+        let s = sample_pixel(x + offsets[i].x, y + offsets[i].y);
+        let w = weights[i];
+        let ys = max(0.2722287 * s.r + 0.6740818 * s.g + 0.0536895 * s.b, 0.0);
+        hal_acc += max(ys - t_hal, 0.0) * w;
+        bloom_acc += max(s - vec3<f32>(t_bloom), vec3<f32>(0.0)) * w;
+    }
+
+    let hal_avg = hal_acc / 25.0;
+    let bloom_avg = bloom_acc / 25.0;
+    let hal_s = (clamp(uniforms.halation_params.x, 0.0, 100.0) / 100.0) * 1.25;
+    let bloom_s = (clamp(uniforms.halation_params.z, 0.0, 100.0) / 100.0) * 0.95;
+    let hal_vec = vec3<f32>(hal_avg * hal_s * 1.0, hal_avg * hal_s * 0.22, hal_avg * hal_s * 0.04);
+
+    return max(current_rgb + hal_vec + bloom_avg * bloom_s, vec3<f32>(0.0));
 }

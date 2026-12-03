@@ -555,6 +555,7 @@ impl GradingRecipeClipboard {
             grading.section_toggles.tone_curves = self.snapshot.section_toggles.tone_curves;
         }
         if mask.effects {
+            grading.effects.vignette_enabled = self.snapshot.effects.vignette_enabled;
             grading.effects.creative_vignette_amount =
                 self.snapshot.effects.creative_vignette_amount;
             grading.effects.creative_vignette_midpoint =
@@ -563,6 +564,7 @@ impl GradingRecipeClipboard {
                 self.snapshot.effects.creative_vignette_feather;
             grading.effects.creative_vignette_roundness =
                 self.snapshot.effects.creative_vignette_roundness;
+            grading.effects.grain_halation = self.snapshot.effects.grain_halation;
             grading.section_toggles.effects = self.snapshot.section_toggles.effects;
         }
         if mask.denoise_sharpen {

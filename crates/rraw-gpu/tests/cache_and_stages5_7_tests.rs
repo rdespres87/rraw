@@ -112,6 +112,7 @@ fn test_scale_invariance_rmse_between_levels() {
         color_balance: rraw_core::ColorBalanceParams::default(),
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
+        grain_halation: rraw_core::GrainHalationParams::neutral(),
     };
 
     let params_l2 = Stage5Params {
@@ -128,6 +129,7 @@ fn test_scale_invariance_rmse_between_levels() {
         color_balance: rraw_core::ColorBalanceParams::default(),
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
+        grain_halation: rraw_core::GrainHalationParams::neutral(),
     };
 
     let res_l0 = pipeline.execute(&ctx, &rgb_in, &params_l0);
@@ -280,6 +282,7 @@ fn test_stage5_gpu_tone_curves_matches_cpu_reference() {
         color_balance: rraw_core::ColorBalanceParams::default(),
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
+        grain_halation: rraw_core::GrainHalationParams::neutral(),
     };
 
     let gpu_res = pipeline.execute(&ctx, &rgb_in, &params);

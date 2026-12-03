@@ -303,3 +303,62 @@ fn layout_config_defaults_to_gpu_preview_enabled_and_deserializes_legacy_json() 
         assert!(cfg.workspace.gpu_preview_enabled);
     }
 }
+
+#[test]
+fn gpu_and_cpu_previews_apply_visible_grain_halation_and_bloom() {
+    let mut base = synthetic_color_ramp_preview(64, 48);
+    let mut samples = base.samples_rgb.to_vec();
+    for y in 16..32 {
+        for x in 24..40 {
+            samples[y * 64 + x] = [0.95, 0.95, 0.95];
+        }
+    }
+    base.samples_rgb = std::sync::Arc::from(samples);
+
+    let mut engine = GpuPreviewEngine::new();
+    let neutral = DarkroomGradingState::default();
+    let (base_gpu, _, _, backend_base) = engine.render_preview_profiled(&base, &neutral, true);
+    assert_eq!(backend_base, PreviewBackendKind::GpuWgpu);
+
+    let mut active = DarkroomGradingState::default();
+    active.effects.grain_halation.grain_amount = 80.0;
+    active.effects.grain_halation.halation_strength = 80.0;
+    active.effects.grain_halation.bloom_strength = 80.0;
+
+    let (eff_gpu, _, _, backend_eff) = engine.render_preview_profiled(&base, &active, true);
+    assert_eq!(backend_eff, PreviewBackendKind::GpuWgpu);
+    let max_gpu_diff = base_gpu
+        .pixels
+        .iter()
+        .zip(eff_gpu.pixels.iter())
+        .map(|(a, b)| {
+            a.r()
+                .abs_diff(b.r())
+                .max(a.g().abs_diff(b.g()))
+                .max(a.b().abs_diff(b.b()))
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_gpu_diff >= 10,
+        "GPU grain/halation/bloom must visibly change pixels (max_diff={max_gpu_diff})"
+    );
+
+    let (eff_cpu, _, _) = render_preview_from_base_profiled(&base, &active);
+    let max_cpu_diff = base_gpu
+        .pixels
+        .iter()
+        .zip(eff_cpu.pixels.iter())
+        .map(|(a, b)| {
+            a.r()
+                .abs_diff(b.r())
+                .max(a.g().abs_diff(b.g()))
+                .max(a.b().abs_diff(b.b()))
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_cpu_diff >= 10,
+        "CPU fallback grain/halation/bloom must visibly change pixels (max_diff={max_cpu_diff})"
+    );
+}

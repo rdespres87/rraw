@@ -357,7 +357,44 @@ impl<'a> PreparedGradingFrame<'a> {
             (r_curved, g_curved, b_curved)
         };
 
-        ([r_lut, g_lut, b_lut], u_norm, v_norm, src_u, src_v)
+        let gh_raw = self.grading.effects.grain_halation;
+        let out_rgb = if !gh_raw.is_neutral() {
+            let mut gh = gh_raw;
+            if gh.seed == 0 {
+                gh.seed = rraw_color::pcg_hash(
+                    (self.base.width as u32)
+                        ^ ((self.base.height as u32) << 16)
+                        ^ self.base.as_shot_wb[0].to_bits(),
+                );
+            }
+            let px_u = orig_x.max(0.0) as u32;
+            let py_u = orig_y.max(0.0) as u32;
+            let max_x = self.geometry.preview_w.saturating_sub(1) as i32;
+            let max_y = self.geometry.preview_h.saturating_sub(1) as i32;
+            let halated = if gh.effective_halation_strength() > 0.01
+                || gh.effective_bloom_strength() > 0.01
+            {
+                rraw_color::apply_halation_bloom_pixel(
+                    |sx, sy| {
+                        self.evaluate_pre_stage5_linear(
+                            sx.clamp(0, max_x) as usize,
+                            sy.clamp(0, max_y) as usize,
+                        )
+                    },
+                    px_u,
+                    py_u,
+                    [r_lut, g_lut, b_lut],
+                    &gh,
+                )
+            } else {
+                [r_lut, g_lut, b_lut]
+            };
+            rraw_color::apply_grain_pixel(halated, px_u, py_u, &gh)
+        } else {
+            [r_lut, g_lut, b_lut]
+        };
+
+        (out_rgb, u_norm, v_norm, src_u, src_v)
     }
 
     /// Samples the pre-Stage-6 linear ACEScg RGB value at normalized coordinates `(u_norm, v_norm)` in `[0, 1]`.

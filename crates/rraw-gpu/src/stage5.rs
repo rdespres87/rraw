@@ -37,6 +37,7 @@ pub struct Stage5Params {
     pub color_balance: rraw_core::ColorBalanceParams,
     pub hsl_color: rraw_core::HslColorGradingParams,
     pub local_detail: rraw_core::LocalDetailParams,
+    pub grain_halation: rraw_core::GrainHalationParams,
 }
 
 impl Stage5Params {
@@ -63,6 +64,7 @@ impl Stage5Params {
             color_balance: rraw_core::ColorBalanceParams::default(),
             hsl_color: rraw_core::HslColorGradingParams::neutral(),
             local_detail: rraw_core::LocalDetailParams::neutral(),
+            grain_halation: rraw_core::GrainHalationParams::neutral(),
         }
     }
 
@@ -124,6 +126,16 @@ impl Stage5Params {
         self.local_detail = local_detail;
         self
     }
+
+    /// Attaches ACEScg film grain, halation, and bloom parameters.
+    #[must_use]
+    pub const fn with_grain_halation(
+        mut self,
+        grain_halation: rraw_core::GrainHalationParams,
+    ) -> Self {
+        self.grain_halation = grain_halation;
+        self
+    }
 }
 
 #[repr(C)]
@@ -153,6 +165,12 @@ struct Stage5UniformsGpu {
     pt_range: [f32; 4],
     pt_shift: [f32; 4],
     local_detail: [f32; 4],
+    grain_params: [f32; 4],
+    halation_params: [f32; 4],
+    grain_seed: u32,
+    _pad_gh0: u32,
+    _pad_gh1: u32,
+    _pad_gh2: u32,
 }
 
 /// Headless GPU compute pipeline for Stage 5.
@@ -474,6 +492,26 @@ impl Stage5Pipeline {
                 params.local_detail.dehaze,
                 enable_detail,
             ],
+            grain_params: [
+                params.grain_halation.effective_grain_amount(),
+                params.grain_halation.grain_size,
+                params.grain_halation.grain_roughness,
+                0.0,
+            ],
+            halation_params: [
+                params.grain_halation.effective_halation_strength(),
+                params.grain_halation.halation_threshold,
+                params.grain_halation.effective_bloom_strength(),
+                if params.grain_halation.is_neutral() {
+                    0.0
+                } else {
+                    1.0
+                },
+            ],
+            grain_seed: params.grain_halation.seed,
+            _pad_gh0: 0,
+            _pad_gh1: 0,
+            _pad_gh2: 0,
         };
 
         let uniform_buffer = ctx

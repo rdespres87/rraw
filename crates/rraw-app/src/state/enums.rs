@@ -306,17 +306,19 @@ pub enum ToolFamily {
     Light,
     Color,
     Detail,
+    Effects,
     Geometry,
     LocalMasks,
     Timelapse,
 }
 
 impl ToolFamily {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::All,
         Self::Light,
         Self::Color,
         Self::Detail,
+        Self::Effects,
         Self::Geometry,
         Self::LocalMasks,
     ];
@@ -328,6 +330,7 @@ impl ToolFamily {
             Self::Light => Key::FamilyLight.translate(lang),
             Self::Color => Key::FamilyColor.translate(lang),
             Self::Detail => Key::FamilyDetail.translate(lang),
+            Self::Effects => Key::FamilyEffects.translate(lang),
             Self::Geometry => Key::FamilyGeometry.translate(lang),
             Self::LocalMasks => Key::FamilyLocalMasks.translate(lang),
             Self::Timelapse => Key::FamilyTimelapse.translate(lang),
@@ -341,6 +344,7 @@ impl ToolFamily {
             Self::Light => Key::FamilyLightShort.translate(lang),
             Self::Color => Key::FamilyColorShort.translate(lang),
             Self::Detail => Key::FamilyDetailShort.translate(lang),
+            Self::Effects => Key::FamilyEffectsShort.translate(lang),
             Self::Geometry => Key::FamilyGeometryShort.translate(lang),
             Self::LocalMasks => Key::FamilyLocalMasksShort.translate(lang),
             Self::Timelapse => Key::FamilyTimelapseShort.translate(lang),
@@ -403,7 +407,8 @@ impl DarkroomSection {
     #[must_use]
     pub const fn family(self) -> ToolFamily {
         match self {
-            Self::ExposureTone | Self::ToneCurves | Self::Effects => ToolFamily::Light,
+            Self::ExposureTone | Self::ToneCurves => ToolFamily::Light,
+            Self::Effects => ToolFamily::Effects,
             Self::WhiteBalanceColor | Self::HslColor | Self::SoftProofing => ToolFamily::Color,
             Self::DetailDenoise => ToolFamily::Detail,
             Self::Crop | Self::Straighten | Self::Geometry | Self::OpticalCorrections => {

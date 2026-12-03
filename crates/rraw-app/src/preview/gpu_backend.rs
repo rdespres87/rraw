@@ -300,29 +300,46 @@ fn execute_gpu_preview_stages(
     let has_color_balance = !grading.color.color_balance.is_neutral();
     let has_hsl_color = !grading.color.hsl_color.is_neutral();
     let has_local_detail = !grading.tone.local_detail.is_neutral();
-    let s5_params =
-        if has_curves || has_clut || has_color_balance || has_hsl_color || has_local_detail {
-            let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
-            if has_color_balance {
-                params = params.with_color_balance(grading.color.color_balance);
+    let has_grain_halation = !grading.effects.grain_halation.is_neutral();
+    let s5_params = if has_curves
+        || has_clut
+        || has_color_balance
+        || has_hsl_color
+        || has_local_detail
+        || has_grain_halation
+    {
+        let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
+        if has_color_balance {
+            params = params.with_color_balance(grading.color.color_balance);
+        }
+        if has_hsl_color {
+            params = params.with_hsl_color(grading.color.hsl_color);
+        }
+        if has_local_detail {
+            params = params.with_local_detail(grading.tone.local_detail);
+        }
+        if has_grain_halation {
+            let mut gh = grading.effects.grain_halation;
+            if gh.seed == 0 {
+                gh.seed = rraw_color::pcg_hash(
+                    (base.width as u32)
+                        ^ ((base.height as u32) << 16)
+                        ^ base.as_shot_wb[0].to_bits(),
+                );
             }
-            if has_hsl_color {
-                params = params.with_hsl_color(grading.color.hsl_color);
-            }
-            if has_local_detail {
-                params = params.with_local_detail(grading.tone.local_detail);
-            }
-            if has_curves {
-                let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
-                params = params.with_tone_curves(lut);
-            }
-            if let Some(clut) = &grading.custom_clut {
-                params = params.with_clut_3d_arc(Arc::clone(&clut.lut), clut.strength);
-            }
-            Some(params)
-        } else {
-            None
-        };
+            params = params.with_grain_halation(gh);
+        }
+        if has_curves {
+            let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
+            params = params.with_tone_curves(lut);
+        }
+        if let Some(clut) = &grading.custom_clut {
+            params = params.with_clut_3d_arc(Arc::clone(&clut.lut), clut.strength);
+        }
+        Some(params)
+    } else {
+        None
+    };
     t_s5.finish_and_record(&mut timing);
 
     let t_s6 = StageTimer::start(
@@ -723,7 +740,8 @@ fn finalize_post_drt_display(
     let inv_w = 1.0 / preview_w.max(1) as f32;
     let inv_h = 1.0 / preview_h.max(1) as f32;
 
-    let has_cv = grading.effects.creative_vignette_amount.abs() > 0.1;
+    let has_cv =
+        grading.effects.vignette_enabled && grading.effects.creative_vignette_amount.abs() > 0.1;
     let cv_amt = grading.effects.creative_vignette_amount / 100.0;
     let cv_mid = (grading.effects.creative_vignette_midpoint / 100.0).clamp(0.05, 0.95);
     let cv_feather = (grading.effects.creative_vignette_feather / 100.0).clamp(0.05, 0.95);
