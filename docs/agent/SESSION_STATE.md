@@ -4,8 +4,19 @@
 
 ## Current Status
 
-- **Active Release Baseline**: `v0.5.0` + Daily-Driver Feature Expansion (local commits ahead of `origin/main`)
-- **Last Verified Baseline**: **737 tests passing across 104 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), `cargo deny check` clean (`deny.toml`), SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Active Release Baseline**: `v0.5.0` + P1/P2 Feature Expansion (local commits ahead of `origin/main`)
+- **Last Verified Baseline**: **803 tests passing across 116 test suites** (verified on `cargo test --workspace`), 0 clippy errors and 0 warnings (`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings`, with `too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`** (only `rraw-coreml` uses `#![deny(unsafe_code)]` for `sysctlbyname`), `cargo deny check` clean (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions workflows, Criterion microbenchmarks (`rraw-core`, `rraw-color`, `rraw-decode`), standalone `fuzz/` crate with 5 `cargo-fuzz` targets, multi-OS CI (`ci-macos` + `ci-linux`), weekly/PR `cargo audit` security workflow, and baseline ADRs in `docs/adr/`.
+- **Recent P1/P2 Feature & Modularization Commits (`5856fb7`..`f713ce7`)**:
+  - `f713ce7` — `feat(tether,app,i18n): add watched-folder and USB/PTP live tethering`
+  - `06aa14e` — `feat(export-ui,i18n): add PNG watermark picker and watermark translations`
+  - `7d9c1ee` — `feat(export,cli,app): add export presets, watermarks, and headless batch CLI`
+  - `63a6566` — `feat(storage,decode,app): add multi-criteria photo filtering and Smart Collections`
+  - `22b6a8a` — `feat(color,gpu,export,decode,app): add HDR bracketing merge, panorama stitching, and 32-bit linear ACEScg DNG export`
+  - `ee6de3f` — `feat(ai,storage,gpu,app): add AI contextual inpainting and multi-image sensor dust detection/sync`
+  - `fff908e` — `feat(color,gpu,app): add ACEScg film grain, halation, and bloom with dedicated Effects tab`
+  - `e3d2bb7` — `feat(app): auto-enable mask overlay on creation and hide redundant Portrait button`
+  - `8e31d14` — `feat(ai,gpu,app): add granular AI person regions, interactive lasso/SAM masking, and bounded raster proxies`
+  - `5856fb7` — `refactor(decode,app): modularize oversized decoders and UI panels, drop 120Hz Vec clones`
 - **Recent Feature & Modularization Commits (`b0a4648`..`ba0796c` + anti-monolith splits)**:
   - `ba0796c` — `feat(masks): add boolean mask blend modes (add, subtract, intersect)`
   - `45eaa81` — `feat(viewport): add synchronized 2-up and 4-up compare culling view`

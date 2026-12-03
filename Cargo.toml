@@ -28,6 +28,7 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 unimplemented = "deny"
+too_many_arguments = "deny"
 
 [workspace.dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }

@@ -28,7 +28,7 @@ pub use timelapse::{
 };
 pub use watermark::{
     apply_watermark_rgb16, apply_watermark_rgb8, composite_rgba_over_rgb16,
-    composite_rgba_over_rgb8, WatermarkAnchor, WatermarkSpec,
+    composite_rgba_over_rgb8, RgbTarget, RgbaOverlay, WatermarkAnchor, WatermarkSpec,
 };
 
 use rraw_color::DisplayTransform;

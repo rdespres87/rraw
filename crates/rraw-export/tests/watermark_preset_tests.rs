@@ -6,21 +6,46 @@ use std::path::Path;
 use rraw_export::watermark::image::validate_confined_path;
 use rraw_export::{
     apply_watermark_rgb8, composite_rgba_over_rgb16, composite_rgba_over_rgb8, ExportError,
-    ExportFormat, ExportPreset, ExportProfile, WatermarkAnchor, WatermarkSpec,
+    ExportFormat, ExportPreset, ExportProfile, RgbTarget, RgbaOverlay, WatermarkAnchor,
+    WatermarkSpec,
 };
 
 #[test]
 fn golden_alpha_compositing_rgb8_and_rgb16() -> Result<(), Box<dyn Error>> {
     let mut buf8 = vec![100_u8; 4 * 4 * 3];
     let overlay8 = [200_u8, 0, 100, 255].repeat(4);
-    composite_rgba_over_rgb8(&mut buf8, 4, 4, &overlay8, 2, 2, (1, 1), 0.5)?;
+    let mut target8 = RgbTarget {
+        pixels: &mut buf8,
+        width: 4,
+        height: 4,
+    };
+    let ov8 = RgbaOverlay {
+        pixels: &overlay8,
+        width: 2,
+        height: 2,
+        origin: (1, 1),
+        opacity: 0.5,
+    };
+    composite_rgba_over_rgb8(&mut target8, &ov8)?;
     let idx = (4 + 1) * 3;
     assert_eq!(&buf8[idx..idx + 3], &[150, 50, 100]);
     assert_eq!(&buf8[0..3], &[100, 100, 100]);
 
     let mut buf16 = vec![20000_u16; 4 * 4 * 3];
     let overlay16 = [255_u8, 0, 0, 255].repeat(4);
-    composite_rgba_over_rgb16(&mut buf16, 4, 4, &overlay16, 2, 2, (1, 1), 0.5)?;
+    let mut target16 = RgbTarget {
+        pixels: &mut buf16,
+        width: 4,
+        height: 4,
+    };
+    let ov16 = RgbaOverlay {
+        pixels: &overlay16,
+        width: 2,
+        height: 2,
+        origin: (1, 1),
+        opacity: 0.5,
+    };
+    composite_rgba_over_rgb16(&mut target16, &ov16)?;
     let idx16 = (4 + 1) * 3;
     assert!((buf16[idx16] as f64 - 42768.0).abs() <= 2.0);
     assert_eq!(buf16[idx16 + 1], 10000);

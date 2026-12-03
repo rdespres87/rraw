@@ -2,9 +2,9 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for P1/P2 Feature Roadmap** (following completion of daily-driver workflow features `b0a4648`..`ba0796c` and modularization of `dam`, `masks`, and `chrome`):
-  - **Verified Baseline**: **737 tests passing across 104 suites**, 0 clippy warnings, **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
-  - **Next Planned Work**: Granular AI Masking (`rraw-coreml` / `rraw-ai`), ACEScg Film Grain & Halation/Bloom (`rraw-color` / `rraw-gpu`), AI Inpainting & Auto Sensor Dust Sync, Linear ACEScg HDR Merge & DNG Panorama Stitch, Multi-Criteria DAM Filtering & Smart Collections, Advanced Export Watermark/Presets & Batch CLI, and Pure-Rust Tethering (`nusb` + watched folder).
+- **Ready for Pure-Rust USB/PTP Capture & Control Commands** (following completion of P1 & P2 features `5856fb7`..`f713ce7` and post-P2 drift remediation):
+  - **Verified Baseline**: **803 tests passing across 116 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
+  - **Next Planned Work**: Implement pure-Rust USB/PTP bulk & interrupt endpoints on top of `nusb` and `PtpTransport` in `rraw-storage/src/tether/ptp.rs` (OpenSession, GetDeviceInfo, InitiateCapture, GetObjectInfo, GetObject, property read/write — zero C/C++ FFI).
 
 ---
 

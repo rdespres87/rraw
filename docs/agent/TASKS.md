@@ -403,3 +403,15 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **Synchronized 2-Up / 4-Up Compare Culling View (`45eaa81`, `rraw-app`)**: Added isolated `CompareViewportState`, synchronized pan/zoom with realignment, focus peaking toggle, and persistent compare slots.
 - [x] **Boolean Mask Blend Modes (`ba0796c`, `rraw-core`, `rraw-gpu`, `rraw-app`)**: Added `MaskBlendOp { Add, Subtract, Intersect }` in Stage 6 WGSL + CPU with compact UI selector (`737` workspace tests passing).
 - [x] **Anti-Monolith Module Splits & Agent Docs Sync (`rraw-storage`, `rraw-app`, `docs/agent/*`)**: Split `dam.rs`, `ui/sections/masks.rs`, and `ui/chrome.rs` into focused submodules under 450 LOC and synced `SESSION_STATE.md`, `TASKS.md`, and `HANDOFF.md`.
+
+---
+
+## P1 & P2 Feature Expansion (Complete)
+- [x] **Granular AI Person Regions & Interactive Lasso/SAM Masking (`8e31d14`, `e3d2bb7`)**: `PersonRegion { Face, Skin, Eyes, Hair, Clothing }`, click/lasso SAM selection, bounded raster proxies, `masks/person_lasso.rs`.
+- [x] **ACEScg Film Grain, Halation & Bloom (`fff908e`)**: `GrainHalationParams`, Stage 5 WGSL kernels + CPU parity, dedicated Effects tab (`ui/sections/effects.rs`).
+- [x] **AI Contextual Inpainting & Sensor Dust Detection/Sync (`ee6de3f`)**: `PatchMode::AiInpaint`, parallel dust detector, `.rraw/cache.db` `dust_spots` table, multi-photo sync.
+- [x] **RAW HDR Bracketing Merge & Linear ACEScg DNG Panorama (`22b6a8a`)**: `hdr_merge.wgsl`, `pano_stitch.wgsl`, 32-bit linear ACEScg DNG export with EDR/Gain Map compatibility.
+- [x] **Multi-Criteria DAM Filtering & Smart Collections (`63a6566`)**: Parameterized SQLite queries, `smart_collections` table, fixed `320.0 px` Explorer filter bar.
+- [x] **Export Presets, Watermarks & Headless Batch CLI (`7d9c1ee`, `06aa14e`)**: `ExportPreset`, confined text/PNG watermark compositing, `rraw-cli batch`.
+- [x] **Watched-Folder & USB/PTP Tethering Foundation (`f713ce7`)**: `notify` watched-folder ingestion + `nusb` PTP camera scan, bounded(64) channel, non-blocking 120 Hz auto-switch, persistent UI state (`803` tests / `116` suites).
+- [ ] **Pure-Rust USB/PTP Capture & Control Commands (`rraw-storage`, `rraw-app`)**: Bulk/interrupt PTP session transport on top of `nusb` + `PtpTransport` (shutter release, object polling/download, camera property control without C/C++ FFI).

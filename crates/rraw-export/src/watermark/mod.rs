@@ -105,88 +105,114 @@ fn validate_composite_buffers(
     Ok(())
 }
 
-/// Composites an RGBA8 overlay onto an RGB8 destination buffer using Porter-Duff source-over.
-#[allow(clippy::too_many_arguments)]
-pub fn composite_rgba_over_rgb8(
-    dst: &mut [u8],
-    img_w: u32,
-    img_h: u32,
-    overlay: &[u8],
-    ov_w: u32,
-    ov_h: u32,
-    origin: (u32, u32),
-    opacity: f32,
+/// Mutable RGB target buffer and dimensions for watermark compositing.
+pub struct RgbTarget<'a, T> {
+    pub pixels: &'a mut [T],
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Immutable RGBA8 overlay buffer with placement and opacity.
+pub struct RgbaOverlay<'a> {
+    pub pixels: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    pub origin: (u32, u32),
+    pub opacity: f32,
+}
+
+trait ChannelSample: Copy {
+    const OVERLAY_SCALE: f32;
+    fn to_f32(self) -> f32;
+    fn from_f32(value: f32) -> Self;
+}
+
+impl ChannelSample for u8 {
+    const OVERLAY_SCALE: f32 = 1.0;
+
+    #[inline]
+    fn to_f32(self) -> f32 {
+        self as f32
+    }
+
+    #[inline]
+    fn from_f32(value: f32) -> Self {
+        value.round().clamp(0.0, 255.0) as u8
+    }
+}
+
+impl ChannelSample for u16 {
+    const OVERLAY_SCALE: f32 = 65535.0 / 255.0;
+
+    #[inline]
+    fn to_f32(self) -> f32 {
+        self as f32
+    }
+
+    #[inline]
+    fn from_f32(value: f32) -> Self {
+        value.round().clamp(0.0, 65535.0) as u16
+    }
+}
+
+fn composite_rgba_over_rgb<C: ChannelSample>(
+    target: &mut RgbTarget<'_, C>,
+    overlay: &RgbaOverlay<'_>,
 ) -> Result<(), ExportError> {
-    validate_composite_buffers(dst.len(), img_w, img_h, overlay.len(), ov_w, ov_h)?;
-    if ov_w == 0 || ov_h == 0 {
+    validate_composite_buffers(
+        target.pixels.len(),
+        target.width,
+        target.height,
+        overlay.pixels.len(),
+        overlay.width,
+        overlay.height,
+    )?;
+    if overlay.width == 0 || overlay.height == 0 {
         return Ok(());
     }
-    let alpha_scale = opacity.clamp(0.0, 1.0);
-    let (ox, oy) = origin;
-    for y in 0..ov_h {
-        let dy = oy + y;
-        if dy >= img_h {
+    let alpha_scale = overlay.opacity.clamp(0.0, 1.0);
+    let (ox, oy) = overlay.origin;
+    let img_w = target.width as usize;
+    let ov_w = overlay.width as usize;
+
+    for y in 0..overlay.height {
+        let Some(dy) = oy.checked_add(y).filter(|&dy| dy < target.height) else {
             break;
-        }
-        for x in 0..ov_w {
-            let dx = ox + x;
-            if dx >= img_w {
+        };
+        let o_row = (y as usize).saturating_mul(ov_w);
+        let d_row = (dy as usize).saturating_mul(img_w);
+        for x in 0..overlay.width {
+            let Some(dx) = ox.checked_add(x).filter(|&dx| dx < target.width) else {
                 break;
-            }
-            let oi = ((y as usize) * ov_w as usize + x as usize) * 4;
-            let di = ((dy as usize) * img_w as usize + dx as usize) * 3;
-            let a = (overlay[oi + 3] as f32 / 255.0) * alpha_scale;
+            };
+            let oi = o_row.saturating_add(x as usize).saturating_mul(4);
+            let di = d_row.saturating_add(dx as usize).saturating_mul(3);
+            let a = (overlay.pixels[oi + 3] as f32 / 255.0) * alpha_scale;
             let inv = 1.0 - a;
             for c in 0..3 {
-                let d = dst[di + c] as f32;
-                let o = overlay[oi + c] as f32;
-                dst[di + c] = (d * inv + o * a).round().clamp(0.0, 255.0) as u8;
+                let d = target.pixels[di + c].to_f32();
+                let o = (overlay.pixels[oi + c] as f32) * C::OVERLAY_SCALE;
+                target.pixels[di + c] = C::from_f32(d * inv + o * a);
             }
         }
     }
     Ok(())
 }
 
-/// Composites an RGBA8 overlay onto an RGB16 destination buffer using Porter-Duff source-over.
-#[allow(clippy::too_many_arguments)]
-pub fn composite_rgba_over_rgb16(
-    dst: &mut [u16],
-    img_w: u32,
-    img_h: u32,
-    overlay: &[u8],
-    ov_w: u32,
-    ov_h: u32,
-    origin: (u32, u32),
-    opacity: f32,
+/// Composites an RGBA8 overlay onto an RGB8 destination buffer using Porter-Duff source-over.
+pub fn composite_rgba_over_rgb8(
+    target: &mut RgbTarget<'_, u8>,
+    overlay: &RgbaOverlay<'_>,
 ) -> Result<(), ExportError> {
-    validate_composite_buffers(dst.len(), img_w, img_h, overlay.len(), ov_w, ov_h)?;
-    if ov_w == 0 || ov_h == 0 {
-        return Ok(());
-    }
-    let alpha_scale = opacity.clamp(0.0, 1.0);
-    let (ox, oy) = origin;
-    for y in 0..ov_h {
-        let dy = oy + y;
-        if dy >= img_h {
-            break;
-        }
-        for x in 0..ov_w {
-            let dx = ox + x;
-            if dx >= img_w {
-                break;
-            }
-            let oi = ((y as usize) * ov_w as usize + x as usize) * 4;
-            let di = ((dy as usize) * img_w as usize + dx as usize) * 3;
-            let a = (overlay[oi + 3] as f32 / 255.0) * alpha_scale;
-            let inv = 1.0 - a;
-            for c in 0..3 {
-                let d = dst[di + c] as f32;
-                let o = (overlay[oi + c] as f32) * (65535.0 / 255.0);
-                dst[di + c] = (d * inv + o * a).round().clamp(0.0, 65535.0) as u16;
-            }
-        }
-    }
-    Ok(())
+    composite_rgba_over_rgb(target, overlay)
+}
+
+/// Composites an RGBA8 overlay onto an RGB16 destination buffer using Porter-Duff source-over.
+pub fn composite_rgba_over_rgb16(
+    target: &mut RgbTarget<'_, u16>,
+    overlay: &RgbaOverlay<'_>,
+) -> Result<(), ExportError> {
+    composite_rgba_over_rgb(target, overlay)
 }
 
 struct PreparedOverlay {
@@ -254,9 +280,19 @@ pub fn apply_watermark_rgb8(
 ) -> Result<(), ExportError> {
     let ov = prepare_watermark_overlay(img_w, spec, allowed_root)?;
     let origin = compute_anchor_origin(img_w, img_h, ov.width, ov.height, ov.anchor, ov.margin_px);
-    composite_rgba_over_rgb8(
-        dst, img_w, img_h, &ov.rgba, ov.width, ov.height, origin, ov.opacity,
-    )
+    let mut target = RgbTarget {
+        pixels: dst,
+        width: img_w,
+        height: img_h,
+    };
+    let overlay = RgbaOverlay {
+        pixels: &ov.rgba,
+        width: ov.width,
+        height: ov.height,
+        origin,
+        opacity: ov.opacity,
+    };
+    composite_rgba_over_rgb8(&mut target, &overlay)
 }
 
 /// Applies a watermark specification to an RGB16 image buffer.
@@ -269,7 +305,17 @@ pub fn apply_watermark_rgb16(
 ) -> Result<(), ExportError> {
     let ov = prepare_watermark_overlay(img_w, spec, allowed_root)?;
     let origin = compute_anchor_origin(img_w, img_h, ov.width, ov.height, ov.anchor, ov.margin_px);
-    composite_rgba_over_rgb16(
-        dst, img_w, img_h, &ov.rgba, ov.width, ov.height, origin, ov.opacity,
-    )
+    let mut target = RgbTarget {
+        pixels: dst,
+        width: img_w,
+        height: img_h,
+    };
+    let overlay = RgbaOverlay {
+        pixels: &ov.rgba,
+        width: ov.width,
+        height: ov.height,
+        origin,
+        opacity: ov.opacity,
+    };
+    composite_rgba_over_rgb16(&mut target, &overlay)
 }
