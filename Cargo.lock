@@ -4009,10 +4009,14 @@ name = "rraw-cli"
 version = "0.5.0"
 dependencies = [
  "clap",
+ "image",
  "png 0.17.16",
+ "rayon",
  "rraw-color",
  "rraw-core",
  "rraw-decode",
+ "rraw-export",
+ "serde_json",
 ]
 
 [[package]]
@@ -4074,6 +4078,8 @@ dependencies = [
  "rraw-core",
  "rraw-decode",
  "rraw-gpu",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "zune-core",
  "zune-jpegxl",

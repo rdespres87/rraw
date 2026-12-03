@@ -69,6 +69,14 @@ pub struct ExportBatchConfig {
     pub target_mode: ExportTargetMode,
     /// Timelapse sequence configuration.
     pub timelapse: TimelapseExportConfig,
+    /// Whether a text watermark is applied to exported images.
+    pub watermark_enabled: bool,
+    /// Text rendered as watermark when `watermark_enabled` is true.
+    pub watermark_text: String,
+    /// Watermark opacity in `[0.0, 1.0]`.
+    pub watermark_opacity: f32,
+    /// Watermark anchor position.
+    pub watermark_anchor: rraw_export::WatermarkAnchor,
 }
 
 impl Default for ExportBatchConfig {
@@ -88,6 +96,94 @@ impl Default for ExportBatchConfig {
             batch_selection: false,
             target_mode: ExportTargetMode::CurrentPhoto,
             timelapse: TimelapseExportConfig::default(),
+            watermark_enabled: false,
+            watermark_text: "RRAW".to_string(),
+            watermark_opacity: 0.4,
+            watermark_anchor: rraw_export::WatermarkAnchor::BottomRight,
+        }
+    }
+}
+
+impl ExportBatchConfig {
+    /// Returns the active `WatermarkSpec` if watermark is enabled and text is non-empty.
+    #[must_use]
+    pub fn active_watermark_spec(&self) -> Option<rraw_export::WatermarkSpec> {
+        if !self.watermark_enabled || self.watermark_text.trim().is_empty() {
+            return None;
+        }
+        Some(rraw_export::WatermarkSpec::Text {
+            text: self.watermark_text.clone(),
+            opacity: self.watermark_opacity.clamp(0.0, 1.0),
+            scale: 0.18,
+            anchor: self.watermark_anchor,
+            margin_px: 24,
+            color_rgb: [255, 255, 255],
+        })
+    }
+
+    /// Applies an `ExportPreset` to the current export configuration.
+    pub fn apply_preset(&mut self, preset: &rraw_export::ExportPreset) {
+        self.format = match preset.format {
+            rraw_export::ExportFormat::Jpeg | rraw_export::ExportFormat::Jpeg8Chroma444 => {
+                ExportFormatChoice::Jpeg
+            }
+            rraw_export::ExportFormat::Png8 => {
+                self.bit_depth = ExportBitDepth::Bits8;
+                ExportFormatChoice::Png
+            }
+            rraw_export::ExportFormat::Png16 => {
+                self.bit_depth = ExportBitDepth::Bits16;
+                ExportFormatChoice::Png
+            }
+            rraw_export::ExportFormat::Tiff8 => {
+                self.bit_depth = ExportBitDepth::Bits8;
+                ExportFormatChoice::Tiff
+            }
+            rraw_export::ExportFormat::Tiff16 => {
+                self.bit_depth = ExportBitDepth::Bits16;
+                ExportFormatChoice::Tiff
+            }
+            rraw_export::ExportFormat::Avif10 | rraw_export::ExportFormat::Avif12 => {
+                ExportFormatChoice::Avif
+            }
+            rraw_export::ExportFormat::JpegXl10 => {
+                self.bit_depth = ExportBitDepth::Bits8;
+                ExportFormatChoice::Jxl
+            }
+            rraw_export::ExportFormat::JpegXl16 => {
+                self.bit_depth = ExportBitDepth::Bits16;
+                ExportFormatChoice::Jxl
+            }
+        };
+        self.jpeg_quality = preset.jpeg_quality;
+        if let Some(edge) = preset.max_long_edge_px {
+            self.scale_mode = ExportScaleMode::CustomLongEdge(edge);
+            self.custom_long_edge_px = edge;
+        } else {
+            self.scale_mode = ExportScaleMode::Original;
+        }
+        match &preset.watermark {
+            Some(rraw_export::WatermarkSpec::Text {
+                text,
+                opacity,
+                anchor,
+                ..
+            }) => {
+                self.watermark_enabled = true;
+                self.watermark_text = text.clone();
+                self.watermark_opacity = *opacity;
+                self.watermark_anchor = *anchor;
+            }
+            Some(rraw_export::WatermarkSpec::Image {
+                opacity, anchor, ..
+            }) => {
+                self.watermark_enabled = true;
+                self.watermark_opacity = *opacity;
+                self.watermark_anchor = *anchor;
+            }
+            None => {
+                self.watermark_enabled = false;
+            }
         }
     }
 }

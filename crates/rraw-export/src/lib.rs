@@ -7,8 +7,10 @@ pub mod dng;
 pub mod error;
 pub mod iso21496;
 pub mod jxl;
+pub mod preset;
 pub mod resize;
 pub mod timelapse;
+pub mod watermark;
 
 pub use batch::{BatchExportJob, BatchExportQueue};
 pub use dng::{encode_linear_acescg_dng, write_linear_acescg_dng, LinearDngMetadata};
@@ -17,11 +19,16 @@ pub use iso21496::{
     GainMapCalculator, GainMapReconstructor, Iso21496Params, Iso21496TmapBox, Iso21496XmpPacket,
 };
 pub use jxl::{encode_jxl_rgb16, encode_jxl_rgb_u16, encode_jxl_rgb_u8};
+pub use preset::{ExportPreset, ExportProfile};
 pub use resize::{resize_rgb_bilinear, ExportResizeConfig};
 pub use timelapse::{
     compute_deflicker_ev_offsets, compute_frame_log_luminance, format_sequence_filename,
     interpolate_keyframes, write_timelapse_manifest, TimelapseDeflickerConfig, TimelapseFrameRate,
     TimelapseKeyframe,
+};
+pub use watermark::{
+    apply_watermark_rgb16, apply_watermark_rgb8, composite_rgba_over_rgb16,
+    composite_rgba_over_rgb8, WatermarkAnchor, WatermarkSpec,
 };
 
 use rraw_color::DisplayTransform;
@@ -29,7 +36,7 @@ use rraw_core::HeadroomSample;
 use rraw_gpu::RenderSurfaceState;
 
 /// Supported raster export output formats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExportFormat {
     Tiff16,
     Tiff8,

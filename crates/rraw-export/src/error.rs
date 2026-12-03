@@ -20,6 +20,12 @@ pub enum ExportError {
     #[error("Unsupported export format: {0}")]
     UnsupportedFormat(String),
 
+    #[error("Path traversal rejected: {0}")]
+    PathTraversal(String),
+
+    #[error("Invalid watermark configuration: {0}")]
+    InvalidWatermark(String),
+
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 }

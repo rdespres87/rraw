@@ -11,13 +11,14 @@ use crate::i18n::Key;
 use crate::state::{ExportBitDepth, ExportFormatChoice, ExportScaleMode};
 
 /// Configuration parameters for single image encoding and disk serialization.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ExportWriteConfig {
     pub format: ExportFormatChoice,
     pub jpeg_quality: u8,
     pub bit_depth: ExportBitDepth,
     pub scale_mode: ExportScaleMode,
     pub hdr_gain_map: bool,
+    pub watermark: Option<rraw_export::WatermarkSpec>,
 }
 
 impl RrawApp {

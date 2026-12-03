@@ -53,14 +53,26 @@ impl RrawApp {
             std::process::id()
         );
         let tmp_path = target_path.with_file_name(tmp_name);
-        let write_result = Self::write_exported_image_to_path(
-            config,
-            &tmp_path,
-            out_w,
-            out_h,
-            u8_bytes,
-            u16_samples,
-        );
+        let mut wm_u8: Option<Vec<u8>> = None;
+        let mut wm_u16: Option<Vec<u16>> = None;
+        if let Some(wm) = &config.watermark {
+            if !u8_bytes.is_empty() && u8_bytes.len() == out_w * out_h * 3 {
+                let mut buf = u8_bytes.to_vec();
+                rraw_export::apply_watermark_rgb8(&mut buf, out_w as u32, out_h as u32, wm, None)
+                    .map_err(|e| format!("Watermark error: {e}"))?;
+                wm_u8 = Some(buf);
+            } else if !u16_samples.is_empty() && u16_samples.len() == out_w * out_h * 3 {
+                let mut buf = u16_samples.to_vec();
+                rraw_export::apply_watermark_rgb16(&mut buf, out_w as u32, out_h as u32, wm, None)
+                    .map_err(|e| format!("Watermark error: {e}"))?;
+                wm_u16 = Some(buf);
+            }
+        }
+        let eff_u8 = wm_u8.as_deref().unwrap_or(u8_bytes);
+        let eff_u16 = wm_u16.as_deref().unwrap_or(u16_samples);
+
+        let write_result =
+            Self::write_exported_image_to_path(&config, &tmp_path, out_w, out_h, eff_u8, eff_u16);
         if let Err(err) = write_result {
             let _ = std::fs::remove_file(&tmp_path);
             return Err(err);
@@ -82,7 +94,7 @@ impl RrawApp {
     }
 
     fn write_exported_image_to_path(
-        config: ExportWriteConfig,
+        config: &ExportWriteConfig,
         target_path: &Path,
         out_w: usize,
         out_h: usize,
@@ -408,6 +420,7 @@ impl RrawApp {
             bit_depth: self.export.config.bit_depth,
             scale_mode: self.export.config.scale_mode,
             hdr_gain_map: self.export.config.hdr_gain_map,
+            watermark: self.export.config.active_watermark_spec(),
         };
         let tx = self.workers.export_sender.clone();
         let cancel = self.workers.reset_export_cancel();
@@ -558,7 +571,7 @@ impl RrawApp {
 
                 match Self::execute_single_export_task(
                     item,
-                    export_config,
+                    export_config.clone(),
                     idx,
                     total,
                     &tx,

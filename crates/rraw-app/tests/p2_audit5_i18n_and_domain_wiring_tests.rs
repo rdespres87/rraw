@@ -226,6 +226,7 @@ fn test_p2_2_iso21496_hdr_gain_map_export_wiring() -> Result<(), Box<dyn Error>>
         bit_depth: ExportBitDepth::Bits16,
         scale_mode: ExportScaleMode::Original,
         hdr_gain_map: true,
+        watermark: None,
     };
 
     RrawApp::write_exported_image_static(
@@ -295,6 +296,7 @@ fn test_rraw_app_export_runner_writes_jxl_8bit_and_16bit() -> Result<(), Box<dyn
             bit_depth,
             scale_mode: ExportScaleMode::Original,
             hdr_gain_map: false,
+            watermark: None,
         };
         RrawApp::write_exported_image_static(
             config,

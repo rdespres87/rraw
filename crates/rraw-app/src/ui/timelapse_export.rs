@@ -50,6 +50,7 @@ impl RrawApp {
             bit_depth: self.export.config.bit_depth,
             scale_mode: self.export.config.scale_mode,
             hdr_gain_map: self.export.config.hdr_gain_map,
+            watermark: self.export.config.active_watermark_spec(),
         };
         let keyframe_ramping = self.export.config.timelapse.keyframe_ramping;
         let deflicker_cfg = self.export.config.timelapse.deflicker;
@@ -320,7 +321,7 @@ impl RrawApp {
             let target_path = target.final_dest.join(seq_filename);
 
             if let Err(e) = Self::write_exported_image_static(
-                export_config,
+                export_config.clone(),
                 &target_path,
                 out_w,
                 out_h,

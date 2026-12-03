@@ -15,6 +15,15 @@ impl RrawApp {
 
         ui.separator();
         ui.heading(t(Key::ExportFormatHeading));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Preset:");
+            for preset in rraw_export::ExportPreset::builtin_presets() {
+                if ui.button(preset.name.to_uppercase()).clicked() {
+                    self.export.config.apply_preset(&preset);
+                }
+            }
+        });
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.selectable_value(
                 &mut self.export.config.format,
@@ -86,6 +95,40 @@ impl RrawApp {
             crate::i18n::export_hdr_gain_map_checkbox_label(lang),
         )
         .on_hover_text(crate::i18n::export_hdr_gain_map_checkbox_tooltip(lang));
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.export.config.watermark_enabled, "Watermark");
+            if self.export.config.watermark_enabled {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.export.config.watermark_text)
+                        .desired_width(120.0)
+                        .hint_text("© RRAW"),
+                );
+                ui.add(
+                    egui::Slider::new(&mut self.export.config.watermark_opacity, 0.05..=1.0)
+                        .show_value(false),
+                );
+                egui::ComboBox::from_id_salt("export_wm_anchor")
+                    .selected_text(format!("{:?}", self.export.config.watermark_anchor))
+                    .width(96.0)
+                    .show_ui(ui, |ui| {
+                        for anchor in [
+                            rraw_export::WatermarkAnchor::BottomRight,
+                            rraw_export::WatermarkAnchor::BottomLeft,
+                            rraw_export::WatermarkAnchor::TopRight,
+                            rraw_export::WatermarkAnchor::TopLeft,
+                            rraw_export::WatermarkAnchor::Center,
+                        ] {
+                            ui.selectable_value(
+                                &mut self.export.config.watermark_anchor,
+                                anchor,
+                                format!("{anchor:?}"),
+                            );
+                        }
+                    });
+            }
+        });
     }
 
     fn render_lossy_quality_slider(&mut self, ui: &mut egui::Ui, lang: Language) {

@@ -2,9 +2,11 @@
 
 //! Command-line reference runner, optical inspector, and golden test tool for Rraw.
 
+mod batch;
+
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use rraw_color::pipeline::{CpuReferencePipeline, CpuRgbImage};
 use rraw_core::{
     BayerOrigin, CfaPattern, ExecutionBackend, PipelineStageId, PipelineTiming, Recipe,
@@ -12,14 +14,23 @@ use rraw_core::{
 };
 use rraw_decode::{DecodeError, PureRustRawDecoder, RawDecoder};
 
+#[derive(Subcommand, Debug)]
+enum CliCommand {
+    /// Headless parallel batch RAW export using presets and optional watermarks.
+    Batch(batch::BatchArgs),
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "rraw-cli",
     version = rraw_core::build_info::VERSION,
     long_version = rraw_core::build_info::LONG_VERSION,
-    about = "Pure-Rust command-line RAW photographic processor and reference pipeline"
+    about = "Pure-Rust command-line RAW photographic processor and reference pipeline",
+    args_conflicts_with_subcommands = true
 )]
 struct CliArgs {
+    #[command(subcommand)]
+    command: Option<CliCommand>,
     /// Input camera RAW file path (e.g. .dng, .arw, .nef, .cr2, .cr3).
     #[arg(short, long)]
     input: Option<PathBuf>,
@@ -82,6 +93,17 @@ fn run_synthetic_golden_ramp(headroom: f32) -> Result<CpuRgbImage, DecodeError> 
 
 fn run() -> Result<(), DecodeError> {
     let args = CliArgs::parse();
+
+    if let Some(CliCommand::Batch(batch_args)) = &args.command {
+        let start = std::time::Instant::now();
+        let count = batch::run_batch(batch_args).map_err(DecodeError::MalformedMetadata)?;
+        println!(
+            "Batch export complete: processed {count} file(s) with preset '{}' in {} ms.",
+            batch_args.preset,
+            start.elapsed().as_millis()
+        );
+        return Ok(());
+    }
 
     if args.synthetic_ramp {
         println!("Running synthetic Bayer golden luminance ramp (128x128)...");

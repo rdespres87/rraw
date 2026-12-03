@@ -10,8 +10,12 @@ description = "Command-line reference runner, optical inspector, and golden test
 rraw-core.workspace = true
 rraw-decode.workspace = true
 rraw-color.workspace = true
+rraw-export.workspace = true
 clap.workspace = true
+image.workspace = true
 png.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
