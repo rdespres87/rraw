@@ -211,6 +211,42 @@ impl<'a> PreparedGradingFrame<'a> {
                             color[c] = color[c] * (1.0 - w) + (src_rgb[c] * gain) * w;
                         }
                     }
+                    rraw_core::SpotMode::AiInpaint => {
+                        let r_ring = (spot.radius * 1.25).min(0.49);
+                        let mut fill = [0.0_f32; 3];
+                        let mut wsum = 0.0_f32;
+                        for k in 0..16 {
+                            let ang = (k as f32 / 16.0) * std::f32::consts::TAU;
+                            let rx = ang.cos() * r_ring;
+                            let ry = ang.sin() * r_ring;
+                            let ring_uv = [
+                                (spot.target_uv[0] + rx / aspect).clamp(0.0, 1.0),
+                                (spot.target_uv[1] + ry).clamp(0.0, 1.0),
+                            ];
+                            let d = (dx - rx).hypot(dy - ry).max(1e-5);
+                            let iw = 1.0 / (d * d);
+                            wsum += iw;
+                            let r_rgb = self.sample_pre_stage5_bilinear_uv(ring_uv);
+                            for c in 0..3 {
+                                fill[c] += r_rgb[c] * iw;
+                            }
+                        }
+                        if wsum > 1e-8 {
+                            for fill_c in &mut fill {
+                                *fill_c /= wsum;
+                            }
+                        }
+                        let w_cos = if dist <= r_inner {
+                            1.0
+                        } else {
+                            let t_cos = ((dist - r_inner) / (spot.radius - r_inner).max(1e-5))
+                                .clamp(0.0, 1.0);
+                            (t_cos * std::f32::consts::FRAC_PI_2).cos().powi(2)
+                        };
+                        for c in 0..3 {
+                            color[c] = color[c] * (1.0 - w_cos) + fill[c] * w_cos;
+                        }
+                    }
                 }
             }
         }

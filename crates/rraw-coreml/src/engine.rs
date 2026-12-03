@@ -224,6 +224,21 @@ impl CoreMlEngine {
         let segmenter = CoreMlSamSegmenter::new();
         segmenter.segment_prompts(rgb, width, height, prompts, lasso_points, token)
     }
+
+    /// Executes contextual AI inpainting on a `504x504` patch with `cos^2` feathering.
+    pub fn run_contextual_inpaint(
+        &self,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+        spot: &rraw_core::SpotPatch,
+        token: rraw_core::Stage0Token,
+        is_cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Vec<[f32; 3]>, AiError> {
+        use rraw_ai::{ContextualInpainter, CoreMlContextualInpainter};
+        let inpainter = CoreMlContextualInpainter::new();
+        inpainter.inpaint_patch(rgb, width, height, spot, token, is_cancelled)
+    }
 }
 
 #[cfg(target_os = "macos")]

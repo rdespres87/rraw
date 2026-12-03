@@ -85,6 +85,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
             if (s.mode == 1u) {
                 color = mix(color, src_rgb, w);
+            } else if (s.mode == 2u) {
+                let r_ring = min(s.radius * 1.25, 0.49);
+                var fill = vec3<f32>(0.0);
+                var wsum = 0.0;
+                for (var k = 0u; k < 16u; k++) {
+                    let ang = f32(k) * 0.39269908169872414;
+                    let rx = cos(ang) * r_ring;
+                    let ry = sin(ang) * r_ring;
+                    let ring_uv = clamp(vec2<f32>(s.target_u + rx / aspect, s.target_v + ry), vec2<f32>(0.0), vec2<f32>(1.0));
+                    let d = max(length(vec2<f32>(dx - rx, dy - ry)), 1e-5);
+                    let iw = 1.0 / (d * d);
+                    wsum += iw;
+                    fill += sample_bilinear(ring_uv) * iw;
+                }
+                if (wsum > 1e-8) {
+                    fill /= wsum;
+                }
+                var w_cos = w;
+                if (dist > r_inner) {
+                    let t_cos = clamp((dist - r_inner) / max(s.radius - r_inner, 1e-5), 0.0, 1.0);
+                    let c = cos(t_cos * 1.5707963267948966);
+                    w_cos = c * c;
+                }
+                color = mix(color, fill, w_cos);
             } else {
                 let r_ring = min(s.radius * 1.15, 0.49);
                 var tgt_sum = vec3<f32>(0.0);

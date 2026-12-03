@@ -7,6 +7,7 @@ authors.workspace = true
 description = "CoreML / ANE 504x504 tiled CFA denoiser with FP16 conditioning and epoch cancellation"
 
 [dependencies]
+rayon.workspace = true
 rraw-core.workspace = true
 
 [lints]

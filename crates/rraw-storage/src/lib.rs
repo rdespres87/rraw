@@ -12,7 +12,9 @@ pub mod thumbnail;
 pub use cleanup::{
     execute_cleanup_plan, is_sidecar_unmodified, scan_cleanup_targets, CleanupPlan, CleanupScope,
 };
-pub use dam::{DamFilter, DamPhotoRecord, SqliteDamIndex, SyncAction};
+pub use dam::{
+    format_dust_series_key, DamFilter, DamPhotoRecord, DustSpotRecord, SqliteDamIndex, SyncAction,
+};
 pub use error::StorageError;
 pub use library_db::GlobalLibraryDb;
 pub use paths::{

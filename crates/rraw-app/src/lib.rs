@@ -5,6 +5,7 @@
 pub mod app;
 mod app_library;
 pub mod controllers;
+pub mod dust_sync;
 pub mod grading;
 pub mod i18n;
 pub mod mask_layers;

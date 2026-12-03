@@ -133,7 +133,12 @@ pub enum SpotMode {
     Heal,
     /// Clone: directly copies the source region onto the target location with feathered blending.
     Clone,
+    /// AI Inpaint: contextual fill on a 504x504 region with cos^2 edge feathering.
+    AiInpaint,
 }
+
+/// Alias matching domain terminology for spot patch blending modes.
+pub type PatchMode = SpotMode;
 
 /// Non-destructive spot removal patch evaluated post-warp / pre-Stage-5.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

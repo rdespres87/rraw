@@ -3972,6 +3972,7 @@ dependencies = [
 name = "rraw-ai"
 version = "0.5.0"
 dependencies = [
+ "rayon",
  "rraw-core",
 ]
 

@@ -2,8 +2,11 @@
 
 //! SQLite DAM metadata indexing, session caching, and multi-criteria querying.
 
+mod dust;
 mod indexing;
 mod query;
+
+pub use dust::{format_dust_series_key, DustSpotRecord};
 
 use crate::error::StorageError;
 use rraw_core::{ColorLabel, PickStatus};
@@ -229,7 +232,16 @@ impl SqliteDamIndex {
                 CREATE INDEX IF NOT EXISTS idx_photos_pick ON photos(pick_status);
                 CREATE INDEX IF NOT EXISTS idx_photos_camera ON photos(camera_model);
                 CREATE INDEX IF NOT EXISTS idx_photos_updated_at ON photos(updated_at);
-                CREATE INDEX IF NOT EXISTS idx_keywords_kw ON keywords(keyword);",
+                CREATE INDEX IF NOT EXISTS idx_keywords_kw ON keywords(keyword);
+                CREATE TABLE IF NOT EXISTS dust_spots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    series_key TEXT NOT NULL,
+                    x REAL NOT NULL,
+                    y REAL NOT NULL,
+                    radius REAL NOT NULL,
+                    confidence REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_dust_spots_series ON dust_spots(series_key);",
             )
             .map_err(|e| StorageError::Database(format!("Failed to init schema: {e}")))?;
 

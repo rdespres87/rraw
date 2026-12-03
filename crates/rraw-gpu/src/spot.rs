@@ -145,6 +145,7 @@ impl SpotPipeline {
                 mode: match s.mode {
                     SpotMode::Heal => 0,
                     SpotMode::Clone => 1,
+                    SpotMode::AiInpaint => 2,
                 },
                 _pad: 0,
             })

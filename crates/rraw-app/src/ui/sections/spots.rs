@@ -89,6 +89,15 @@ pub fn render(ui: &mut egui::Ui, ctx: &mut SpotUiContext<'_>) -> SectionOutput {
                     out.needs_preview_update = true;
                     out.save_sidecar = true;
                 }
+                if ui
+                    .selectable_label(spot.mode == SpotMode::AiInpaint, t(Key::SpotsModeAiInpaint))
+                    .clicked()
+                {
+                    spot.mode = SpotMode::AiInpaint;
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    out.save_sidecar = true;
+                }
 
                 if ui.button("🗑").clicked() {
                     remove_idx = Some(i);
