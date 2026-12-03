@@ -50,6 +50,8 @@ pub struct RrawApp {
     pub library: LibraryController,
     /// Batch export, modal dialogs and timelapse sequence controller.
     pub export: ExportBatchController,
+    /// Live tethering (watched folder & USB/PTP) controller.
+    pub tether: TetherController,
     /// Background worker threads and asynchronous channels controller.
     pub workers: BackgroundWorkers,
     /// Lazily initialized live WGPU interactive preview engine with automatic CPU fallback.
@@ -167,6 +169,15 @@ impl RrawApp {
             *dst = src.as_ref().filter(|p| p.is_file()).cloned();
         }
 
+        let mut tether = TetherController::default();
+        tether.watch_dir = layout_config
+            .explorer
+            .tether_watch_dir
+            .as_ref()
+            .filter(|p| p.is_dir())
+            .cloned();
+        tether.auto_switch = layout_config.explorer.tether_auto_switch;
+
         let mut app = Self {
             headroom_provider,
             layout_config,
@@ -182,6 +193,7 @@ impl RrawApp {
             compare,
             library,
             export: ExportBatchController::new(),
+            tether,
             workers,
             gpu_engine: GpuPreviewEngine::new(),
             active_preview_backend: PreviewBackendKind::CpuRayon,
@@ -247,6 +259,7 @@ impl RrawApp {
             compare: crate::controllers::CompareViewportState::default(),
             library,
             export: ExportBatchController::new(),
+            tether: TetherController::default(),
             workers: BackgroundWorkers::new_headless(),
             gpu_engine: GpuPreviewEngine::new(),
             active_preview_backend: PreviewBackendKind::CpuRayon,
@@ -475,6 +488,7 @@ impl eframe::App for RrawApp {
         self.drain_dam_query_results();
 
         self.drain_export_results();
+        self.drain_tether_events(ui.ctx());
 
         if self.export.stats.is_exporting {
             ui.ctx().request_repaint();

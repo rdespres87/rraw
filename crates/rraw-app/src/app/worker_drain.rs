@@ -171,4 +171,91 @@ impl RrawApp {
             }
         }
     }
+
+    /// Drains up to 16 live tether capture events per frame without blocking the 120 Hz UI loop.
+    pub fn drain_tether_events(&mut self, ctx: &egui::Context) {
+        let mut latest_captured = None;
+        for _ in 0..16 {
+            let Ok(event) = self.tether.rx.try_recv() else {
+                break;
+            };
+            match event {
+                rraw_storage::tether::TetherEvent::Captured { path, .. } => {
+                    self.tether.captured_count += 1;
+                    self.tether.last_captured_name =
+                        path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+                    if !self.library.directory_entries.contains(&path) {
+                        self.library.directory_entries.push(path.clone());
+                    }
+                    self.request_thumbnail(path.clone());
+                    latest_captured = Some(path);
+                }
+                rraw_storage::tether::TetherEvent::CameraConnected { name } => {
+                    self.status_message = format!("Tether connected: {name}");
+                }
+                rraw_storage::tether::TetherEvent::CameraDisconnected => {
+                    self.status_message = "Tether disconnected".to_owned();
+                }
+                rraw_storage::tether::TetherEvent::BackpressureDropped { path } => {
+                    self.tether.last_error = Some(format!(
+                        "Tether queue full, skipped: {}",
+                        path.file_name().and_then(|n| n.to_str()).unwrap_or("file")
+                    ));
+                }
+                rraw_storage::tether::TetherEvent::Error(err) => {
+                    self.tether.last_error = Some(err);
+                }
+            }
+        }
+
+        if let Some(latest) = latest_captured {
+            if self.tether.auto_switch {
+                self.open_raw_file(&latest);
+            }
+            ctx.request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rraw_storage::tether::{send_with_backpressure, TetherEvent, TetherSource};
+
+    #[test]
+    fn drain_tether_events_ingests_capture_and_auto_switches() -> Result<(), std::io::Error> {
+        let mut app = RrawApp::new_headless();
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("rraw_drain_tether_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("tether_shot_001.arw");
+        std::fs::write(&path, b"fake raw")?;
+
+        assert!(send_with_backpressure(
+            &app.tether.tx,
+            TetherEvent::Captured {
+                path: path.clone(),
+                source: TetherSource::WatchedFolder,
+            },
+        ));
+
+        app.drain_tether_events(&ctx);
+
+        assert_eq!(app.tether.captured_count, 1);
+        assert_eq!(
+            app.tether.last_captured_name.as_deref(),
+            Some("tether_shot_001.arw")
+        );
+        assert!(app.library.directory_entries.contains(&path));
+        assert_eq!(
+            app.layout_config.explorer.last_open_photo.as_ref(),
+            Some(&path)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
 }

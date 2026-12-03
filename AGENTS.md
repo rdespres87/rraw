@@ -24,3 +24,4 @@ Before working on the codebase, review the domain-specific documentation:
 - **`unsafe` Isolation (`E0453` Compliant)**: 11 of 12 crates enforce `#![forbid(unsafe_code)]`. Only `rraw-coreml` uses targeted `#[allow(unsafe_code)]` with documented `// SAFETY:` comments.
 - **Pure-Rust Parsing**: No C/C++ parser bindings (`libraw`, `exiv2` are forbidden). All file parsing (TIFF, ISOBMFF, DNG opcodes, Lensfun) must be pure safe Rust.
 - **GPU Testing**: Offscreen headless execution via `GpuContext::new_headless()`.
+- **UI Persistence & Language-Switch Invariant**: Every collapsible section, active tab, selected filter/collection, watch folder, and UI toggle MUST use a stable, language-independent `egui` ID (e.g. `show_persisted_collapsing` with a fixed ASCII ID salt, never a translated label) AND persist its state in `AppLayoutConfig` (`layout.json`) so state survives both app restarts and live language switches (`Language`) without resetting.

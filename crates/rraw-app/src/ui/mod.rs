@@ -19,6 +19,7 @@ pub mod presets;
 pub mod sections;
 pub mod selective_paste;
 pub mod shortcuts;
+pub mod tether;
 pub mod timelapse_export;
 pub mod tone_curves;
 pub mod vectorscope;

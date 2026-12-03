@@ -7,6 +7,9 @@ authors.workspace = true
 description = "Async SQLite DAM cache, non-destructive .rraw.json sidecars, and thumbnail cache"
 
 [dependencies]
+crossbeam-channel.workspace = true
+notify.workspace = true
+nusb.workspace = true
 rraw-core.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

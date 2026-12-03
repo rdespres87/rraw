@@ -7,6 +7,7 @@ pub mod dam;
 pub mod error;
 pub mod library_db;
 pub mod paths;
+pub mod tether;
 pub mod thumbnail;
 
 pub use cleanup::{

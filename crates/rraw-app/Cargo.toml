@@ -30,6 +30,7 @@ image.workspace = true
 rayon.workspace = true
 byteorder.workspace = true
 bytemuck.workspace = true
+crossbeam-channel.workspace = true
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true

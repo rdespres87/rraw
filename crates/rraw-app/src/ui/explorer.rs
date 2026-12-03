@@ -178,6 +178,10 @@ impl RrawApp {
                 ui.separator();
                 self.render_dam_filters_and_collections(ui);
 
+                ui.add_space(6.0);
+                ui.separator();
+                self.render_tether_section(ui);
+
                 ui.add_space(8.0);
                 ui.separator();
                 let mut cleanup_msgs = Vec::new();

@@ -131,6 +131,13 @@ pub struct ExplorerLayoutConfig {
     pub explorer_photo_filters_open: bool,
     /// Persisted active Smart Collection ID selected in Explorer.
     pub active_smart_collection_id: Option<String>,
+    /// Persisted open/collapsed state of Explorer Tether section.
+    pub explorer_tether_open: bool,
+    /// Persisted watched folder path for live tethering.
+    pub tether_watch_dir: Option<PathBuf>,
+    /// Persisted auto-switch toggle for live tethering.
+    #[serde(default = "default_true")]
+    pub tether_auto_switch: bool,
 }
 
 impl Default for ExplorerLayoutConfig {
@@ -148,6 +155,9 @@ impl Default for ExplorerLayoutConfig {
             explorer_recent_folders_open: false,
             explorer_photo_filters_open: false,
             active_smart_collection_id: None,
+            explorer_tether_open: false,
+            tether_watch_dir: None,
+            tether_auto_switch: true,
         }
     }
 }
