@@ -8,6 +8,86 @@ use rraw_core::PhotoMetadata;
 
 use crate::{makernotes, opcodes};
 
+fn is_generic_camera_label(model: &str) -> bool {
+    matches!(
+        model.trim().to_ascii_uppercase().as_str(),
+        "" | "DNG" | "PNG" | "JPEG" | "JPG" | "TIFF" | "TIF" | "RAW"
+    )
+}
+
+/// Extracts lightweight EXIF metadata (`camera_make`, `camera_model`, `lens_model`, `iso`, etc.)
+/// without decoding pixel payloads, suitable for background DAM indexing.
+#[must_use]
+pub fn probe_photo_metadata(path: &Path) -> Option<PhotoMetadata> {
+    let noise_profile = rraw_core::NoiseProfile::new(
+        [0.001; 3],
+        [0.0001; 3],
+        rraw_core::NoiseProfileSource::WaveletMadFallback,
+    )
+    .ok()?;
+    let mut metadata = PhotoMetadata {
+        camera_make: String::new(),
+        camera_model: String::new(),
+        lens_model: None,
+        focal_length_mm: None,
+        aperture_f_number: None,
+        iso: None,
+        width: 0,
+        height: 0,
+        black_levels: [0.0; 4],
+        white_levels: [16383.0; 4],
+        cfa_pattern: rraw_core::CfaPattern::Bayer(rraw_core::BayerOrigin::Rggb),
+        noise_profile,
+        vignette_handled_by_gainmap: false,
+        dng_warp_rectilinear: None,
+        rating: 0,
+        pick: rraw_core::PickStatus::Unflagged,
+        label: rraw_core::ColorLabel::None,
+        keywords: Vec::new(),
+    };
+
+    let mut probed_any = false;
+    if let Some((make, model)) = crate::dng_fallback::probe_tiff_ifd0_camera(path) {
+        if !make.is_empty() {
+            metadata.camera_make = make;
+        }
+        if !is_generic_camera_label(&model) {
+            metadata.camera_model = model;
+            probed_any = true;
+        }
+    }
+
+    if let Ok(rawsource) = rawler::rawsource::RawSource::new(path) {
+        if let Ok(decoder) = rawler::get_decoder(&rawsource) {
+            if let Ok(rmeta) =
+                decoder.raw_metadata(&rawsource, &rawler::decoders::RawDecodeParams::default())
+            {
+                if metadata.camera_make.is_empty() {
+                    metadata.camera_make = rmeta.make.trim().to_owned();
+                }
+                if is_generic_camera_label(&metadata.camera_model) {
+                    let raw_model = rmeta.model.trim();
+                    if !is_generic_camera_label(raw_model) {
+                        metadata.camera_model = raw_model.to_owned();
+                    }
+                }
+                let mut exif_tags = Vec::new();
+                populate_exposure_and_lens_tags(&rawsource, &rmeta, &mut metadata, &mut exif_tags);
+                probed_any = true;
+            }
+        }
+    }
+
+    if metadata.camera_model.eq_ignore_ascii_case("KP")
+        && (metadata.camera_make.to_ascii_uppercase().contains("PENTAX")
+            || metadata.camera_make.to_ascii_uppercase().contains("RICOH"))
+    {
+        metadata.camera_model = "Pentax KP".to_owned();
+    }
+
+    probed_any.then_some(metadata)
+}
+
 /// Extracts DNG opcodes and EXIF metadata from `path`, enriching `metadata`, `orientation`, and `exif_tags`.
 pub fn extract_dng_and_exif_metadata(
     path: &Path,

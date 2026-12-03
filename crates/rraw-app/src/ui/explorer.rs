@@ -174,6 +174,10 @@ impl RrawApp {
 
                 let dir = dir_opt.unwrap_or_else(|| tree_root.clone());
 
+                ui.add_space(6.0);
+                ui.separator();
+                self.render_dam_filters_and_collections(ui);
+
                 ui.add_space(8.0);
                 ui.separator();
                 let mut cleanup_msgs = Vec::new();

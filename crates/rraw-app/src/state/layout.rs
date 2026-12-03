@@ -127,6 +127,10 @@ pub struct ExplorerLayoutConfig {
     pub explorer_quick_access_open: bool,
     /// Persisted open/collapsed state of Explorer Recent Folders section.
     pub explorer_recent_folders_open: bool,
+    /// Persisted open/collapsed state of Explorer Photo Filters & Collections section.
+    pub explorer_photo_filters_open: bool,
+    /// Persisted active Smart Collection ID selected in Explorer.
+    pub active_smart_collection_id: Option<String>,
 }
 
 impl Default for ExplorerLayoutConfig {
@@ -142,6 +146,8 @@ impl Default for ExplorerLayoutConfig {
             explorer_expanded_folders: Vec::new(),
             explorer_quick_access_open: true,
             explorer_recent_folders_open: false,
+            explorer_photo_filters_open: false,
+            active_smart_collection_id: None,
         }
     }
 }

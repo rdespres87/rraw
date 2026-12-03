@@ -71,10 +71,7 @@ fn test_sqlite_dam_index_and_filtering() {
     // Filter 1: Min rating >= 3 -> should return photo 1 and photo 3
     let f1 = DamFilter {
         min_rating: Some(3),
-        color_label: None,
-        pick_status: None,
-        camera_model: None,
-        keyword: None,
+        ..DamFilter::default()
     };
     let res1 = match db.query_photos(&f1) {
         Ok(r) => r,
@@ -86,9 +83,7 @@ fn test_sqlite_dam_index_and_filtering() {
     let f2 = DamFilter {
         min_rating: Some(3),
         color_label: Some(ColorLabel::Green),
-        pick_status: None,
-        camera_model: None,
-        keyword: None,
+        ..DamFilter::default()
     };
     let res2 = match db.query_photos(&f2) {
         Ok(r) => r,
@@ -100,11 +95,8 @@ fn test_sqlite_dam_index_and_filtering() {
 
     // Filter 3: Keyword "Alps" -> returns photo 1 and 3
     let f3 = DamFilter {
-        min_rating: None,
-        color_label: None,
-        pick_status: None,
-        camera_model: None,
         keyword: Some("Alps".to_owned()),
+        ..DamFilter::default()
     };
     let res3 = match db.query_photos(&f3) {
         Ok(r) => r,

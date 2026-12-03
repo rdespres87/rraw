@@ -31,7 +31,13 @@ impl RrawApp {
                 .extension()
                 .and_then(|s| s.to_str())
                 .is_some_and(crate::preview::is_raw_extension);
-        rating_match && pick_match && label_match && raw_match
+        let dam_match = self
+            .library
+            .filters
+            .dam_matched_paths
+            .as_ref()
+            .is_none_or(|matched| matched.contains(path));
+        rating_match && pick_match && label_match && raw_match && dam_match
     }
 
     /// Clears all loaded photo state and resets decoding/preview flags.

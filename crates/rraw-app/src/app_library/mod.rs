@@ -9,6 +9,7 @@ use crate::preview::*;
 use crate::state::*;
 
 mod culling;
+mod dam_query;
 mod navigation;
 
 impl RrawApp {
@@ -16,6 +17,12 @@ impl RrawApp {
     /// preloads indexed ratings for `abs_dir`, and imports legacy `.rraw/cache.db` read-only if present.
     pub fn initialize_session_dam(&mut self, abs_dir: &Path) {
         self.library.session_dam = None;
+        self.library.filters.dam_query_index = None;
+        self.library.filters.active_smart_collection_id = self
+            .layout_config
+            .explorer
+            .active_smart_collection_id
+            .clone();
         self.library.session_read_only = self.layout_config.workspace.session_read_only
             || rraw_storage::is_path_read_only(abs_dir);
 
@@ -89,6 +96,8 @@ impl RrawApp {
                 }
             });
         }
+
+        self.spawn_dam_exif_indexer(None);
     }
 
     /// Dispatches a thumbnail generation request to background worker pool if not already loaded, pending, or failed.

@@ -12,6 +12,7 @@ mod tests;
 mod tiff;
 
 use tiff::decode_dng_tiff;
+pub(crate) use tiff::probe_tiff_ifd0_camera;
 
 use std::path::Path;
 

@@ -5,8 +5,10 @@
 mod dust;
 mod indexing;
 mod query;
+mod smart_collections;
 
 pub use dust::{format_dust_series_key, DustSpotRecord};
+pub use smart_collections::SmartCollection;
 
 use crate::error::StorageError;
 use rraw_core::{ColorLabel, PickStatus};
@@ -24,12 +26,15 @@ pub enum SyncAction {
 }
 
 /// Multi-criteria search filter for querying indexed photos.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DamFilter {
     pub min_rating: Option<u8>,
     pub color_label: Option<ColorLabel>,
     pub pick_status: Option<PickStatus>,
     pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub min_iso: Option<u32>,
+    pub max_iso: Option<u32>,
     pub keyword: Option<String>,
 }
 
@@ -241,7 +246,15 @@ impl SqliteDamIndex {
                     radius REAL NOT NULL,
                     confidence REAL NOT NULL
                 );
-                CREATE INDEX IF NOT EXISTS idx_dust_spots_series ON dust_spots(series_key);",
+                CREATE INDEX IF NOT EXISTS idx_dust_spots_series ON dust_spots(series_key);
+                CREATE INDEX IF NOT EXISTS idx_photos_lens ON photos(lens_model);
+                CREATE INDEX IF NOT EXISTS idx_photos_iso ON photos(iso);
+                CREATE TABLE IF NOT EXISTS smart_collections (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    predicate_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );",
             )
             .map_err(|e| StorageError::Database(format!("Failed to init schema: {e}")))?;
 

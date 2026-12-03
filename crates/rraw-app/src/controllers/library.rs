@@ -16,6 +16,16 @@ pub enum CleanupWorkerMsg {
     ExecDone(Result<usize, String>),
 }
 
+/// Result message sent back from background SQLite DAM filter & smart-collection queries.
+#[derive(Debug)]
+pub struct DamQueryWorkerMsg {
+    pub epoch: u64,
+    pub matched_paths: Option<HashSet<PathBuf>>,
+    pub cameras: Vec<String>,
+    pub lenses: Vec<String>,
+    pub collections: Vec<rraw_storage::SmartCollection>,
+}
+
 /// Active filmstrip, Lighttable Grid, and EXIF metadata filter criteria.
 #[derive(Debug, Clone)]
 pub struct FilterState {
@@ -29,16 +39,62 @@ pub struct FilterState {
     pub label_filter: Option<rraw_core::ColorLabel>,
     /// Search query for filtering EXIF metadata tags table.
     pub exif_search_query: String,
+    /// Multi-criteria SQLite DAM filter (camera, lens, ISO range, keyword, smart collection).
+    pub dam_filter: rraw_storage::DamFilter,
+    /// Dedicated SQLite DAM index for multi-criteria queries and smart collections (in-memory or existing session DB).
+    pub dam_query_index: Option<SqliteDamIndex>,
+    /// Matched file paths returned asynchronously by the DAM query worker (`None` = no DAM filter active).
+    pub dam_matched_paths: Option<HashSet<PathBuf>>,
+    /// Distinct camera models discovered in the active DAM database.
+    pub dam_available_cameras: Vec<String>,
+    /// Distinct lens models discovered in the active DAM database.
+    pub dam_available_lenses: Vec<String>,
+    /// Saved smart collections loaded from the active DAM database.
+    pub smart_collections: Vec<rraw_storage::SmartCollection>,
+    /// Currently selected smart collection ID, if any.
+    pub active_smart_collection_id: Option<String>,
+    /// Text buffer for naming a new smart collection.
+    pub new_collection_name: String,
+    /// Text buffer for minimum ISO filter input.
+    pub dam_iso_min_input: String,
+    /// Text buffer for maximum ISO filter input.
+    pub dam_iso_max_input: String,
+    /// Text buffer for DAM keyword filter input.
+    pub dam_keyword_input: String,
+    /// Monotonic epoch to discard stale out-of-order DAM query responses.
+    pub dam_query_epoch: u64,
+    /// Whether a background DAM query is currently in flight.
+    pub dam_query_busy: bool,
+    /// Sender for background DAM query worker threads.
+    pub dam_tx: mpsc::Sender<DamQueryWorkerMsg>,
+    /// Receiver for background DAM query worker threads.
+    pub dam_rx: Arc<Mutex<mpsc::Receiver<DamQueryWorkerMsg>>>,
 }
 
 impl Default for FilterState {
     fn default() -> Self {
+        let (dam_tx, dam_rx) = mpsc::channel();
         Self {
             raw_only_filter: false,
             rating_filter: RatingFilter::All,
             pick_filter: crate::state::PickFilter::All,
             label_filter: None,
             exif_search_query: String::new(),
+            dam_filter: rraw_storage::DamFilter::default(),
+            dam_query_index: None,
+            dam_matched_paths: None,
+            dam_available_cameras: Vec::new(),
+            dam_available_lenses: Vec::new(),
+            smart_collections: Vec::new(),
+            active_smart_collection_id: None,
+            new_collection_name: String::new(),
+            dam_iso_min_input: String::new(),
+            dam_iso_max_input: String::new(),
+            dam_keyword_input: String::new(),
+            dam_query_epoch: 0,
+            dam_query_busy: false,
+            dam_tx,
+            dam_rx: Arc::new(Mutex::new(dam_rx)),
         }
     }
 }

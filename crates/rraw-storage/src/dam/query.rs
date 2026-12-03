@@ -90,75 +90,73 @@ impl SqliteDamIndex {
         }
     }
 
-    /// Queries indexed photos matching the provided criteria.
+    /// Queries indexed photos matching the provided criteria using a static parameterized query.
     pub fn query_photos(&self, filter: &DamFilter) -> Result<Vec<DamPhotoRecord>, StorageError> {
         let guard = self
             .conn
             .lock()
             .map_err(|_| StorageError::Database("Mutex poisoned".to_owned()))?;
 
-        let mut query = "SELECT DISTINCT p.raw_path, p.camera_make, p.camera_model, p.rating, p.color_label, p.pick_status
-                         FROM photos p
-                         LEFT JOIN keywords k ON p.raw_path = k.raw_path
-                         WHERE 1=1".to_owned();
+        let sql = "SELECT p.raw_path, p.camera_make, p.camera_model, p.rating, p.color_label, p.pick_status
+                   FROM photos p
+                   WHERE (?1 IS NULL OR p.rating >= ?1)
+                     AND (?2 IS NULL OR p.color_label = ?2)
+                     AND (?3 IS NULL OR p.pick_status = ?3)
+                     AND (?4 IS NULL OR LOWER(p.camera_model) = LOWER(?4))
+                     AND (?5 IS NULL OR LOWER(p.lens_model) = LOWER(?5))
+                     AND (?6 IS NULL OR p.iso >= ?6)
+                     AND (?7 IS NULL OR p.iso <= ?7)
+                     AND (?8 IS NULL OR EXISTS (
+                         SELECT 1 FROM keywords k WHERE k.raw_path = p.raw_path AND k.keyword = ?8
+                     ))
+                   ORDER BY p.raw_path ASC";
 
-        let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
-
-        if let Some(r) = filter.min_rating {
-            query.push_str(" AND p.rating >= ?");
-            params_vec.push(Box::new(r as i64));
-        }
-
-        if let Some(l) = filter.color_label {
-            query.push_str(" AND p.color_label = ?");
-            params_vec.push(Box::new(color_label_to_str(l).to_owned()));
-        }
-
-        if let Some(p) = filter.pick_status {
-            query.push_str(" AND p.pick_status = ?");
-            params_vec.push(Box::new(pick_status_to_str(p).to_owned()));
-        }
-
-        if let Some(ref m) = filter.camera_model {
-            query.push_str(" AND p.camera_model = ?");
-            params_vec.push(Box::new(m.clone()));
-        }
-
-        if let Some(ref kw) = filter.keyword {
-            query.push_str(" AND k.keyword = ?");
-            params_vec.push(Box::new(kw.clone()));
-        }
-
-        query.push_str(" ORDER BY p.raw_path ASC");
+        let min_rating = filter.min_rating.map(i64::from);
+        let color_label = filter.color_label.map(color_label_to_str);
+        let pick_status = filter.pick_status.map(pick_status_to_str);
+        let camera_model = filter.camera_model.as_deref();
+        let lens_model = filter.lens_model.as_deref();
+        let min_iso = filter.min_iso.map(i64::from);
+        let max_iso = filter.max_iso.map(i64::from);
+        let keyword = filter.keyword.as_deref();
 
         let mut stmt = guard
-            .prepare(&query)
+            .prepare(sql)
             .map_err(|e| StorageError::Database(format!("Prepare query failed: {e}")))?;
 
-        let slice_params: Vec<&dyn rusqlite::ToSql> =
-            params_vec.iter().map(|p| p.as_ref()).collect();
-
         let rows = stmt
-            .query_map(&slice_params[..], |row| {
-                let raw_path: String = row.get(0)?;
-                let camera_make: String = row.get(1)?;
-                let camera_model: String = row.get(2)?;
-                let rating: u8 = row.get::<_, i64>(3)? as u8;
-                let label_str: String = row.get(4)?;
-                let pick_str: String = row.get(5)?;
-
-                let label = parse_color_label(&label_str);
-                let pick = parse_pick_status(&pick_str);
-
-                Ok(DamPhotoRecord {
-                    raw_path,
-                    camera_make,
+            .query_map(
+                params![
+                    min_rating,
+                    color_label,
+                    pick_status,
                     camera_model,
-                    rating,
-                    label,
-                    pick,
-                })
-            })
+                    lens_model,
+                    min_iso,
+                    max_iso,
+                    keyword,
+                ],
+                |row| {
+                    let raw_path: String = row.get(0)?;
+                    let camera_make: String = row.get(1)?;
+                    let camera_model: String = row.get(2)?;
+                    let rating: u8 = row.get::<_, i64>(3)? as u8;
+                    let label_str: String = row.get(4)?;
+                    let pick_str: String = row.get(5)?;
+
+                    let label = parse_color_label(&label_str);
+                    let pick = parse_pick_status(&pick_str);
+
+                    Ok(DamPhotoRecord {
+                        raw_path,
+                        camera_make,
+                        camera_model,
+                        rating,
+                        label,
+                        pick,
+                    })
+                },
+            )
             .map_err(|e| StorageError::Database(format!("Query failed: {e}")))?;
 
         let mut records = Vec::new();

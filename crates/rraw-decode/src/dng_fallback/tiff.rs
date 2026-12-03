@@ -27,6 +27,24 @@ pub(super) fn cfa_pattern_from_bytes(pat: [u8; 4]) -> Option<CfaPattern> {
     }
 }
 
+/// Probes IFD0 `Make` and `Model` tags from the first 128 KiB of a TIFF/DNG file without decoding pixels.
+pub(crate) fn probe_tiff_ifd0_camera(path: &Path) -> Option<(String, String)> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 131_072];
+    let n = file.read(&mut buf).ok()?;
+    buf.truncate(n);
+    let (endian, ifd0_off) = validate_tiff_header(&buf).ok()?;
+    let ifd0 = parse_ifd(&buf, ifd0_off, endian)?;
+    let make = ifd0.camera.make.unwrap_or_default().trim().to_owned();
+    let model = ifd0.camera.model.unwrap_or_default().trim().to_owned();
+    if make.is_empty() && model.is_empty() {
+        None
+    } else {
+        Some((make, model))
+    }
+}
+
 /// Validates the TIFF byte-order mark and magic number, returning the detected
 /// endianness and the byte offset of IFD0.
 fn validate_tiff_header(data: &[u8]) -> Result<(Endian, usize), DecodeError> {

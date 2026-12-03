@@ -472,6 +472,7 @@ impl eframe::App for RrawApp {
         if dam_drained > 0 {
             ui.ctx().request_repaint();
         }
+        self.drain_dam_query_results();
 
         self.drain_export_results();
 
