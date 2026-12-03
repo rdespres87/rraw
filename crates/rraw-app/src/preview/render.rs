@@ -89,6 +89,55 @@ pub fn render_preview_from_base_profiled(
         out_of_gamut_count: u32,
     }
 
+    impl RowHistogram {
+        fn new() -> Self {
+            Self {
+                hist_r: [0_u32; 256],
+                hist_g: [0_u32; 256],
+                hist_b: [0_u32; 256],
+                hist_lum: [0_u32; 256],
+                vs: vec![0_u32; 4096],
+                shadow_clipped: 0,
+                highlight_clipped: 0,
+                out_of_gamut_count: 0,
+            }
+        }
+
+        fn merge(&mut self, other: &Self) {
+            for i in 0..256 {
+                self.hist_r[i] += other.hist_r[i];
+                self.hist_g[i] += other.hist_g[i];
+                self.hist_b[i] += other.hist_b[i];
+                self.hist_lum[i] += other.hist_lum[i];
+            }
+            for (dst, src) in self.vs.iter_mut().zip(other.vs.iter()) {
+                *dst = dst.saturating_add(*src);
+            }
+            self.shadow_clipped += other.shadow_clipped;
+            self.highlight_clipped += other.highlight_clipped;
+            self.out_of_gamut_count += other.out_of_gamut_count;
+        }
+    }
+
+    let semantic_overlay_params = grading.masks.show_semantic_mask_overlay.map(|overlay_cat| {
+        let (inv, fth) = grading
+            .masks
+            .semantic_masks
+            .iter()
+            .find(|m| m.category == overlay_cat)
+            .map_or((false, 0.35), |m| (m.invert, m.feather));
+        (overlay_cat, inv, fth)
+    });
+    let person_overlay_params = grading.masks.show_person_mask_overlay.map(|region| {
+        let (inv, fth) = grading
+            .masks
+            .person_masks
+            .iter()
+            .find(|m| m.region == region)
+            .map_or((false, 0.35), |m| (m.invert, m.feather));
+        (region, inv, fth)
+    });
+
     t_optics.finish_and_record(&mut timing);
     let t_tonal = StageTimer::start(
         PipelineStageId::Stage6TonalGrading,
@@ -98,17 +147,10 @@ pub fn render_preview_from_base_profiled(
 
     let mut color_pixels = vec![Color32::TRANSPARENT; preview_w * preview_h];
 
-    let row_histograms: Vec<RowHistogram> = color_pixels
+    let total_hist = color_pixels
         .par_chunks_exact_mut(preview_w)
         .enumerate()
-        .map(|(py, row_pixels)| {
-            let mut row_r = [0_u32; 256];
-            let mut row_g = [0_u32; 256];
-            let mut row_b = [0_u32; 256];
-            let mut row_lum = [0_u32; 256];
-            let mut row_vs = vec![0_u32; 4096];
-            let mut row_sc = 0_u32;
-            let mut row_hc = 0_u32;
+        .fold(RowHistogram::new, |mut acc, (py, row_pixels)| {
             let mut row_oog = 0_u32;
 
             for (px, out_pixel) in row_pixels.iter_mut().enumerate() {
@@ -139,13 +181,7 @@ pub fn render_preview_from_base_profiled(
                     u8_b = ((u8_b as f32) * (1.0 - w) + alert_b * w).clamp(0.0, 255.0) as u8;
                 }
 
-                if let Some(overlay_cat) = grading.masks.show_semantic_mask_overlay {
-                    let (inv, fth) = grading
-                        .masks
-                        .semantic_masks
-                        .iter()
-                        .find(|m| m.category == overlay_cat)
-                        .map_or((false, 0.35), |m| (m.invert, m.feather));
+                if let Some((overlay_cat, inv, fth)) = semantic_overlay_params {
                     let (sem_u, sem_v) =
                         frame.geometry().map_output_uv_to_source_uv(u_norm, v_norm);
                     let mask_w =
@@ -162,14 +198,8 @@ pub fn render_preview_from_base_profiled(
                     }
                 }
 
-                if let Some(region) = grading.masks.show_person_mask_overlay {
+                if let Some((region, inv, fth)) = person_overlay_params {
                     if let Some(pmasks) = person_masks_opt {
-                        let (inv, fth) = grading
-                            .masks
-                            .person_masks
-                            .iter()
-                            .find(|m| m.region == region)
-                            .map_or((false, 0.35), |m| (m.invert, m.feather));
                         let (sem_u, sem_v) =
                             frame.geometry().map_output_uv_to_source_uv(u_norm, v_norm);
                         let mask_w = pmasks.sample_bilinear(region, sem_u, sem_v, inv, fth) * 0.65;
@@ -230,11 +260,11 @@ pub fn render_preview_from_base_profiled(
                     }
                 }
 
-                row_r[u8_r as usize] += 1;
-                row_g[u8_g as usize] += 1;
-                row_b[u8_b as usize] += 1;
+                acc.hist_r[u8_r as usize] += 1;
+                acc.hist_g[u8_g as usize] += 1;
+                acc.hist_b[u8_b as usize] += 1;
                 HistogramData::accumulate_vectorscope_bin(
-                    &mut row_vs,
+                    &mut acc.vs,
                     u8_r as f32 / 255.0,
                     u8_g as f32 / 255.0,
                     u8_b as f32 / 255.0,
@@ -242,30 +272,25 @@ pub fn render_preview_from_base_profiled(
 
                 let lum = (((u8_r as u32 * 54) + (u8_g as u32 * 183) + (u8_b as u32 * 19)) >> 8)
                     .min(255) as usize;
-                row_lum[lum] += 1;
+                acc.hist_lum[lum] += 1;
 
                 if lum <= 1 {
-                    row_sc += 1;
+                    acc.shadow_clipped += 1;
                 }
                 if lum >= 250 || u8_r >= 253 || u8_g >= 253 || u8_b >= 253 {
-                    row_hc += 1;
+                    acc.highlight_clipped += 1;
                 }
 
                 *out_pixel = Color32::from_rgb(u8_r, u8_g, u8_b);
             }
 
-            RowHistogram {
-                hist_r: row_r,
-                hist_g: row_g,
-                hist_b: row_b,
-                hist_lum: row_lum,
-                vs: row_vs,
-                shadow_clipped: row_sc,
-                highlight_clipped: row_hc,
-                out_of_gamut_count: row_oog,
-            }
+            acc.out_of_gamut_count += row_oog;
+            acc
         })
-        .collect();
+        .reduce(RowHistogram::new, |mut a, b| {
+            a.merge(&b);
+            a
+        });
 
     t_tonal.finish_and_record(&mut timing);
     let t_edr = StageTimer::start(
@@ -274,42 +299,23 @@ pub fn render_preview_from_base_profiled(
         num_pixels,
     );
 
-    let mut hist_r = [0_u32; 256];
-    let mut hist_g = [0_u32; 256];
-    let mut hist_b = [0_u32; 256];
-    let mut hist_lum = [0_u32; 256];
-    let mut vectorscope = vec![0_u32; 4096];
-    let mut shadow_clipped = 0_u32;
-    let mut highlight_clipped = 0_u32;
-    let mut out_of_gamut_count = 0_u32;
-
-    for row in row_histograms {
-        for i in 0..256 {
-            hist_r[i] += row.hist_r[i];
-            hist_g[i] += row.hist_g[i];
-            hist_b[i] += row.hist_b[i];
-            hist_lum[i] += row.hist_lum[i];
-        }
-        for (dst, src) in vectorscope.iter_mut().zip(row.vs.iter()) {
-            *dst = dst.saturating_add(*src);
-        }
-        shadow_clipped += row.shadow_clipped;
-        highlight_clipped += row.highlight_clipped;
-        out_of_gamut_count += row.out_of_gamut_count;
-    }
-
-    let max_count = hist_lum[1..255].iter().copied().max().unwrap_or(1).max(1);
+    let max_count = total_hist.hist_lum[1..255]
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(1)
+        .max(1);
 
     let hist_data = HistogramData {
-        r: hist_r,
-        g: hist_g,
-        b: hist_b,
-        lum: hist_lum,
+        r: total_hist.hist_r,
+        g: total_hist.hist_g,
+        b: total_hist.hist_b,
+        lum: total_hist.hist_lum,
         max_count,
-        shadow_clipped,
-        highlight_clipped,
-        out_of_gamut_count,
-        vectorscope,
+        shadow_clipped: total_hist.shadow_clipped,
+        highlight_clipped: total_hist.highlight_clipped,
+        out_of_gamut_count: total_hist.out_of_gamut_count,
+        vectorscope: total_hist.vs,
     };
 
     t_edr.finish_and_record(&mut timing);
