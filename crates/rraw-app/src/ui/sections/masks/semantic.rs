@@ -293,7 +293,11 @@ pub(super) fn render_ai_semantic_masks_section(
             .color(Color32::GRAY),
     );
     ui.horizontal_wrapped(|ui| {
-        for cat in SemanticMaskCategory::ALL {
+        for cat in [
+            SemanticMaskCategory::Subject,
+            SemanticMaskCategory::Sky,
+            SemanticMaskCategory::Background,
+        ] {
             let exists = ctx.semantic_masks.iter().any(|m| m.category == cat);
             let label = SemanticMaskLayer::category_label_lang(cat, cur_lang);
             let btn_text = if exists {
@@ -320,6 +324,7 @@ pub(super) fn render_ai_semantic_masks_section(
                     }
                 } else {
                     ctx.semantic_masks.push(SemanticMaskLayer::new(cat));
+                    *ctx.show_semantic_mask_overlay = Some(cat);
                 }
                 out.mark_custom_preset = true;
                 out.needs_preview_update = true;

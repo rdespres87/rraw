@@ -26,7 +26,7 @@ fn render_local_mask_creation_buttons(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) 
                 [0.5, 0.0],
                 [0.5, 0.45],
             ));
-            *ctx.show_local_mask_overlay = None;
+            *ctx.show_local_mask_overlay = Some(ctx.local_masks.len() - 1);
             changed = true;
         }
         if ui
@@ -40,7 +40,7 @@ fn render_local_mask_creation_buttons(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) 
                 [0.5, 0.5],
                 [0.3, 0.3],
             ));
-            *ctx.show_local_mask_overlay = None;
+            *ctx.show_local_mask_overlay = Some(ctx.local_masks.len() - 1);
             *ctx.active_brush_mask_idx = None;
             changed = true;
         }
@@ -56,7 +56,7 @@ fn render_local_mask_creation_buttons(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) 
                 0.65,
             ));
             let new_idx = ctx.local_masks.len() - 1;
-            *ctx.show_local_mask_overlay = None;
+            *ctx.show_local_mask_overlay = Some(new_idx);
             *ctx.active_brush_mask_idx = Some(new_idx);
             changed = true;
         }
