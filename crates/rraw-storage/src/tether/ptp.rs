@@ -91,15 +91,34 @@ pub fn sanitize_capture_filename(raw_name: &str) -> Option<String> {
     (raw_name == file_name).then_some(file_name)
 }
 
-/// Runs the PTP capture loop: opens a session, polls for added objects, writes RAW files
-/// to `capture_dir`, emits bounded `TetherEvent`s, and closes the session on exit.
-pub fn run_ptp_capture_loop<T: PtpTransport>(
+const MAX_PTP_OBJECT_BYTES: usize = 512 * 1024 * 1024;
+
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
+    use std::io::Write;
+
+    let mut tmp = path.to_path_buf();
+    let name = tmp.file_name().and_then(|n| n.to_str()).unwrap_or("obj");
+    tmp.set_file_name(format!("{name}.tmp.{}", std::process::id()));
+
+    let res = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+fn run_ptp_loop_inner<T: PtpTransport>(
     transport: &mut T,
     capture_dir: &Path,
     tx: &Sender<TetherEvent>,
     stop_flag: &AtomicBool,
 ) -> Result<usize, StorageError> {
-    transport.open_session(1)?;
     let mut captured_count: usize = 0;
 
     while !stop_flag.load(Ordering::Acquire) {
@@ -128,6 +147,17 @@ pub fn run_ptp_capture_loop<T: PtpTransport>(
             continue;
         }
 
+        if u64::from(info.compressed_size) > MAX_PTP_OBJECT_BYTES as u64 {
+            let _ = send_with_backpressure(
+                tx,
+                TetherEvent::Error(format!(
+                    "PTP object '{}' exceeds max allowed size ({} bytes)",
+                    safe_name, info.compressed_size
+                )),
+            );
+            continue;
+        }
+
         let bytes = match transport.get_object(handle) {
             Ok(b) => b,
             Err(e) => {
@@ -136,7 +166,19 @@ pub fn run_ptp_capture_loop<T: PtpTransport>(
             }
         };
 
-        if let Err(e) = std::fs::write(&path, &bytes) {
+        if bytes.len() > MAX_PTP_OBJECT_BYTES {
+            let _ = send_with_backpressure(
+                tx,
+                TetherEvent::Error(format!(
+                    "PTP object '{}' payload exceeds max allowed size ({} bytes)",
+                    safe_name,
+                    bytes.len()
+                )),
+            );
+            continue;
+        }
+
+        if let Err(e) = write_bytes_atomic(&path, &bytes) {
             let _ = send_with_backpressure(tx, TetherEvent::Error(e.to_string()));
             continue;
         }
@@ -151,8 +193,25 @@ pub fn run_ptp_capture_loop<T: PtpTransport>(
         captured_count += 1;
     }
 
-    transport.close_session()?;
     Ok(captured_count)
+}
+
+/// Runs the PTP capture loop: opens a session, polls for added objects, writes RAW files
+/// to `capture_dir`, emits bounded `TetherEvent`s, and closes the session on exit.
+pub fn run_ptp_capture_loop<T: PtpTransport>(
+    transport: &mut T,
+    capture_dir: &Path,
+    tx: &Sender<TetherEvent>,
+    stop_flag: &AtomicBool,
+) -> Result<usize, StorageError> {
+    transport.open_session(1)?;
+    let inner = run_ptp_loop_inner(transport, capture_dir, tx, stop_flag);
+    let close = transport.close_session();
+    match (inner, close) {
+        (Ok(count), Ok(())) => Ok(count),
+        (Err(err), _) => Err(err),
+        (Ok(_), Err(close_err)) => Err(close_err),
+    }
 }
 
 #[cfg(test)]
@@ -163,6 +222,8 @@ mod tests {
         queued_handles: Vec<u32>,
         open_called: bool,
         close_called: bool,
+        fail_poll: bool,
+        object_size_override: Option<u32>,
     }
 
     impl MockPtpTransport {
@@ -171,6 +232,8 @@ mod tests {
                 queued_handles: handles,
                 open_called: false,
                 close_called: false,
+                fail_poll: false,
+                object_size_override: None,
             }
         }
     }
@@ -187,6 +250,9 @@ mod tests {
         }
 
         fn poll_object_added(&mut self) -> Result<Option<u32>, StorageError> {
+            if self.fail_poll {
+                return Err(StorageError::Io(std::io::Error::other("poll failed")));
+            }
             Ok(self.queued_handles.pop())
         }
 
@@ -194,7 +260,7 @@ mod tests {
             Ok(PtpObjectInfo {
                 handle,
                 filename: "DSC0001.ARW".to_owned(),
-                compressed_size: 8,
+                compressed_size: self.object_size_override.unwrap_or(8),
             })
         }
 
@@ -248,5 +314,74 @@ mod tests {
             sanitize_capture_filename("DSC0001.ARW"),
             Some("DSC0001.ARW".to_owned())
         );
+    }
+
+    #[test]
+    fn mock_ptp_capture_loop_closes_session_on_poll_error() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!("rraw_ptp_poll_err_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir)?;
+
+        let (tx, _rx) = super::super::bounded_tether_channel();
+        let stop_flag = AtomicBool::new(false);
+        let mut transport = MockPtpTransport::new(vec![]);
+        transport.fail_poll = true;
+
+        let res = run_ptp_capture_loop(&mut transport, &dir, &tx, &stop_flag);
+        assert!(res.is_err());
+        assert!(transport.close_called);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn mock_ptp_capture_loop_rejects_oversized_object() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("rraw_ptp_oversize_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir)?;
+
+        let (tx, rx) = super::super::bounded_tether_channel();
+        let stop_flag = AtomicBool::new(false);
+        let mut transport = MockPtpTransport::new(vec![0x0001_0001]);
+        transport.object_size_override = Some(u32::MAX);
+
+        let count = run_ptp_capture_loop(&mut transport, &dir, &tx, &stop_flag)?;
+        assert_eq!(count, 0);
+        let ev = rx.try_recv()?;
+        assert!(matches!(ev, TetherEvent::Error(_)));
+        assert!(!dir.join("DSC0001.ARW").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn mock_ptp_capture_loop_leaves_no_tmp_files() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("rraw_ptp_tmp_{}", std::process::id()));
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        std::fs::create_dir_all(&dir)?;
+
+        let (tx, _rx) = super::super::bounded_tether_channel();
+        let stop_flag = AtomicBool::new(false);
+        let mut transport = MockPtpTransport::new(vec![0x0001_0001]);
+
+        let count = run_ptp_capture_loop(&mut transport, &dir, &tx, &stop_flag)?;
+        assert_eq!(count, 1);
+        assert!(dir.join("DSC0001.ARW").exists());
+        for entry in std::fs::read_dir(&dir)? {
+            let name = entry?.file_name().to_string_lossy().to_string();
+            assert!(!name.contains(".tmp"), "found tmp file: {name}");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

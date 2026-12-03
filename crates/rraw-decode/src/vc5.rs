@@ -500,6 +500,7 @@ pub fn decode_vc5_bayer(
         vec![vec![Vec::new(); SUBBANDS_PER_CHANNEL]; BAYER_CHANNELS];
     let mut subband_quants: Vec<[i32; SUBBANDS_PER_CHANNEL]> =
         vec![[1i32; SUBBANDS_PER_CHANNEL]; BAYER_CHANNELS];
+    let mut total_payload_bytes: usize = 0;
 
     let mut pos = 4usize;
     while pos + 4 <= data.len() {
@@ -548,7 +549,12 @@ pub fn decode_vc5_bayer(
                     DecodeError::MalformedMetadata("VC-5 chunk extends past EOF".into())
                 })?;
                 if cur_channel < BAYER_CHANNELS && cur_subband < SUBBANDS_PER_CHANNEL {
-                    subband_payloads[cur_channel][cur_subband].extend_from_slice(payload);
+                    append_subband_payload(
+                        &mut subband_payloads[cur_channel][cur_subband],
+                        payload,
+                        &mut total_payload_bytes,
+                        MAX_VC5_TOTAL_PAYLOAD_BYTES,
+                    )?;
                     if cur_quant > 0 {
                         subband_quants[cur_channel][cur_subband] = cur_quant;
                     }
@@ -591,15 +597,14 @@ pub fn decode_vc5_bayer(
     for ch_idx in 0..BAYER_CHANNELS {
         // Subband 0: uncompressed 16-bit big-endian LL3
         let ll3_bytes = &subband_payloads[ch_idx][0];
-        let ll3_len = w3 * h3;
-        if ll3_bytes.len() < ll3_len * 2 {
+        let ll3_byte_len = checked_ll3_byte_len(w3, h3)?;
+        if ll3_bytes.len() < ll3_byte_len {
             return Err(DecodeError::MalformedMetadata(format!(
-                "VC-5 channel {ch_idx} LL3 too short: {} < {}",
+                "VC-5 channel {ch_idx} LL3 too short: {} < {ll3_byte_len}",
                 ll3_bytes.len(),
-                ll3_len * 2
             )));
         }
-        let (pairs, _) = ll3_bytes[..ll3_len * 2].as_chunks::<2>();
+        let (pairs, _) = ll3_bytes[..ll3_byte_len].as_chunks::<2>();
         let mut ll: Vec<i16> = pairs
             .iter()
             .map(|&p| u16::from_be_bytes(p).min(i16::MAX as u16) as i16)
@@ -702,6 +707,33 @@ pub fn decode_vc5_bayer(
     Ok(bayer)
 }
 
+const MAX_VC5_TOTAL_PAYLOAD_BYTES: usize = 128 * 1024 * 1024;
+
+fn append_subband_payload(
+    dst: &mut Vec<u8>,
+    payload: &[u8],
+    total_bytes: &mut usize,
+    max_bytes: usize,
+) -> Result<(), DecodeError> {
+    let next_total = total_bytes.checked_add(payload.len()).ok_or_else(|| {
+        DecodeError::MalformedMetadata("VC-5 payload exceeds maximum allowed size".into())
+    })?;
+    if next_total > max_bytes {
+        return Err(DecodeError::MalformedMetadata(
+            "VC-5 payload exceeds maximum allowed size".into(),
+        ));
+    }
+    *total_bytes = next_total;
+    dst.extend_from_slice(payload);
+    Ok(())
+}
+
+fn checked_ll3_byte_len(w3: usize, h3: usize) -> Result<usize, DecodeError> {
+    w3.checked_mul(h3)
+        .and_then(|n| n.checked_mul(2))
+        .ok_or_else(|| DecodeError::MalformedMetadata("VC-5 LL3 dimensions overflow".into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,5 +833,20 @@ mod tests {
     fn test_decode_vc5_bayer_errors() {
         assert!(decode_vc5_bayer(b"NOPE", 16, 16, BayerOrigin::Rggb, 12).is_err());
         assert!(decode_vc5_bayer(b"VC-5\x00\x0c\x00\x03", 16, 16, BayerOrigin::Rggb, 12).is_err());
+    }
+
+    #[test]
+    fn test_append_subband_payload_rejects_overflow_and_cap() {
+        let mut dst = Vec::new();
+        let mut total: usize = 0;
+        let payload = [0u8; 10];
+        assert!(append_subband_payload(&mut dst, &payload, &mut total, 5).is_err());
+        let mut total2 = usize::MAX - 5;
+        assert!(append_subband_payload(&mut dst, &payload, &mut total2, usize::MAX).is_err());
+    }
+
+    #[test]
+    fn test_checked_ll3_byte_len_rejects_overflow() {
+        assert!(checked_ll3_byte_len(usize::MAX, 2).is_err());
     }
 }
