@@ -41,14 +41,16 @@ pub struct BackgroundWorkers {
     pub decode_coordinator: DecodeCoordinator,
     /// Request sender to the sequential background decode worker.
     pub decode_req_tx: Sender<DecodeRequest>,
-    /// Background sender for asynchronous thumbnail generation.
-    pub thumbnail_sender: Sender<(PathBuf, egui::ColorImage)>,
-    /// Background receiver for completed thumbnails.
-    pub thumbnail_receiver: Receiver<(PathBuf, egui::ColorImage)>,
+    /// Background sender for asynchronous thumbnail generation (`None` signals decode failure).
+    pub thumbnail_sender: Sender<(PathBuf, Option<egui::ColorImage>)>,
+    /// Background receiver for completed thumbnails (`None` clears pending entry).
+    pub thumbnail_receiver: Receiver<(PathBuf, Option<egui::ColorImage>)>,
     /// Request sender to background thumbnail worker queue.
     pub thumbnail_req_tx: Sender<PathBuf>,
     /// Set of thumbnail paths currently being generated in background.
     pub thumbnail_pending: HashSet<PathBuf>,
+    /// Set of paths whose fast thumbnail generation already failed (prevents repaint spin).
+    pub thumbnail_failed: HashSet<PathBuf>,
     /// Loaded GPU textures for filmstrip thumbnails bounded by LRU eviction.
     pub thumbnail_textures: LruThumbnailCache,
     /// Channel sender for dispatching background export outcomes.
@@ -115,9 +117,8 @@ impl BackgroundWorkers {
                         Err(_) => break,
                     }
                 };
-                if let Some(img) = generate_fast_thumbnail(&path) {
-                    let _ = tx.send((path, img));
-                }
+                let img_opt = generate_fast_thumbnail(&path);
+                let _ = tx.send((path, img_opt));
             });
         }
 
@@ -135,6 +136,7 @@ impl BackgroundWorkers {
             thumbnail_receiver,
             thumbnail_req_tx,
             thumbnail_pending: HashSet::new(),
+            thumbnail_failed: HashSet::new(),
             thumbnail_textures: LruThumbnailCache::default(),
             export_sender,
             export_receiver,
@@ -170,6 +172,7 @@ impl BackgroundWorkers {
             thumbnail_receiver,
             thumbnail_req_tx,
             thumbnail_pending: HashSet::new(),
+            thumbnail_failed: HashSet::new(),
             thumbnail_textures: LruThumbnailCache::default(),
             export_sender,
             export_receiver,
@@ -230,9 +233,10 @@ impl BackgroundWorkers {
         self.export_cancel.load(Ordering::Acquire)
     }
 
-    /// Dispatches a thumbnail generation request to background worker pool if not already loaded or pending.
+    /// Dispatches a thumbnail generation request to background worker pool if not already loaded, pending, or failed.
     pub fn request_thumbnail(&mut self, path: PathBuf) {
         if self.thumbnail_textures.contains_key(&path)
+            || self.thumbnail_failed.contains(&path)
             || !self.thumbnail_pending.insert(path.clone())
         {
             return;
@@ -241,11 +245,12 @@ impl BackgroundWorkers {
         let _ = self.thumbnail_req_tx.send(path);
     }
 
-    /// Prunes thumbnail textures and pending tasks not belonging to `active_entries`.
+    /// Prunes thumbnail textures and pending/failed tasks not belonging to `active_entries`.
     pub fn prune_thumbnails(&mut self, active_entries: &[PathBuf]) {
         self.thumbnail_textures.prune_not_in(active_entries);
         self.thumbnail_pending
             .retain(|p| active_entries.contains(p));
+        self.thumbnail_failed.retain(|p| active_entries.contains(p));
     }
 
     /// Spawns a background worker thread to incrementally index directory photos into the session DAM.

@@ -496,3 +496,196 @@ fn stage6_boolean_blend_ops_and_invert_gpu_cpu_parity() {
         expected_int
     );
 }
+
+#[test]
+fn test_stage6_person_ai_and_lasso_ai_gpu_cpu_parity() {
+    let Ok(ctx) = GpuContext::new_headless() else {
+        return;
+    };
+    let Ok(pipeline) = Stage6Pipeline::new(&ctx) else {
+        return;
+    };
+
+    let width = 8_u32;
+    let height = 8_u32;
+    let rgb_in = vec![0.5_f32; (width * height * 3) as usize];
+
+    // 5 person planes (8x8 each): Face=1.0 everywhere, Skin/Eyes/Hair/Clothing=0.0
+    let mut planes = vec![0.0_f32; (width * height * 5) as usize];
+    for p in planes.iter_mut().take((width * height) as usize) {
+        *p = 1.0;
+    }
+    let extra_pass = rraw_gpu::ExtraMaskPass {
+        planes: &planes,
+        width,
+        height,
+        plane_count: 5,
+    };
+
+    let person_mask = GeometricMask {
+        id: "person_face".to_owned(),
+        kind: MaskKind::PersonAi {
+            region: rraw_core::PersonRegion::Face,
+            invert: false,
+            feather: 0.35,
+        },
+        exposure_offset_ev: 1.0,
+        temperature_shift: 0.0,
+        invert: false,
+        feather: 0.35,
+        opacity: 1.0,
+        enabled: true,
+        parametric: Default::default(),
+        blend_op: rraw_core::MaskBlendOp::Add,
+    };
+    let lasso_mask = GeometricMask {
+        id: "lasso_1".to_owned(),
+        kind: MaskKind::LassoAi {
+            points: vec![[0.35, 0.35], [0.65, 0.35], [0.65, 0.65], [0.35, 0.65]],
+            prompts: Vec::new(),
+            invert: false,
+            feather: 0.05,
+        },
+        exposure_offset_ev: 1.0,
+        temperature_shift: 0.0,
+        invert: false,
+        feather: 0.05,
+        opacity: 1.0,
+        enabled: true,
+        parametric: Default::default(),
+        blend_op: rraw_core::MaskBlendOp::Add,
+    };
+
+    let params = Stage6Params {
+        width,
+        height,
+        masks: Stage6MasksParams {
+            masks: vec![person_mask, lasso_mask],
+        },
+    };
+
+    let Ok(out) = pipeline.execute_with_masks(&ctx, &rgb_in, &params, None, Some(extra_pass))
+    else {
+        return;
+    };
+
+    // Center pixel (x=4, y=4) is inside both Face (1.0) and Lasso square (1.0) -> accum_w=1.0, total_ev=+2.0 -> 0.5 * 4 = 2.0
+    let center_idx = (4 * width as usize + 4) * 3;
+    assert!(
+        (out[center_idx] - 2.0).abs() < 1e-3,
+        "Expected center=2.0, got {}",
+        out[center_idx]
+    );
+    // Corner pixel (x=0, y=0) is inside Face (1.0) but outside Lasso square (0.0) -> total_ev=+1.0 -> 0.5 * 2 = 1.0
+    assert!(
+        (out[0] - 1.0).abs() < 1e-3,
+        "Expected corner=1.0, got {}",
+        out[0]
+    );
+}
+
+#[test]
+fn test_stage6_workspace_reuses_buffers_and_supports_precomputed_sam_planes() {
+    let Ok(ctx) = GpuContext::new_headless() else {
+        return;
+    };
+    let Ok(stage5) = rraw_gpu::Stage5Pipeline::new(&ctx) else {
+        return;
+    };
+    let Ok(stage6) = Stage6Pipeline::new(&ctx) else {
+        return;
+    };
+    let Ok(stage7) = rraw_gpu::Stage7Pipeline::new(&ctx) else {
+        return;
+    };
+
+    let width = 8_u32;
+    let height = 8_u32;
+    let linear_rgb = vec![0.3_f32; (width * height * 3) as usize];
+    let lasso_mask = GeometricMask {
+        id: "lasso_sam".to_owned(),
+        kind: MaskKind::LassoAi {
+            points: Vec::new(),
+            prompts: Vec::new(),
+            invert: false,
+            feather: 0.1,
+        },
+        exposure_offset_ev: 1.0,
+        temperature_shift: 0.0,
+        invert: false,
+        feather: 0.1,
+        opacity: 1.0,
+        enabled: true,
+        parametric: Default::default(),
+        blend_op: rraw_core::MaskBlendOp::Add,
+    };
+    let s6_params = Stage6Params {
+        width,
+        height,
+        masks: Stage6MasksParams {
+            masks: vec![lasso_mask],
+        },
+    };
+    let mut sam_plane = vec![0.0_f32; (width * height) as usize];
+    for y in 2..6 {
+        for x in 2..6 {
+            sam_plane[(y * width + x) as usize] = 1.0;
+        }
+    }
+    let precomputed = [Some(rraw_gpu::PrecomputedLassoPlane {
+        weights: &sam_plane,
+        width,
+        height,
+    })];
+
+    let req = rraw_gpu::FusedPreviewRequest {
+        linear_rgb: &linear_rgb,
+        stage_spots: None,
+        stage5: None,
+        stage6: Some((&s6_params, None)),
+        stage7: rraw_gpu::Stage7Params {
+            width,
+            height,
+            headroom: 1.0,
+        },
+    };
+
+    let mut ws = rraw_gpu::FusedWorkspace::new();
+    let Ok(first) = rraw_gpu::execute_stages5_to_7_fused_with_lasso(
+        &mut ws,
+        &ctx,
+        &stage5,
+        &stage6,
+        &stage7,
+        &req,
+        rraw_gpu::Stage6MaskPasses {
+            extra: None,
+            precomputed_lasso: &precomputed,
+        },
+    ) else {
+        return;
+    };
+    let Ok(second) = rraw_gpu::execute_stages5_to_7_fused_with_lasso(
+        &mut ws,
+        &ctx,
+        &stage5,
+        &stage6,
+        &stage7,
+        &req,
+        rraw_gpu::Stage6MaskPasses {
+            extra: None,
+            precomputed_lasso: &precomputed,
+        },
+    ) else {
+        return;
+    };
+
+    assert_eq!(first.drt_rgb, second.drt_rgb);
+    let inside_idx = (4 * width as usize + 4) * 3;
+    assert!(
+        first.drt_rgb[inside_idx] > first.drt_rgb[0] + 0.05,
+        "Expected precomputed SAM plane to brighten center: center={}, corner={}",
+        first.drt_rgb[inside_idx],
+        first.drt_rgb[0]
+    );
+}

@@ -249,11 +249,14 @@ impl RrawApp {
                 let prev = self.library.selection.selected_photos.len();
                 self.library.selection.selected_photos.clear();
                 self.session.grading.masks.active_brush_mask_idx = None;
+                self.session.grading.masks.active_lasso_mask_idx = None;
                 self.status_message = crate::i18n::batch_deselection_message(self.lang(), prev);
             }
             if i.key_pressed(egui::Key::Space) {
-                // In Darkroom with brush active, Space is reserved for panning zoomed image
-                if self.session.grading.masks.active_brush_mask_idx.is_none() {
+                // In Darkroom with brush or lasso active, Space is reserved for panning zoomed image
+                if self.session.grading.masks.active_brush_mask_idx.is_none()
+                    && self.session.grading.masks.active_lasso_mask_idx.is_none()
+                {
                     if let Some(photo) = &self.session.loaded_photo {
                         if self.library.selection.selected_photos.contains(&photo.path) {
                             self.library.selection.selected_photos.remove(&photo.path);

@@ -16,6 +16,8 @@ pub enum ActiveCanvasTool {
     ParallelLines(ParallelToolPhase),
     /// Interactive freehand brush painting on the specified local mask index.
     FreehandBrush(usize),
+    /// Interactive freehand/object lasso drawing on the specified lasso mask index.
+    Lasso(usize),
     /// Interactive non-destructive spot removal / healing placement and editing.
     SpotTool,
     /// Interactive ACEScg L/C/h eyedropper populating the specified local mask's parametric qualifier.

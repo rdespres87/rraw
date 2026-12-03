@@ -512,28 +512,57 @@ impl BaseRgbPreview {
 
     /// Builds a base preview from an in-memory 8-bit RGB raster image (JPEG, PNG).
     #[must_use]
-    pub fn from_rgb_image(img: &image::RgbImage, target_width: usize) -> Self {
+    /// Builds a `BaseRgbPreview` from an 8-bit RGB image, proportionally downscaling so `max(w, h) <= target_max_dim`.
+    pub fn from_rgb_image(img: &image::RgbImage, target_max_dim: usize) -> Self {
         let (w, h) = img.dimensions();
-        let target_w = target_width.max(1);
-        let step = (w as usize / target_w).max(1);
-        let preview_w = (w as usize / step).max(1);
-        let preview_h = (h as usize / step).max(1);
+        let as_shot_wb = [1.0, 1.0, 1.0];
+        let cam_to_srgb = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        if w == 0 || h == 0 {
+            let semantic_masks =
+                infer_preview_semantic_masks(&[[0.0, 0.0, 0.0]], 1, 1, as_shot_wb, cam_to_srgb);
+            return Self {
+                width: 1,
+                height: 1,
+                samples_rgb: std::sync::Arc::from([[0.0_f32; 3]]),
+                as_shot_wb,
+                cam_to_srgb,
+                semantic_masks,
+                exif_orientation: 1,
+                matched_lens: None,
+                focal_length_mm: None,
+                aperture_f_number: None,
+            };
+        }
 
+        let target = target_max_dim.max(1);
+        let max_dim = (w as usize).max(h as usize);
+        let (preview_w, preview_h) = if max_dim <= target {
+            (w as usize, h as usize)
+        } else {
+            let scale = target as f64 / max_dim as f64;
+            (
+                ((w as f64 * scale).round() as usize).clamp(1, w as usize),
+                ((h as f64 * scale).round() as usize).clamp(1, h as usize),
+            )
+        };
+
+        let lut: [f32; 256] = std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2));
+        let raw_slice = img.as_raw();
         let mut samples_rgb = Vec::with_capacity(preview_w * preview_h);
         for py in 0..preview_h {
-            let sy = (py * step) as u32;
+            let sy = ((py as u64 * h as u64) / preview_h as u64).min(h as u64 - 1) as usize;
+            let row_off = sy * w as usize;
             for px in 0..preview_w {
-                let sx = (px * step) as u32;
-                let pixel = img.get_pixel(sx.min(w.saturating_sub(1)), sy.min(h.saturating_sub(1)));
-                let r = ((pixel[0] as f32) / 255.0).powf(2.2);
-                let g = ((pixel[1] as f32) / 255.0).powf(2.2);
-                let b = ((pixel[2] as f32) / 255.0).powf(2.2);
-                samples_rgb.push([r, g, b]);
+                let sx = ((px as u64 * w as u64) / preview_w as u64).min(w as u64 - 1) as usize;
+                let idx = (row_off + sx) * 3;
+                samples_rgb.push([
+                    lut[raw_slice[idx] as usize],
+                    lut[raw_slice[idx + 1] as usize],
+                    lut[raw_slice[idx + 2] as usize],
+                ]);
             }
         }
 
-        let as_shot_wb = [1.0, 1.0, 1.0];
-        let cam_to_srgb = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
         let semantic_masks = infer_preview_semantic_masks(
             &samples_rgb,
             preview_w,

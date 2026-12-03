@@ -4,11 +4,17 @@
 
 pub mod conditioning;
 pub mod denoiser;
+pub mod masking;
 pub mod segmentation;
 pub mod tiling;
 
 pub use conditioning::{anscombe_transform, inverse_anscombe_transform, AnscombeParams};
 pub use denoiser::{NeuralTileDenoiser, SimulatedTileDenoiser, SimulationMode};
+pub use masking::{
+    distance_to_polygon_edge, point_in_polygon, process_sam_request, rasterize_lasso_polygon,
+    sample_lasso_polygon, CoreMlPersonSegmenter, CoreMlSamSegmenter, PersonMaskSet,
+    PersonSegmenter, SamAsyncRequest, SamMaskResult, SamSegmenter,
+};
 pub use segmentation::{CoreMlSemanticSegmenter, SemanticMaskSet, SemanticSegmenter};
 pub use tiling::{TileBlender, TileSlicer};
 

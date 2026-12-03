@@ -289,6 +289,8 @@ impl RrawApp {
 
         if !matches!(family, ToolFamily::All | ToolFamily::LocalMasks) {
             self.session.grading.masks.active_brush_mask_idx = None;
+            self.session.grading.masks.active_lasso_mask_idx = None;
+            self.session.grading.masks.active_parametric_picker = None;
         }
 
         if !matches!(family, ToolFamily::All | ToolFamily::Geometry) {
@@ -318,6 +320,8 @@ impl RrawApp {
             ActiveCanvasTool::ParallelLines(self.viewport.geometry_tools.parallel_phase)
         } else if let Some(idx) = self.session.grading.masks.active_brush_mask_idx {
             ActiveCanvasTool::FreehandBrush(idx)
+        } else if let Some(idx) = self.session.grading.masks.active_lasso_mask_idx {
+            ActiveCanvasTool::Lasso(idx)
         } else if self.session.grading.masks.spot_tool_active {
             ActiveCanvasTool::SpotTool
         } else if let Some(target) = self.session.grading.masks.active_parametric_picker {
@@ -342,6 +346,7 @@ impl RrawApp {
         self.viewport.geometry_tools.parallel_line2 = None;
         self.viewport.geometry_tools.parallel_drag_start = None;
         self.session.grading.masks.active_brush_mask_idx = None;
+        self.session.grading.masks.active_lasso_mask_idx = None;
         self.session.grading.masks.spot_tool_active = false;
         self.session.grading.masks.active_parametric_picker = None;
         self.viewport.point_color_picker_active = false;
@@ -364,6 +369,9 @@ impl RrawApp {
             }
             ActiveCanvasTool::FreehandBrush(mask_idx) => {
                 self.session.grading.masks.active_brush_mask_idx = Some(mask_idx);
+            }
+            ActiveCanvasTool::Lasso(lasso_idx) => {
+                self.session.grading.masks.active_lasso_mask_idx = Some(lasso_idx);
             }
             ActiveCanvasTool::SpotTool => {
                 self.session.grading.masks.spot_tool_active = true;
@@ -415,6 +423,34 @@ impl RrawApp {
     pub fn current_headroom(&self) -> f32 {
         self.headroom_provider.current_headroom().active_headroom()
     }
+
+    /// Drains completed or failed background thumbnail generation results into GPU textures.
+    pub fn drain_thumbnail_results(&mut self, ctx: &egui::Context) {
+        while let Ok((path, img_opt)) = self.workers.thumbnail_receiver.try_recv() {
+            self.workers.thumbnail_pending.remove(&path);
+            let Some(img) = img_opt else {
+                self.workers.thumbnail_failed.insert(path);
+                continue;
+            };
+            let is_currently_active = self
+                .session
+                .loaded_photo
+                .as_ref()
+                .is_some_and(|p| p.path == path);
+            if !is_currently_active {
+                if let Some(tex) = self.workers.thumbnail_textures.get_mut(&path) {
+                    tex.set(img, egui::TextureOptions::LINEAR);
+                } else {
+                    let tex = ctx.load_texture(
+                        format!("thumb_{}", path.display()),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.workers.thumbnail_textures.insert(path, tex);
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for RrawApp {
@@ -425,27 +461,7 @@ impl eframe::App for RrawApp {
         self.drain_decode_results();
         self.library.folder_tree.drain_background_results();
 
-        // Drain completed thumbnail images from background workers
-        while let Ok((path, img)) = self.workers.thumbnail_receiver.try_recv() {
-            self.workers.thumbnail_pending.remove(&path);
-            let is_currently_active = self
-                .session
-                .loaded_photo
-                .as_ref()
-                .is_some_and(|p| p.path == path);
-            if !is_currently_active {
-                if let Some(tex) = self.workers.thumbnail_textures.get_mut(&path) {
-                    tex.set(img, egui::TextureOptions::LINEAR);
-                } else {
-                    let tex = ui.ctx().load_texture(
-                        format!("thumb_{}", path.display()),
-                        img,
-                        egui::TextureOptions::LINEAR,
-                    );
-                    self.workers.thumbnail_textures.insert(path, tex);
-                }
-            }
-        }
+        self.drain_thumbnail_results(ui.ctx());
 
         if !self.workers.thumbnail_pending.is_empty() {
             ui.ctx().request_repaint();

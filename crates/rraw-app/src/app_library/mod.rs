@@ -91,15 +91,9 @@ impl RrawApp {
         }
     }
 
-    /// Dispatches a thumbnail generation request to background worker pool if not already loaded or pending.
+    /// Dispatches a thumbnail generation request to background worker pool if not already loaded, pending, or failed.
     pub fn request_thumbnail(&mut self, path: PathBuf) {
-        if self.workers.thumbnail_textures.contains_key(&path)
-            || !self.workers.thumbnail_pending.insert(path.clone())
-        {
-            return;
-        }
-
-        let _ = self.workers.thumbnail_req_tx.send(path);
+        self.workers.request_thumbnail(path);
     }
 
     /// Changes the active directory in the file explorer and preloads sidecars.

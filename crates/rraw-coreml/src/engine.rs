@@ -5,7 +5,10 @@
 use crate::descriptor::CoreMlError;
 use crate::hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
 use rayon::prelude::*;
-use rraw_ai::{CoreMlSemanticSegmenter, SemanticMaskSet, SemanticSegmenter};
+use rraw_ai::{
+    CoreMlPersonSegmenter, CoreMlSamSegmenter, CoreMlSemanticSegmenter, PersonMaskSet,
+    PersonSegmenter, SamMaskResult, SamSegmenter, SemanticMaskSet, SemanticSegmenter,
+};
 use rraw_core::AiError;
 use std::path::{Path, PathBuf};
 
@@ -195,6 +198,31 @@ impl CoreMlEngine {
     ) -> Result<SemanticMaskSet, AiError> {
         let segmenter = CoreMlSemanticSegmenter::new();
         segmenter.segment_rgb(rgb, width, height)
+    }
+
+    /// Executes 5-class granular person segmentation (`Face`, `Skin`, `Eyes`, `Hair`, `Clothing`).
+    pub fn run_person_segmentation(
+        &self,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+    ) -> Result<PersonMaskSet, AiError> {
+        let segmenter = CoreMlPersonSegmenter::new();
+        segmenter.segment_person_rgb(rgb, width, height)
+    }
+
+    /// Executes interactive SAM point/lasso segmentation inference.
+    pub fn run_sam_segmentation(
+        &self,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+        prompts: &[rraw_core::SamPointPrompt],
+        lasso_points: &[[f32; 2]],
+        token: rraw_core::Stage0Token,
+    ) -> Result<SamMaskResult, AiError> {
+        let segmenter = CoreMlSamSegmenter::new();
+        segmenter.segment_prompts(rgb, width, height, prompts, lasso_points, token)
     }
 }
 

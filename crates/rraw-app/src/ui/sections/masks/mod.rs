@@ -3,16 +3,17 @@
 //! AI semantic masks and local geometric/brush masks inspector section.
 
 mod local;
+mod person_lasso;
 mod semantic;
 
 use std::ops::RangeInclusive;
 
 use egui::Ui;
-use rraw_core::SemanticMaskCategory;
+use rraw_core::{PersonRegion, SemanticMaskCategory};
 
 use super::SectionOutput;
 use crate::i18n::{Key, Language};
-use crate::state::{LocalMaskLayer, SemanticMaskLayer};
+use crate::state::{LassoMaskLayer, LocalMaskLayer, PersonMaskLayer, SemanticMaskLayer};
 
 /// Mutable mask state and language context for the AI Semantic & Local Masks inspector section.
 pub struct MaskUiContext<'a> {
@@ -21,6 +22,11 @@ pub struct MaskUiContext<'a> {
     pub active_brush_mask_idx: &'a mut Option<usize>,
     pub semantic_masks: &'a mut Vec<SemanticMaskLayer>,
     pub show_semantic_mask_overlay: &'a mut Option<SemanticMaskCategory>,
+    pub person_masks: &'a mut Vec<PersonMaskLayer>,
+    pub show_person_mask_overlay: &'a mut Option<PersonRegion>,
+    pub lasso_masks: &'a mut Vec<LassoMaskLayer>,
+    pub show_lasso_mask_overlay: &'a mut Option<usize>,
+    pub active_lasso_mask_idx: &'a mut Option<usize>,
     pub active_parametric_picker: &'a mut Option<usize>,
     pub language: Language,
 }
@@ -80,6 +86,7 @@ pub fn render(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) -> SectionOutput {
     let mut out = SectionOutput::nothing();
     let mut changed = local::render_geometric_masks_section(ui, ctx);
     changed |= semantic::render_ai_semantic_masks_section(ui, ctx, &mut out);
+    changed |= person_lasso::render_person_and_lasso_section(ui, ctx, &mut out);
 
     if changed {
         out.mark_custom_preset = true;

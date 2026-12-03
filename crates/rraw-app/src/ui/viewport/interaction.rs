@@ -98,6 +98,7 @@ pub struct PanZoomContext<'a> {
     pub layout: &'a ViewportLayout,
     pub is_tool_active: bool,
     pub is_brush_active: bool,
+    pub is_lasso_active: bool,
 }
 
 /// Handles viewport pan clamping, drag panning, double-click 100%/fit toggle, and wheel zoom.
@@ -148,7 +149,7 @@ pub fn handle_pan_and_zoom(
     let scroll = ui.input(|i| i.smooth_scroll_delta.y);
     if scroll.abs() > 0.0
         && resp.hovered()
-        && (!ctx.is_tool_active || ctx.is_brush_active)
+        && (!ctx.is_tool_active || ctx.is_brush_active || ctx.is_lasso_active)
         && !viewport.crop.is_editing
     {
         let (next_zoom, next_pan) = compute_scroll_zoom(
@@ -182,12 +183,13 @@ pub fn resolve_show_original(
     viewport: &ViewportController,
     ctx: &OriginalPreviewContext,
 ) -> bool {
-    let is_holding_right_click = ui.input(|i| {
-        i.pointer.button_down(egui::PointerButton::Secondary)
-            && i.pointer
-                .interact_pos()
-                .is_some_and(|p| ctx.available_rect.contains(p))
-    });
+    let is_holding_right_click = !ctx.is_tool_active
+        && ui.input(|i| {
+            i.pointer.button_down(egui::PointerButton::Secondary)
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| ctx.available_rect.contains(p))
+        });
 
     let is_holding_shortcut_key = !ui.ctx().egui_wants_keyboard_input()
         && ui.input(|i| {

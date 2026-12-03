@@ -83,5 +83,20 @@ opt-level = 3
 [profile.dev.package.rraw-app]
 opt-level = 3
 
+[profile.dev.package.rraw-core]
+opt-level = 3
+
+[profile.dev.package.rraw-gpu]
+opt-level = 3
+
+[profile.dev.package.rraw-ai]
+opt-level = 3
+
+[profile.dev.package.rraw-coreml]
+opt-level = 3
+
+[profile.dev.package.rraw-optics]
+opt-level = 3
+
 [profile.dev.package.zune-jpegxl]
 opt-level = 3

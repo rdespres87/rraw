@@ -11,6 +11,11 @@ use crate::i18n::{Key, Language};
 pub struct MaskGradingState {
     pub semantic_masks: Vec<SemanticMaskLayer>,
     pub show_semantic_mask_overlay: Option<rraw_core::SemanticMaskCategory>,
+    pub person_masks: Vec<PersonMaskLayer>,
+    pub show_person_mask_overlay: Option<rraw_core::PersonRegion>,
+    pub lasso_masks: Vec<LassoMaskLayer>,
+    pub show_lasso_mask_overlay: Option<usize>,
+    pub active_lasso_mask_idx: Option<usize>,
     pub local_masks: Vec<LocalMaskLayer>,
     pub show_local_mask_overlay: Option<usize>,
     pub active_brush_mask_idx: Option<usize>,
@@ -21,10 +26,33 @@ pub struct MaskGradingState {
 }
 
 impl MaskGradingState {
-    /// Returns true if no semantic, local mask layers, or spot patches are configured.
+    /// Returns true if no semantic, person, lasso, local mask layers, or spot patches are configured.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.semantic_masks.is_empty() && self.local_masks.is_empty() && self.spots.is_empty()
+        self.semantic_masks.is_empty()
+            && self.person_masks.is_empty()
+            && self.lasso_masks.is_empty()
+            && self.local_masks.is_empty()
+            && self.spots.is_empty()
+    }
+
+    /// Returns a mutable reference to the person mask layer for `region`, creating it if absent.
+    pub fn upsert_person_mask(&mut self, region: rraw_core::PersonRegion) -> &mut PersonMaskLayer {
+        if let Some(pos) = self.person_masks.iter().position(|m| m.region == region) {
+            &mut self.person_masks[pos]
+        } else {
+            self.person_masks.push(PersonMaskLayer::new(region));
+            let last_idx = self.person_masks.len() - 1;
+            &mut self.person_masks[last_idx]
+        }
+    }
+
+    /// Removes the person mask layer for `region` if present.
+    pub fn remove_person_mask(&mut self, region: rraw_core::PersonRegion) {
+        self.person_masks.retain(|m| m.region != region);
+        if self.show_person_mask_overlay == Some(region) {
+            self.show_person_mask_overlay = None;
+        }
     }
 
     /// Returns a mutable reference to the semantic mask layer for `category`, creating it if absent.
@@ -125,6 +153,132 @@ impl SemanticMaskLayer {
             }
             rraw_core::SemanticMaskCategory::Portrait => Key::SemanticMaskPortrait.translate(lang),
         }
+    }
+}
+
+/// Local adjustment layer targeting a granular AI person region (`Face`, `Skin`, `Eyes`, `Hair`, `Clothing`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PersonMaskLayer {
+    pub region: rraw_core::PersonRegion,
+    pub enabled: bool,
+    pub invert: bool,
+    pub feather: f32,
+    pub opacity: f32,
+    pub exposure_ev: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub temperature_shift: f32,
+    #[serde(default)]
+    pub blend_op: rraw_core::MaskBlendOp,
+}
+
+impl PersonMaskLayer {
+    /// Creates a new enabled person-region mask layer with neutral grading offsets.
+    #[must_use]
+    pub const fn new(region: rraw_core::PersonRegion) -> Self {
+        Self {
+            region,
+            enabled: true,
+            invert: false,
+            feather: 0.35,
+            opacity: 1.0,
+            exposure_ev: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            temperature_shift: 0.0,
+            blend_op: rraw_core::MaskBlendOp::Add,
+        }
+    }
+
+    /// Returns `true` if this layer contributes no effective color or exposure change.
+    #[must_use]
+    pub fn is_neutral(&self) -> bool {
+        !self.enabled
+            || (self.blend_op == rraw_core::MaskBlendOp::Add
+                && (self.opacity <= 1e-4
+                    || (self.exposure_ev.abs() < 1e-4
+                        && self.contrast.abs() < 1e-3
+                        && self.saturation.abs() < 1e-3
+                        && self.temperature_shift.abs() < 1e-3)))
+            || (self.blend_op == rraw_core::MaskBlendOp::Subtract && self.opacity <= 1e-4)
+    }
+
+    /// Language-aware UI label for a person region.
+    #[must_use]
+    pub fn region_label_lang(region: rraw_core::PersonRegion, lang: Language) -> &'static str {
+        match region {
+            rraw_core::PersonRegion::Face => Key::PersonMaskFace.translate(lang),
+            rraw_core::PersonRegion::Skin => Key::PersonMaskSkin.translate(lang),
+            rraw_core::PersonRegion::Eyes => Key::PersonMaskEyes.translate(lang),
+            rraw_core::PersonRegion::Hair => Key::PersonMaskHair.translate(lang),
+            rraw_core::PersonRegion::Clothing => Key::PersonMaskClothing.translate(lang),
+        }
+    }
+}
+
+/// Interactive SAM / polygon lasso mask layer stored in `.rraw.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LassoMaskLayer {
+    pub id: String,
+    #[serde(default)]
+    pub points: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub prompts: Vec<rraw_core::SamPointPrompt>,
+    pub enabled: bool,
+    pub invert: bool,
+    pub feather: f32,
+    pub opacity: f32,
+    pub exposure_ev: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub temperature_shift: f32,
+    #[serde(default)]
+    pub blend_op: rraw_core::MaskBlendOp,
+}
+
+impl LassoMaskLayer {
+    /// Creates a new enabled lasso/SAM mask layer with neutral grading offsets.
+    #[must_use]
+    pub fn new(id: String, points: Vec<[f32; 2]>, prompts: Vec<rraw_core::SamPointPrompt>) -> Self {
+        Self {
+            id,
+            points,
+            prompts,
+            enabled: true,
+            invert: false,
+            feather: 0.25,
+            opacity: 1.0,
+            exposure_ev: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            temperature_shift: 0.0,
+            blend_op: rraw_core::MaskBlendOp::Add,
+        }
+    }
+
+    /// Returns `true` if this layer contributes no effective color or exposure change.
+    #[must_use]
+    pub fn is_neutral(&self) -> bool {
+        !self.enabled
+            || (self.blend_op == rraw_core::MaskBlendOp::Add
+                && (self.opacity <= 1e-4
+                    || (self.exposure_ev.abs() < 1e-4
+                        && self.contrast.abs() < 1e-3
+                        && self.saturation.abs() < 1e-3
+                        && self.temperature_shift.abs() < 1e-3)))
+            || (self.blend_op == rraw_core::MaskBlendOp::Subtract && self.opacity <= 1e-4)
+    }
+
+    /// Returns `true` when this layer has either a closed contour or SAM point prompts.
+    #[must_use]
+    pub fn has_geometry(&self) -> bool {
+        self.points.len() >= 3 || !self.prompts.is_empty()
+    }
+
+    /// Returns `true` when this layer emits an active mask plane in CPU/GPU Stage 6 evaluation.
+    #[must_use]
+    pub fn is_stage6_renderable(&self) -> bool {
+        !self.is_neutral() && (self.has_geometry() || self.invert)
     }
 }
 

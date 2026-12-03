@@ -127,3 +127,47 @@ pub fn render_brush_hud(
     painter.rect_filled(badge_rect, 5.0, badge_color);
     painter.galley(hud_pos + Vec2::new(8.0, 4.0), galley, Color32::WHITE);
 }
+
+/// Active Lasso & SAM interactive mask HUD badge anchored safely inside `available_rect`.
+pub fn render_lasso_hud(
+    painter: &Painter,
+    available_rect: Rect,
+    layer: &crate::state::LassoMaskLayer,
+    has_mask_overlay: bool,
+    zoom_level: f32,
+    cur_lang: Language,
+) {
+    let top_y = if has_mask_overlay { 82.0 } else { 48.0 };
+    let zoom_str = if zoom_level > 0.0 {
+        crate::i18n::tc(cur_lang, "Hud.Brush.ZoomSuffix")
+            .replace("{pct}", &format!("{:.0}", zoom_level * 100.0))
+    } else {
+        String::new()
+    };
+    let hud_text = crate::i18n::tc(cur_lang, "Hud.Lasso.Banner")
+        .replace("{name}", &layer.id)
+        .replace("{pts}", &layer.points.len().to_string())
+        .replace("{sam}", &layer.prompts.len().to_string())
+        .replace("{zoom}", &zoom_str);
+    let hud_pos = Pos2::new(available_rect.left() + 18.0, available_rect.top() + top_y);
+    let max_text_w = (available_rect.width() - 52.0).max(160.0);
+    let galley = painter.layout(
+        hud_text,
+        egui::FontId::proportional(12.0),
+        Color32::from_rgb(245, 240, 250),
+        max_text_w,
+    );
+    let badge_rect = Rect::from_min_size(hud_pos, galley.size() + Vec2::new(16.0, 8.0));
+    painter.rect_filled(
+        badge_rect,
+        5.0,
+        Color32::from_rgba_unmultiplied(40, 24, 48, 225),
+    );
+    painter.rect_stroke(
+        badge_rect,
+        5.0,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 80, 155, 190)),
+        StrokeKind::Outside,
+    );
+    painter.galley(hud_pos + Vec2::new(8.0, 4.0), galley, Color32::WHITE);
+}

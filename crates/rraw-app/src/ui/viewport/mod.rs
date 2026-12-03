@@ -9,6 +9,7 @@ pub mod crop_overlay;
 pub mod eyedropper;
 pub mod hud;
 pub mod interaction;
+pub mod lasso_overlay;
 pub mod perspective_tools;
 pub mod split_compare;
 pub mod spot_overlay;
@@ -95,12 +96,15 @@ impl RrawApp {
                         .masks
                         .active_parametric_picker
                         .is_some();
+                    let is_lasso_active =
+                        self.session.grading.masks.active_lasso_mask_idx.is_some();
                     let is_tool_active = self.viewport.geometry_tools.horizon_active
                         || self.viewport.geometry_tools.parallel_phase
                             != ParallelToolPhase::Inactive
                         || is_brush_active
                         || is_spot_active
                         || is_eyedropper_active
+                        || is_lasso_active
                         || self.viewport.point_color_picker_active;
 
                     if is_brush_active {
@@ -112,6 +116,7 @@ impl RrawApp {
                         layout: &layout,
                         is_tool_active,
                         is_brush_active,
+                        is_lasso_active,
                     };
                     let is_panning_override = interaction::handle_pan_and_zoom(
                         ui,
@@ -250,16 +255,36 @@ impl RrawApp {
             );
         }
 
-        if let Some(mask_idx) = self.session.grading.masks.show_local_mask_overlay {
-            let default_mask_name = crate::i18n::tc(cur_lang, "Viewport.DefaultMaskName");
-            let mask_name = self
-                .session
-                .grading
-                .masks
-                .local_masks
-                .get(mask_idx)
-                .map_or(default_mask_name, |m| m.name.as_str());
-            hud::render_local_mask_hud(painter, available_rect, mask_name, cur_lang);
+        let mask_overlay_label =
+            if let Some(mask_idx) = self.session.grading.masks.show_local_mask_overlay {
+                let default_mask_name = crate::i18n::tc(cur_lang, "Viewport.DefaultMaskName");
+                Some(
+                    self.session
+                        .grading
+                        .masks
+                        .local_masks
+                        .get(mask_idx)
+                        .map_or(default_mask_name, |m| m.name.as_str())
+                        .to_string(),
+                )
+            } else if let Some(lasso_idx) = self.session.grading.masks.show_lasso_mask_overlay {
+                Some(
+                    self.session
+                        .grading
+                        .masks
+                        .lasso_masks
+                        .get(lasso_idx)
+                        .map_or_else(|| "Lasso".to_owned(), |m| m.id.clone()),
+                )
+            } else {
+                self.session
+                    .grading
+                    .masks
+                    .show_person_mask_overlay
+                    .map(|region| format!("{region:?}"))
+            };
+        if let Some(mask_name) = mask_overlay_label {
+            hud::render_local_mask_hud(painter, available_rect, &mask_name, cur_lang);
         }
     }
 
@@ -338,6 +363,43 @@ impl RrawApp {
             if resp.secondary_clicked() {
                 self.session.grading.masks.spot_tool_active = false;
                 self.status_message = self.t(Key::EscapeSpotDeactivated).to_string();
+            }
+        }
+
+        if self.session.grading.masks.active_lasso_mask_idx.is_some() {
+            let has_mask_overlay = self.session.grading.masks.show_local_mask_overlay.is_some()
+                || self.session.grading.masks.show_lasso_mask_overlay.is_some()
+                || self
+                    .session
+                    .grading
+                    .masks
+                    .show_person_mask_overlay
+                    .is_some();
+            let lasso_ctx = lasso_overlay::LassoOverlayContext {
+                viewport: brush_ctx,
+                geometry: &self.session.grading.geometry,
+                has_mask_overlay,
+                zoom_level: self.viewport.camera.zoom_level,
+                language: cur_lang,
+            };
+            let lasso_out = lasso_overlay::handle_lasso_overlay(
+                ui,
+                resp,
+                painter,
+                &lasso_ctx,
+                &mut self.session.grading.masks.lasso_masks,
+                &mut self.session.grading.masks.active_lasso_mask_idx,
+            );
+            if lasso_out.needs_preview_update {
+                self.session.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+            if lasso_out.save_sidecar {
+                self.session.sidecar_dirty = true;
+            }
+            if lasso_out.finished {
+                self.status_message = self.t(Key::EscapeBrushDeactivated).to_string();
+                ui.ctx().request_repaint();
             }
         }
 

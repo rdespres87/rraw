@@ -14,14 +14,16 @@ pub mod stage3;
 pub mod stage4;
 pub mod stage5;
 pub mod stage6;
+pub mod stage6_workspace;
 pub mod stage7;
 
 pub use cache::{LruVramCache, VramPhotoEntry};
 pub use context::GpuContext;
 pub use error::GpuError;
 pub use fused::{
-    execute_stages5_to_7_fused, execute_stages5_to_7_fused_with_workspace, FusedPreviewOutput,
-    FusedPreviewRequest, FusedWorkspace,
+    execute_stages5_to_7_fused, execute_stages5_to_7_fused_with_lasso,
+    execute_stages5_to_7_fused_with_masks, execute_stages5_to_7_fused_with_workspace,
+    FusedPreviewOutput, FusedPreviewRequest, FusedWorkspace,
 };
 pub use pipeline::{Stage1Params, Stage1Pipeline, Stage2Params, Stage2Pipeline};
 pub use profiler::{GpuPipelineProfiler, PipelineDispatchContext, RawSensorFrame};
@@ -30,7 +32,10 @@ pub use spot::{SpotParams, SpotPipeline};
 pub use stage3::{Stage3Params, Stage3RlPipeline};
 pub use stage4::{Stage4Params, Stage4WarpPipeline};
 pub use stage5::{Stage5Params, Stage5Pipeline};
-pub use stage6::{SemanticMaskPass, Stage6IoBuffers, Stage6Params, Stage6Pipeline};
+pub use stage6::{ExtraMaskPass, SemanticMaskPass, Stage6IoBuffers, Stage6Params, Stage6Pipeline};
+pub use stage6_workspace::{
+    PrecomputedLassoPlane, Stage6DispatchArgs, Stage6MaskPasses, Stage6Workspace,
+};
 pub use stage7::{Stage7IoBuffers, Stage7Params, Stage7Pipeline};
 
 use rraw_color::effective_laplacian_octaves;

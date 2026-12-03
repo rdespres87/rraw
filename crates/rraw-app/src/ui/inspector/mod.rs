@@ -240,6 +240,8 @@ impl RrawApp {
                 let is_section_open = state.is_open();
                 if section == DarkroomSection::AiSemanticMasks && !is_section_open {
                     self.session.grading.masks.active_brush_mask_idx = None;
+                    self.session.grading.masks.active_lasso_mask_idx = None;
+                    self.session.grading.masks.active_parametric_picker = None;
                 }
 
                 state
@@ -275,6 +277,7 @@ impl RrawApp {
                                     }
                                     DarkroomSection::AiSemanticMasks => {
                                         self.session.grading.masks.active_brush_mask_idx = None;
+                                        self.session.grading.masks.active_lasso_mask_idx = None;
                                         self.session.grading.masks.active_parametric_picker = None;
                                     }
                                     _ => {}
@@ -370,11 +373,19 @@ impl RrawApp {
         let prev_horizon = self.viewport.geometry_tools.horizon_active;
         let prev_phase = self.viewport.geometry_tools.parallel_phase;
         let prev_brush = self.session.grading.masks.active_brush_mask_idx;
+        let prev_lasso = self.session.grading.masks.active_lasso_mask_idx;
         let prev_spot = self.session.grading.masks.spot_tool_active;
         let prev_picker = self.session.grading.masks.active_parametric_picker;
         let prev_point_picker = self.viewport.point_color_picker_active;
         let result = f(self);
         self.reconcile_canvas_tool_transitions(prev_crop, prev_horizon, prev_phase, prev_brush);
+        if prev_lasso != self.session.grading.masks.active_lasso_mask_idx {
+            if let Some(lasso_idx) = self.session.grading.masks.active_lasso_mask_idx {
+                self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::Lasso(
+                    lasso_idx,
+                ));
+            }
+        }
         if !prev_spot && self.session.grading.masks.spot_tool_active {
             self.activate_canvas_tool(crate::controllers::viewport::ActiveCanvasTool::SpotTool);
         }

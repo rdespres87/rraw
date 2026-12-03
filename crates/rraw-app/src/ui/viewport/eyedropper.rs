@@ -53,7 +53,12 @@ pub fn handle_parametric_eyedropper(
 
                 if let Some(base) = base_preview {
                     let resolved = grading.resolved_for_render();
-                    let frame = PreparedGradingFrame::prepare(base, resolved.as_ref(), false);
+                    let frame = PreparedGradingFrame::prepare_with_options(
+                        base,
+                        resolved.as_ref(),
+                        false,
+                        false,
+                    );
                     let [r, g, b] = frame.sample_pre_stage6_acescg(u_norm, v_norm);
 
                     if let Some(mask) = grading.masks.local_masks.get_mut(idx) {
@@ -107,7 +112,12 @@ pub fn handle_point_color_eyedropper(
                 );
                 if let Some(base) = base_preview {
                     let resolved = grading.resolved_for_render();
-                    let frame = PreparedGradingFrame::prepare(base, resolved.as_ref(), false);
+                    let frame = PreparedGradingFrame::prepare_with_options(
+                        base,
+                        resolved.as_ref(),
+                        false,
+                        false,
+                    );
                     let rgb = frame.sample_pre_stage6_acescg(u_norm, v_norm);
                     grading
                         .color

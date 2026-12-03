@@ -75,6 +75,8 @@ pub fn render_preview_from_base_profiled(
 
     let frame = PreparedGradingFrame::prepare(base, grading, true);
     let is_identity_geom = frame.is_identity_geom_base();
+    let person_masks_opt = frame.person_masks();
+    let lasso_grids = frame.lasso_grids();
 
     struct RowHistogram {
         hist_r: [u32; 256],
@@ -150,6 +152,49 @@ pub fn render_preview_from_base_profiled(
                         base.semantic_masks
                             .sample_bilinear(overlay_cat, sem_u, sem_v, inv, fth)
                             * 0.65;
+                    if mask_w > 1e-3 {
+                        u8_r = ((u8_r as f32) * (1.0 - mask_w) + 255.0 * mask_w).clamp(0.0, 255.0)
+                            as u8;
+                        u8_g = ((u8_g as f32) * (1.0 - mask_w) + 40.0 * mask_w).clamp(0.0, 255.0)
+                            as u8;
+                        u8_b = ((u8_b as f32) * (1.0 - mask_w) + 115.0 * mask_w).clamp(0.0, 255.0)
+                            as u8;
+                    }
+                }
+
+                if let Some(region) = grading.masks.show_person_mask_overlay {
+                    if let Some(pmasks) = person_masks_opt {
+                        let (inv, fth) = grading
+                            .masks
+                            .person_masks
+                            .iter()
+                            .find(|m| m.region == region)
+                            .map_or((false, 0.35), |m| (m.invert, m.feather));
+                        let (sem_u, sem_v) =
+                            frame.geometry().map_output_uv_to_source_uv(u_norm, v_norm);
+                        let mask_w = pmasks.sample_bilinear(region, sem_u, sem_v, inv, fth) * 0.65;
+                        if mask_w > 1e-3 {
+                            u8_r = ((u8_r as f32) * (1.0 - mask_w) + 255.0 * mask_w)
+                                .clamp(0.0, 255.0) as u8;
+                            u8_g = ((u8_g as f32) * (1.0 - mask_w) + 40.0 * mask_w)
+                                .clamp(0.0, 255.0) as u8;
+                            u8_b = ((u8_b as f32) * (1.0 - mask_w) + 115.0 * mask_w)
+                                .clamp(0.0, 255.0) as u8;
+                        }
+                    }
+                }
+
+                if let Some(lasso_idx) = grading.masks.show_lasso_mask_overlay {
+                    let raw_w = if let Some(Some(grid)) = lasso_grids.get(lasso_idx) {
+                        grid.sample(u_norm, v_norm)
+                    } else if let Some(m) = grading.masks.lasso_masks.get(lasso_idx) {
+                        super::masks::sample_lasso_cached(
+                            &m.points, u_norm, v_norm, m.feather, m.invert,
+                        )
+                    } else {
+                        0.0
+                    };
+                    let mask_w = raw_w * 0.65;
                     if mask_w > 1e-3 {
                         u8_r = ((u8_r as f32) * (1.0 - mask_w) + 255.0 * mask_w).clamp(0.0, 255.0)
                             as u8;

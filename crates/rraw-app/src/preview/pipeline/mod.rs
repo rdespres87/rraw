@@ -2,6 +2,7 @@
 
 //! Unified color rendering pipeline, LUT evaluation, tone curves, and export rasterization.
 
+use super::masks::PrecomputedLassoGrid;
 use super::types::BaseRgbPreview;
 use crate::state::*;
 
@@ -129,12 +130,13 @@ pub struct GradingUniformPayload {
     pub cv_round: f32,
 }
 
-/// Heap-allocated precomputed pixel, gain-map, curve-LUT, and spatial brush-grid buffers.
+/// Heap-allocated precomputed pixel, gain-map, curve-LUT, and spatial brush/lasso grid buffers.
 pub struct FramePrecomputedBuffers {
     pub processed_samples: Option<Vec<[f32; 3]>>,
     pub smart_lighting_map: Option<Vec<f32>>,
     pub curves_lut: Box<[[f32; 4]; 1024]>,
     pub brush_grids: Vec<Option<PrecomputedBrushGrid>>,
+    pub lasso_grids: Vec<Option<PrecomputedLassoGrid>>,
 }
 
 /// Single-slot thread-local cache for `LensfunDatabase::find_lens` + `interpolate_model`
@@ -250,16 +252,29 @@ pub struct PreparedGradingFrame<'a> {
     geometry: FrameGeometry,
     uniforms: GradingUniformPayload,
     buffers: FramePrecomputedBuffers,
+    person_masks: Option<std::sync::Arc<rraw_ai::PersonMaskSet>>,
 }
 
 impl<'a> PreparedGradingFrame<'a> {
     /// Precomputes all frame-level matrices, LUTs, denoise/defringe buffers, AABB brush grids,
-    /// and smart lighting gain maps required for parallel per-pixel evaluation.
+    /// AI person segmentation maps, lasso/SAM probability grids, and smart lighting gain maps.
     #[must_use]
     pub fn prepare(
         base: &'a BaseRgbPreview,
         grading: &'a DarkroomGradingState,
         allow_defringe_mask: bool,
+    ) -> Self {
+        Self::prepare_with_options(base, grading, allow_defringe_mask, true)
+    }
+
+    /// Precomputes frame state, skipping AI person/lasso inference when `precompute_ai_masks` is `false`
+    /// (for pre-Stage-5 GPU prep and interactive eyedropper pixel sampling).
+    #[must_use]
+    pub fn prepare_with_options(
+        base: &'a BaseRgbPreview,
+        grading: &'a DarkroomGradingState,
+        allow_defringe_mask: bool,
+        precompute_ai_masks: bool,
     ) -> Self {
         let preview_w = base.width;
         let preview_h = base.height;
@@ -402,6 +417,37 @@ impl<'a> PreparedGradingFrame<'a> {
             &grading.smart_lighting,
         );
 
+        let has_active_person = grading.masks.person_masks.iter().any(|m| !m.is_neutral());
+        let person_masks = (precompute_ai_masks
+            && (has_active_person || grading.masks.show_person_mask_overlay.is_some()))
+        .then(|| {
+            super::masks::infer_preview_person_masks(
+                &base.samples_rgb,
+                base.width,
+                base.height,
+                base.as_shot_wb,
+                base.cam_to_srgb,
+            )
+        });
+
+        let lasso_grids: Vec<Option<PrecomputedLassoGrid>> = if precompute_ai_masks {
+            grading
+                .masks
+                .lasso_masks
+                .iter()
+                .enumerate()
+                .map(|(idx, layer)| {
+                    PrecomputedLassoGrid::from_layer(
+                        Some(base),
+                        layer,
+                        grading.masks.show_lasso_mask_overlay == Some(idx),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         Self {
             base,
             grading,
@@ -442,7 +488,9 @@ impl<'a> PreparedGradingFrame<'a> {
                 smart_lighting_map,
                 curves_lut,
                 brush_grids,
+                lasso_grids,
             },
+            person_masks,
         }
     }
 
@@ -465,6 +513,20 @@ impl<'a> PreparedGradingFrame<'a> {
     #[must_use]
     pub fn brush_grids(&self) -> &[Option<PrecomputedBrushGrid>] {
         &self.buffers.brush_grids
+    }
+
+    /// Returns the precomputed spatial lasso / SAM probability grids.
+    #[inline]
+    #[must_use]
+    pub fn lasso_grids(&self) -> &[Option<PrecomputedLassoGrid>] {
+        &self.buffers.lasso_grids
+    }
+
+    /// Returns the inferred 5-class CoreML AI person segmentation map if active.
+    #[inline]
+    #[must_use]
+    pub fn person_masks(&self) -> Option<&rraw_ai::PersonMaskSet> {
+        self.person_masks.as_deref()
     }
 
     /// Returns the effective linear RGB samples (after optional denoise/defringe pre-processing).

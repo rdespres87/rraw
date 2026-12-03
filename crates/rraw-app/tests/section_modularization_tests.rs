@@ -155,6 +155,11 @@ fn test_masks_section_least_privilege() {
         let mut active_brush_idx = None;
         let mut semantic_masks = Vec::new();
         let mut show_semantic_overlay = None;
+        let mut person_masks = Vec::new();
+        let mut show_person_overlay = None;
+        let mut lasso_masks = Vec::new();
+        let mut show_lasso_overlay = None;
+        let mut active_lasso_idx = None;
         let mut active_parametric_picker = None;
 
         let mut mask_ctx = masks::MaskUiContext {
@@ -163,6 +168,11 @@ fn test_masks_section_least_privilege() {
             active_brush_mask_idx: &mut active_brush_idx,
             semantic_masks: &mut semantic_masks,
             show_semantic_mask_overlay: &mut show_semantic_overlay,
+            person_masks: &mut person_masks,
+            show_person_mask_overlay: &mut show_person_overlay,
+            lasso_masks: &mut lasso_masks,
+            show_lasso_mask_overlay: &mut show_lasso_overlay,
+            active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
             language: Language::Fr,
         };
@@ -223,12 +233,22 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
         }
         white_balance::render(ui, &mut color, &mut tone, Language::En);
         optics::render(ui, &mut optics_params, None, Language::En);
+        let mut person_masks = Vec::new();
+        let mut show_person_overlay = None;
+        let mut lasso_masks = Vec::new();
+        let mut show_lasso_overlay = None;
+        let mut active_lasso_idx = None;
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
             show_local_mask_overlay: &mut show_local_overlay,
             active_brush_mask_idx: &mut active_brush_idx,
             semantic_masks: &mut semantic_masks,
             show_semantic_mask_overlay: &mut show_semantic_overlay,
+            person_masks: &mut person_masks,
+            show_person_mask_overlay: &mut show_person_overlay,
+            lasso_masks: &mut lasso_masks,
+            show_lasso_mask_overlay: &mut show_lasso_overlay,
+            active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
             language: Language::En,
         };
@@ -240,12 +260,22 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
         ui.set_min_size(Vec2::new(400.0, 800.0));
         white_balance::render(ui, &mut color, &mut tone, Language::Fr);
         optics::render(ui, &mut optics_params, None, Language::Fr);
+        let mut person_masks = Vec::new();
+        let mut show_person_overlay = None;
+        let mut lasso_masks = Vec::new();
+        let mut show_lasso_overlay = None;
+        let mut active_lasso_idx = None;
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
             show_local_mask_overlay: &mut show_local_overlay,
             active_brush_mask_idx: &mut active_brush_idx,
             semantic_masks: &mut semantic_masks,
             show_semantic_mask_overlay: &mut show_semantic_overlay,
+            person_masks: &mut person_masks,
+            show_person_mask_overlay: &mut show_person_overlay,
+            lasso_masks: &mut lasso_masks,
+            show_lasso_mask_overlay: &mut show_lasso_overlay,
+            active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
             language: Language::Fr,
         };

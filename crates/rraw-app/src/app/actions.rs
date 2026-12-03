@@ -425,10 +425,8 @@ impl RrawApp {
                 // Invalidate texture so background thumbnail worker reloads it with updated sidecar
                 self.workers.thumbnail_textures.remove(target_path);
                 self.workers.thumbnail_pending.remove(target_path);
-                let _ = self
-                    .workers
-                    .thumbnail_req_tx
-                    .send(target_path.to_path_buf());
+                self.workers.thumbnail_failed.remove(target_path);
+                self.request_thumbnail(target_path.to_path_buf());
             }
         }
     }

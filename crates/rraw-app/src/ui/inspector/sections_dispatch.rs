@@ -84,6 +84,8 @@ impl RrawApp {
             DarkroomSection::AiSemanticMasks => {
                 !self.session.grading.masks.semantic_masks.is_empty()
                     || !self.session.grading.masks.local_masks.is_empty()
+                    || !self.session.grading.masks.person_masks.is_empty()
+                    || !self.session.grading.masks.lasso_masks.is_empty()
             }
             DarkroomSection::Timelapse => false,
             DarkroomSection::LegacyOther => false,
@@ -94,6 +96,7 @@ impl RrawApp {
     pub fn reset_section(&mut self, section: DarkroomSection) {
         if section != DarkroomSection::AiSemanticMasks {
             self.session.grading.masks.active_brush_mask_idx = None;
+            self.session.grading.masks.active_lasso_mask_idx = None;
         }
         self.record_undo_snapshot();
         match section {
@@ -183,7 +186,15 @@ impl RrawApp {
             DarkroomSection::AiSemanticMasks => {
                 self.session.grading.masks.semantic_masks.clear();
                 self.session.grading.masks.local_masks.clear();
+                self.session.grading.masks.person_masks.clear();
+                self.session.grading.masks.lasso_masks.clear();
                 self.session.grading.masks.active_brush_mask_idx = None;
+                self.session.grading.masks.active_lasso_mask_idx = None;
+                self.session.grading.masks.active_parametric_picker = None;
+                self.session.grading.masks.show_local_mask_overlay = None;
+                self.session.grading.masks.show_semantic_mask_overlay = None;
+                self.session.grading.masks.show_person_mask_overlay = None;
+                self.session.grading.masks.show_lasso_mask_overlay = None;
             }
             DarkroomSection::Timelapse | DarkroomSection::LegacyOther => {}
         }
@@ -248,6 +259,15 @@ impl RrawApp {
                         .grading
                         .masks
                         .show_semantic_mask_overlay,
+                    person_masks: &mut app.session.grading.masks.person_masks,
+                    show_person_mask_overlay: &mut app
+                        .session
+                        .grading
+                        .masks
+                        .show_person_mask_overlay,
+                    lasso_masks: &mut app.session.grading.masks.lasso_masks,
+                    show_lasso_mask_overlay: &mut app.session.grading.masks.show_lasso_mask_overlay,
+                    active_lasso_mask_idx: &mut app.session.grading.masks.active_lasso_mask_idx,
                     active_parametric_picker: &mut app
                         .session
                         .grading
@@ -424,6 +444,7 @@ impl RrawApp {
             && (out.needs_preview_update || grading_edited)
         {
             self.session.grading.masks.active_brush_mask_idx = None;
+            self.session.grading.masks.active_lasso_mask_idx = None;
         }
     }
 }

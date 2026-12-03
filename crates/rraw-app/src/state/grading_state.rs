@@ -256,6 +256,8 @@ impl DarkroomGradingState {
         if !self.section_toggles.masks {
             out.masks.local_masks.clear();
             out.masks.semantic_masks.clear();
+            out.masks.person_masks.clear();
+            out.masks.lasso_masks.clear();
         }
 
         std::borrow::Cow::Owned(out)
@@ -352,6 +354,49 @@ impl DarkroomGradingState {
                 id: format!("ai_{}", layer.category.id_str()),
                 kind: rraw_core::MaskKind::SemanticAi {
                     category: layer.category,
+                    invert: layer.invert,
+                    feather: layer.feather,
+                },
+                exposure_offset_ev: layer.exposure_ev,
+                temperature_shift: layer.temperature_shift,
+                invert: layer.invert,
+                feather: layer.feather,
+                opacity: layer.opacity,
+                enabled: layer.enabled,
+                parametric: rraw_core::ParametricQualifier::default(),
+                blend_op: layer.blend_op,
+            });
+        }
+        for layer in &self.masks.person_masks {
+            if layer.is_neutral() {
+                continue;
+            }
+            masks.push(rraw_core::GeometricMask {
+                id: format!("person_{}", layer.region.id_str()),
+                kind: rraw_core::MaskKind::PersonAi {
+                    region: layer.region,
+                    invert: layer.invert,
+                    feather: layer.feather,
+                },
+                exposure_offset_ev: layer.exposure_ev,
+                temperature_shift: layer.temperature_shift,
+                invert: layer.invert,
+                feather: layer.feather,
+                opacity: layer.opacity,
+                enabled: layer.enabled,
+                parametric: rraw_core::ParametricQualifier::default(),
+                blend_op: layer.blend_op,
+            });
+        }
+        for layer in &self.masks.lasso_masks {
+            if !layer.is_stage6_renderable() {
+                continue;
+            }
+            masks.push(rraw_core::GeometricMask {
+                id: layer.id.clone(),
+                kind: rraw_core::MaskKind::LassoAi {
+                    points: layer.points.clone(),
+                    prompts: layer.prompts.clone(),
                     invert: layer.invert,
                     feather: layer.feather,
                 },

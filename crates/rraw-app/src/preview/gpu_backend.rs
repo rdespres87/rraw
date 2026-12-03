@@ -385,16 +385,92 @@ fn execute_gpu_preview_stages(
         stage6: s6_params.as_ref().map(|p| (p, sem_pass)),
         stage7: s7_params,
     };
-    let fused_out = rraw_gpu::execute_stages5_to_7_fused_with_workspace(
+    let has_active_person = grading.masks.person_masks.iter().any(|m| !m.is_neutral());
+    let person_masks_opt = (has_active_person || grading.masks.show_person_mask_overlay.is_some())
+        .then(|| {
+            super::masks::infer_preview_person_masks(
+                &base.samples_rgb,
+                base.width,
+                base.height,
+                base.as_shot_wb,
+                base.cam_to_srgb,
+            )
+        });
+    let warped_person = person_masks_opt
+        .as_deref()
+        .map(|pm| super::masks::warp_person_masks(pm, &frame_geom));
+    let person_planes = if has_active_person {
+        warped_person.as_deref().and_then(|pm| {
+            let pw = u32::try_from(pm.width).ok()?;
+            let ph = u32::try_from(pm.height).ok()?;
+            let n = pm.width.checked_mul(pm.height)?;
+            if n == 0 {
+                return None;
+            }
+            let mut planes = Vec::with_capacity(n.saturating_mul(5));
+            planes.extend_from_slice(&pm.face);
+            planes.extend_from_slice(&pm.skin);
+            planes.extend_from_slice(&pm.eyes);
+            planes.extend_from_slice(&pm.hair);
+            planes.extend_from_slice(&pm.clothing);
+            Some((planes, pw, ph))
+        })
+    } else {
+        None
+    };
+    let lasso_grids: Vec<Option<super::masks::PrecomputedLassoGrid>> = grading
+        .masks
+        .lasso_masks
+        .iter()
+        .enumerate()
+        .map(|(idx, layer)| {
+            super::masks::PrecomputedLassoGrid::from_layer(
+                Some(base),
+                layer,
+                grading.masks.show_lasso_mask_overlay == Some(idx),
+            )
+        })
+        .collect();
+    let precomputed_lasso_planes: Vec<Option<rraw_gpu::PrecomputedLassoPlane<'_>>> = grading
+        .masks
+        .lasso_masks
+        .iter()
+        .zip(lasso_grids.iter())
+        .filter(|(layer, _)| layer.is_stage6_renderable())
+        .map(|(_, grid_opt)| {
+            grid_opt.as_ref().and_then(|g| {
+                Some(rraw_gpu::PrecomputedLassoPlane {
+                    weights: g.weights.as_slice(),
+                    width: u32::try_from(g.width).ok()?,
+                    height: u32::try_from(g.height).ok()?,
+                })
+            })
+        })
+        .collect();
+    let extra_pass = person_planes
+        .as_ref()
+        .map(|(buf, pw, ph)| rraw_gpu::ExtraMaskPass {
+            planes: buf.as_slice(),
+            width: *pw,
+            height: *ph,
+            plane_count: 5,
+        });
+    let fused_out = rraw_gpu::execute_stages5_to_7_fused_with_lasso(
         &mut pipes.workspace,
         &pipes.ctx,
         &pipes.stage5,
         &pipes.stage6,
         &pipes.stage7,
         &fused_req,
+        rraw_gpu::Stage6MaskPasses {
+            extra: extra_pass,
+            precomputed_lasso: &precomputed_lasso_planes,
+        },
     )?;
     let (color_image, hist_data) = finalize_post_drt_display(
         warped_sem.as_ref(),
+        warped_person.as_deref(),
+        &lasso_grids,
         &fused_out.drt_rgb,
         preview_w,
         preview_h,
@@ -409,7 +485,7 @@ fn build_pre_stage5_linear_rgb(
     base: &BaseRgbPreview,
     grading: &DarkroomGradingState,
 ) -> (Vec<f32>, super::pipeline::FrameGeometry) {
-    let frame = PreparedGradingFrame::prepare(base, grading, false);
+    let frame = PreparedGradingFrame::prepare_with_options(base, grading, false, false);
     let geom = *frame.geometry();
     let preview_w = frame.preview_w();
     let preview_h = frame.preview_h();
@@ -495,10 +571,17 @@ fn apply_creative_vignette(
     rgb[2] *= cv_mult;
 }
 
-/// Blends semantic and local mask visualization overlays onto an 8-bit RGB pixel.
+/// Sources passed into per-pixel mask overlay blending.
+struct MaskOverlaySources<'a> {
+    semantic_masks: &'a rraw_ai::SemanticMaskSet,
+    person_masks: Option<&'a rraw_ai::PersonMaskSet>,
+    lasso_grids: &'a [Option<super::masks::PrecomputedLassoGrid>],
+}
+
+/// Blends semantic, person, lasso, and local mask visualization overlays onto an 8-bit RGB pixel.
 fn apply_mask_overlays(
     rgb: &mut [u8; 3],
-    semantic_masks: &rraw_ai::SemanticMaskSet,
+    sources: &MaskOverlaySources<'_>,
     grading: &DarkroomGradingState,
     u_norm: f32,
     v_norm: f32,
@@ -518,8 +601,35 @@ fn apply_mask_overlays(
             .iter()
             .find(|m| m.category == overlay_cat)
             .map_or((false, 0.35), |m| (m.invert, m.feather));
-        let mask_w = semantic_masks.sample_bilinear(overlay_cat, u_norm, v_norm, inv, fth) * 0.65;
+        let mask_w = sources
+            .semantic_masks
+            .sample_bilinear(overlay_cat, u_norm, v_norm, inv, fth)
+            * 0.65;
         blend_overlay(rgb, mask_w);
+    }
+
+    if let Some(region) = grading.masks.show_person_mask_overlay {
+        if let Some(pmasks) = sources.person_masks {
+            let (inv, fth) = grading
+                .masks
+                .person_masks
+                .iter()
+                .find(|m| m.region == region)
+                .map_or((false, 0.35), |m| (m.invert, m.feather));
+            let mask_w = pmasks.sample_bilinear(region, u_norm, v_norm, inv, fth) * 0.65;
+            blend_overlay(rgb, mask_w);
+        }
+    }
+
+    if let Some(lasso_idx) = grading.masks.show_lasso_mask_overlay {
+        let raw_w = if let Some(Some(grid)) = sources.lasso_grids.get(lasso_idx) {
+            grid.sample(u_norm, v_norm)
+        } else if let Some(m) = grading.masks.lasso_masks.get(lasso_idx) {
+            super::masks::sample_lasso_cached(&m.points, u_norm, v_norm, m.feather, m.invert)
+        } else {
+            0.0
+        };
+        blend_overlay(rgb, raw_w * 0.65);
     }
 
     if let Some(mask_idx) = grading.masks.show_local_mask_overlay {
@@ -573,6 +683,8 @@ fn merge_row_histograms(row_hists: Vec<RowHist>) -> HistogramData {
 
 fn finalize_post_drt_display(
     semantic_masks: &rraw_ai::SemanticMaskSet,
+    person_masks: Option<&rraw_ai::PersonMaskSet>,
+    lasso_grids: &[Option<super::masks::PrecomputedLassoGrid>],
     drt_rgb: &[f32],
     preview_w: usize,
     preview_h: usize,
@@ -593,8 +705,20 @@ fn finalize_post_drt_display(
             .masks
             .semantic_masks
             .iter()
+            .any(|m| m.enabled && (m.contrast.abs() > 1e-4 || m.saturation.abs() > 1e-4))
+        || grading
+            .masks
+            .person_masks
+            .iter()
+            .any(|m| m.enabled && (m.contrast.abs() > 1e-4 || m.saturation.abs() > 1e-4))
+        || grading
+            .masks
+            .lasso_masks
+            .iter()
             .any(|m| m.enabled && (m.contrast.abs() > 1e-4 || m.saturation.abs() > 1e-4));
     let has_overlay = grading.masks.show_semantic_mask_overlay.is_some()
+        || grading.masks.show_person_mask_overlay.is_some()
+        || grading.masks.show_lasso_mask_overlay.is_some()
         || grading.masks.show_local_mask_overlay.is_some();
     let inv_w = 1.0 / preview_w.max(1) as f32;
     let inv_h = 1.0 / preview_h.max(1) as f32;
@@ -633,12 +757,20 @@ fn finalize_post_drt_display(
                     0.0
                 };
                 let (sem_contrast, sem_sat) = if has_post_drt_mask_adj {
-                    let (_, c, s, _) = crate::preview::masks::eval_all_mask_adjustments(
+                    let mask_inputs = super::masks::MaskEvalInputs {
                         semantic_masks,
-                        &grading.masks.semantic_masks,
-                        &grading.masks.local_masks,
-                        u_norm,
-                        v_norm,
+                        person_masks,
+                        semantic_layers: &grading.masks.semantic_masks,
+                        person_layers: &grading.masks.person_masks,
+                        lasso_layers: &grading.masks.lasso_masks,
+                        local_masks: &grading.masks.local_masks,
+                        brush_grids: &[],
+                        lasso_grids,
+                    };
+                    let (_, c, s, _) = super::masks::eval_all_mask_adjustments_full(
+                        &mask_inputs,
+                        (u_norm, v_norm),
+                        (u_norm, v_norm),
                         [in_rgb[0], in_rgb[1], in_rgb[2]],
                     );
                     (c, s)
@@ -699,7 +831,12 @@ fn finalize_post_drt_display(
                 };
 
                 if has_overlay {
-                    apply_mask_overlays(&mut u8_rgb, semantic_masks, grading, u_norm, v_norm);
+                    let overlay_sources = MaskOverlaySources {
+                        semantic_masks,
+                        person_masks,
+                        lasso_grids,
+                    };
+                    apply_mask_overlays(&mut u8_rgb, &overlay_sources, grading, u_norm, v_norm);
                 }
 
                 hr[u8_rgb[0] as usize] += 1;

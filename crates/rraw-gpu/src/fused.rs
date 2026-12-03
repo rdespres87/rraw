@@ -9,7 +9,10 @@ use crate::context::GpuContext;
 use crate::error::GpuError;
 use crate::spot::{SpotParams, SpotPipeline};
 use crate::stage5::{Stage5Params, Stage5Pipeline};
-use crate::stage6::{SemanticMaskPass, Stage6IoBuffers, Stage6Params, Stage6Pipeline};
+use crate::stage6::{
+    ExtraMaskPass, SemanticMaskPass, Stage6IoBuffers, Stage6Params, Stage6Pipeline,
+};
+use crate::stage6_workspace::{Stage6DispatchArgs, Stage6MaskPasses, Stage6Workspace};
 use crate::stage7::{Stage7IoBuffers, Stage7Params, Stage7Pipeline};
 
 /// Request describing a fused (optional Spots →) Stages 5 → 6 → 7 preview execution on GPU.
@@ -163,6 +166,8 @@ fn map_and_readback_fused(
 #[derive(Default)]
 pub struct FusedWorkspace {
     inner: Option<FusedBuffers>,
+    buffers_gen: u64,
+    stage6_ws: Stage6Workspace,
 }
 
 struct FusedBuffers {
@@ -199,7 +204,7 @@ impl FusedWorkspace {
         Self::default()
     }
 
-    fn ensure_buffers(&mut self, ctx: &GpuContext, pixel_bytes: u64) -> &FusedBuffers {
+    fn ensure_buffers(&mut self, ctx: &GpuContext, pixel_bytes: u64) {
         if self
             .inner
             .as_ref()
@@ -207,7 +212,8 @@ impl FusedWorkspace {
         {
             self.inner = None;
         }
-        self.inner.get_or_insert_with(|| {
+        if self.inner.is_none() {
+            self.buffers_gen = self.buffers_gen.wrapping_add(1).max(1);
             let d = ctx.device();
             let s = wgpu::BufferUsages::STORAGE;
             let cd = wgpu::BufferUsages::COPY_DST;
@@ -216,7 +222,7 @@ impl FusedWorkspace {
             let hist_bytes = (256 * std::mem::size_of::<u32>()) as u64;
             let clip_bytes = std::mem::size_of::<u32>() as u64;
             let vs_bytes = (4096 * std::mem::size_of::<u32>()) as u64;
-            FusedBuffers {
+            self.inner = Some(FusedBuffers {
                 pixel_bytes,
                 buf_a: create_fused_buf(d, "fused_rgb_buf_a", pixel_bytes, s | cd | cs),
                 buf_b: create_fused_buf(d, "fused_rgb_buf_b", pixel_bytes, s | cs),
@@ -227,8 +233,8 @@ impl FusedWorkspace {
                 staging_hist: create_fused_buf(d, "fused_staging_hist", hist_bytes, mr | cd),
                 staging_clip: create_fused_buf(d, "fused_staging_clip", clip_bytes, mr | cd),
                 staging_vs: create_fused_buf(d, "fused_staging_vectorscope", vs_bytes, mr | cd),
-            }
-        })
+            });
+        }
     }
 }
 
@@ -241,6 +247,44 @@ pub fn execute_stages5_to_7_fused_with_workspace(
     stage6: &Stage6Pipeline,
     stage7: &Stage7Pipeline,
     req: &FusedPreviewRequest<'_>,
+) -> Result<FusedPreviewOutput, GpuError> {
+    execute_stages5_to_7_fused_with_masks(workspace, ctx, stage5, stage6, stage7, req, None)
+}
+
+/// Executes fused Stages 5 → 6 → 7 with optional `ExtraMaskPass` (`PersonAi` / `LassoAi` planes).
+pub fn execute_stages5_to_7_fused_with_masks(
+    workspace: &mut FusedWorkspace,
+    ctx: &GpuContext,
+    stage5: &Stage5Pipeline,
+    stage6: &Stage6Pipeline,
+    stage7: &Stage7Pipeline,
+    req: &FusedPreviewRequest<'_>,
+    stage6_extra: Option<ExtraMaskPass<'_>>,
+) -> Result<FusedPreviewOutput, GpuError> {
+    execute_stages5_to_7_fused_with_lasso(
+        workspace,
+        ctx,
+        stage5,
+        stage6,
+        stage7,
+        req,
+        Stage6MaskPasses {
+            extra: stage6_extra,
+            precomputed_lasso: &[],
+        },
+    )
+}
+
+/// Executes fused Stages 5 → 6 → 7 with optional `ExtraMaskPass` and precomputed `LassoAi` planes,
+/// reusing Stage 6 buffers and bind groups across frames via `FusedWorkspace`.
+pub fn execute_stages5_to_7_fused_with_lasso(
+    workspace: &mut FusedWorkspace,
+    ctx: &GpuContext,
+    stage5: &Stage5Pipeline,
+    stage6: &Stage6Pipeline,
+    stage7: &Stage7Pipeline,
+    req: &FusedPreviewRequest<'_>,
+    stage6_masks: Stage6MaskPasses<'_>,
 ) -> Result<FusedPreviewOutput, GpuError> {
     let count = validate_fused_request(req)?;
     if count == 0 {
@@ -263,7 +307,18 @@ pub fn execute_stages5_to_7_fused_with_workspace(
     let clip_bytes = std::mem::size_of::<u32>() as u64;
     let vs_bytes = (4096 * std::mem::size_of::<u32>()) as u64;
 
-    let bufs = workspace.ensure_buffers(ctx, pixel_bytes);
+    workspace.ensure_buffers(ctx, pixel_bytes);
+    let (Some(bufs), bufs_gen, stage6_ws) = (
+        workspace.inner.as_ref(),
+        workspace.buffers_gen,
+        &mut workspace.stage6_ws,
+    ) else {
+        return Err(GpuError::BufferLengthMismatch {
+            expected: 1,
+            actual: 0,
+        });
+    };
+
     let hist_zeros = [0_u32; 256];
     let clip_zeros = [0_u32; 1];
     let vs_zeros = [0_u32; 4096];
@@ -305,15 +360,21 @@ pub fn execute_stages5_to_7_fused_with_workspace(
         } else {
             (&bufs.buf_a, &bufs.buf_b)
         };
-        stage6.encode_with_semantics_into(
+        let io_tag = (bufs_gen << 1) | u64::from(active_is_b);
+        stage6.encode_with_workspace(
+            stage6_ws,
             ctx,
             &mut encoder,
             Stage6IoBuffers {
                 input: in_buf,
                 output: out_buf,
             },
-            s6,
-            sem,
+            &Stage6DispatchArgs {
+                io_tag: Some(io_tag),
+                params: s6,
+                semantic_pass: sem,
+                masks: stage6_masks,
+            },
         )?;
         active_is_b = !active_is_b;
     }

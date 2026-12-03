@@ -1,6 +1,6 @@
 use rraw_color::{apply_agx_edr, apply_opendrt, DisplayTransform, SoftProofResult};
 
-use super::super::masks::eval_all_mask_adjustments_with_brush_grids;
+use super::super::masks::{eval_all_mask_adjustments_full, MaskEvalInputs};
 use super::{clip_saturated_sensor_highlights, PreparedGradingFrame};
 
 impl<'a> PreparedGradingFrame<'a> {
@@ -387,11 +387,18 @@ impl<'a> PreparedGradingFrame<'a> {
             self.evaluate_pre_stage6_acescg(orig_x, orig_y, identity_xy);
 
         let (sem_ev, sem_contrast, sem_sat, sem_temp) = if !self.grading.masks.is_empty() {
-            eval_all_mask_adjustments_with_brush_grids(
-                &self.base.semantic_masks,
-                &self.grading.masks.semantic_masks,
-                &self.grading.masks.local_masks,
-                &self.buffers.brush_grids,
+            let mask_inputs = MaskEvalInputs {
+                semantic_masks: &self.base.semantic_masks,
+                person_masks: self.person_masks.as_deref(),
+                semantic_layers: &self.grading.masks.semantic_masks,
+                person_layers: &self.grading.masks.person_masks,
+                lasso_layers: &self.grading.masks.lasso_masks,
+                local_masks: &self.grading.masks.local_masks,
+                brush_grids: &self.buffers.brush_grids,
+                lasso_grids: &self.buffers.lasso_grids,
+            };
+            eval_all_mask_adjustments_full(
+                &mask_inputs,
                 (src_u, src_v),
                 (u_norm, v_norm),
                 [r_lut, g_lut, b_lut],

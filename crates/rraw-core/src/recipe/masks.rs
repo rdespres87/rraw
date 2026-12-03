@@ -258,6 +258,87 @@ const fn default_half_f32() -> f32 {
     0.5
 }
 
+const fn default_true() -> bool {
+    true
+}
+
+/// Semantic regions of a person that can be targeted by AI masking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonRegion {
+    /// The face region.
+    #[default]
+    Face,
+    /// Exposed skin areas.
+    Skin,
+    /// The eyes region.
+    Eyes,
+    /// Hair region.
+    Hair,
+    /// Clothing region.
+    Clothing,
+}
+
+impl PersonRegion {
+    /// All person regions in canonical order.
+    pub const ALL: [Self; 5] = [
+        Self::Face,
+        Self::Skin,
+        Self::Eyes,
+        Self::Hair,
+        Self::Clothing,
+    ];
+
+    /// Returns the channel index (`0..=4`) for this region.
+    #[must_use]
+    pub const fn channel_index(self) -> usize {
+        match self {
+            Self::Face => 0,
+            Self::Skin => 1,
+            Self::Eyes => 2,
+            Self::Hair => 3,
+            Self::Clothing => 4,
+        }
+    }
+
+    /// Returns the `snake_case` identifier string for this region.
+    #[must_use]
+    pub const fn id_str(self) -> &'static str {
+        match self {
+            Self::Face => "face",
+            Self::Skin => "skin",
+            Self::Eyes => "eyes",
+            Self::Hair => "hair",
+            Self::Clothing => "clothing",
+        }
+    }
+
+    /// Parses a region from a string, accepting both `snake_case` and `PascalCase`.
+    #[must_use]
+    pub fn from_id_str(s: &str) -> Option<Self> {
+        match s {
+            "face" | "Face" => Some(Self::Face),
+            "skin" | "Skin" => Some(Self::Skin),
+            "eyes" | "Eyes" => Some(Self::Eyes),
+            "hair" | "Hair" => Some(Self::Hair),
+            "clothing" | "Clothing" => Some(Self::Clothing),
+            _ => None,
+        }
+    }
+}
+
+/// Normalized `[0.0, 1.0]²` point prompt for interactive SAM object selection.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SamPointPrompt {
+    /// Normalized horizontal coordinate in `[0.0, 1.0]`.
+    pub x: f32,
+    /// Normalized vertical coordinate in `[0.0, 1.0]`.
+    pub y: f32,
+    /// `true` for foreground inclusion, `false` for background exclusion.
+    #[serde(default = "default_true")]
+    pub positive: bool,
+}
+
 /// Geometric mask specification defined in `[0.0, 1.0]²` post-warp coordinates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -295,6 +376,32 @@ pub enum MaskKind {
         #[serde(default)]
         invert: bool,
         /// Edge feathering / soft threshold transition width in `[0.0, 1.0]`.
+        #[serde(default = "default_half_f32")]
+        feather: f32,
+    },
+    /// Granular AI person-part segmentation mask (`Face`, `Skin`, `Eyes`, `Hair`, `Clothing`).
+    PersonAi {
+        /// Anatomical or clothing region to isolate.
+        region: PersonRegion,
+        /// Whether to invert the region probability map ($1.0 - p$).
+        #[serde(default)]
+        invert: bool,
+        /// Edge feathering / soft threshold transition width in `[0.02, 0.5]`.
+        #[serde(default = "default_half_f32")]
+        feather: f32,
+    },
+    /// Interactive SAM / lasso object segmentation mask in `[0.0, 1.0]²` coordinates.
+    LassoAi {
+        /// Closed polygon vertices as `[x, y]` in normalized `[0.0, 1.0]²` coordinates.
+        #[serde(default)]
+        points: Vec<[f32; 2]>,
+        /// Point prompts for SAM interactive refinement.
+        #[serde(default)]
+        prompts: Vec<SamPointPrompt>,
+        /// Whether to invert the resulting mask ($1.0 - w$).
+        #[serde(default)]
+        invert: bool,
+        /// Edge feathering width in `[0.02, 0.5]`.
         #[serde(default = "default_half_f32")]
         feather: f32,
     },

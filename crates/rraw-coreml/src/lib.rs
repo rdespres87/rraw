@@ -14,10 +14,14 @@ pub mod denoiser;
 pub mod descriptor;
 pub mod engine;
 pub mod hardware;
+pub mod person_head;
+pub mod sam_model;
 pub mod segmentation;
 
 pub use denoiser::AneRawDenoiser;
 pub use descriptor::{CoreMlError, CoreMlModelDescriptor};
 pub use engine::CoreMlEngine;
 pub use hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
+pub use person_head::AnePersonSegmenter;
+pub use sam_model::AneSamSegmenter;
 pub use segmentation::AneSemanticSegmenter;

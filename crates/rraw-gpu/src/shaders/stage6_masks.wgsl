@@ -6,9 +6,9 @@ struct Uniforms {
     mask_count: u32,
     sem_width: u32,
     sem_height: u32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+    extra_width: u32,
+    extra_height: u32,
+    extra_plane_count: u32,
 };
 
 struct GpuMaskData {
@@ -30,6 +30,7 @@ struct GpuMaskData {
 @group(0) @binding(2) var<storage, read> rgb_in: array<f32>;
 @group(0) @binding(3) var<storage, read_write> rgb_out: array<f32>;
 @group(0) @binding(4) var<storage, read> semantic_rgba: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read> extra_planes: array<f32>;
 
 fn extract_channel(v: vec4<f32>, c: u32) -> f32 {
     if (c == 0u) {
@@ -71,6 +72,51 @@ fn sample_semantic_bilinear(pos: vec2<f32>, cat_idx: u32, invert: bool, feather:
 
     let half_w = clamp(feather, 0.02, 0.5);
     let shaped = smoothstep(0.5 - half_w, 0.5 + half_w, raw_prob);
+    if (invert) {
+        return clamp(1.0 - shaped, 0.0, 1.0);
+    } else {
+        return clamp(shaped, 0.0, 1.0);
+    }
+}
+
+fn sample_extra_bilinear(
+    pos: vec2<f32>,
+    plane_idx: u32,
+    invert: bool,
+    feather: f32,
+    apply_smoothstep: bool,
+) -> f32 {
+    if (params.extra_width == 0u || params.extra_height == 0u || plane_idx >= params.extra_plane_count) {
+        return 0.0;
+    }
+    let ew = f32(params.extra_width);
+    let eh = f32(params.extra_height);
+    let fx = max(clamp(pos.x, 0.0, 1.0) * (ew - 1.0), 0.0);
+    let fy = max(clamp(pos.y, 0.0, 1.0) * (eh - 1.0), 0.0);
+
+    let x0 = min(u32(floor(fx)), params.extra_width - 1u);
+    let y0 = min(u32(floor(fy)), params.extra_height - 1u);
+    let x1 = min(x0 + 1u, params.extra_width - 1u);
+    let y1 = min(y0 + 1u, params.extra_height - 1u);
+
+    let tx = fx - f32(x0);
+    let ty = fy - f32(y0);
+    let plane_offset = plane_idx * params.extra_width * params.extra_height;
+
+    let p00 = extra_planes[plane_offset + y0 * params.extra_width + x0];
+    let p10 = extra_planes[plane_offset + y0 * params.extra_width + x1];
+    let p01 = extra_planes[plane_offset + y1 * params.extra_width + x0];
+    let p11 = extra_planes[plane_offset + y1 * params.extra_width + x1];
+
+    let top = mix(p00, p10, tx);
+    let bot = mix(p01, p11, tx);
+    let raw_prob = clamp(mix(top, bot, ty), 0.0, 1.0);
+
+    var shaped = raw_prob;
+    if (apply_smoothstep) {
+        let half_w = clamp(feather, 0.02, 0.5);
+        shaped = smoothstep(0.5 - half_w, 0.5 + half_w, raw_prob);
+    }
     if (invert) {
         return clamp(1.0 - shaped, 0.0, 1.0);
     } else {
@@ -249,6 +295,13 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let invert = mask.param_vec0.y > 0.5;
             let feather = mask.param_vec0.z;
             weight = sample_semantic_bilinear(pos, cat_idx, invert, feather);
+        } else if (mask.mask_type == 5u) {
+            // Granular PersonAi or rasterized LassoAi/SAM probability plane
+            let plane_idx = u32(round(mask.param_vec0.x));
+            let invert = mask.param_vec0.y > 0.5;
+            let feather = mask.param_vec0.z;
+            let apply_smoothstep = mask.param_vec0.w > 0.5;
+            weight = sample_extra_bilinear(pos, plane_idx, invert, feather, apply_smoothstep);
         }
 
         if (mask.param_mode.y > 0.5) {

@@ -39,17 +39,22 @@ pub struct CoreMlHardwareCapabilities {
 }
 
 impl CoreMlHardwareCapabilities {
-    /// Detects host hardware capabilities and optimal CoreML execution targets.
+    /// Detects host hardware capabilities and optimal CoreML execution targets (cached per process).
     #[must_use]
     pub fn detect() -> Self {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            Self::detect_apple_silicon()
-        }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-        {
-            Self::detect_fallback()
-        }
+        static CACHED: std::sync::OnceLock<CoreMlHardwareCapabilities> = std::sync::OnceLock::new();
+        CACHED
+            .get_or_init(|| {
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                {
+                    Self::detect_apple_silicon()
+                }
+                #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+                {
+                    Self::detect_fallback()
+                }
+            })
+            .clone()
     }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

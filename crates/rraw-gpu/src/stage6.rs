@@ -2,8 +2,9 @@
 
 use crate::context::GpuContext;
 use crate::error::GpuError;
+use crate::stage6_workspace::{prepare_stage6_inputs, Stage6MaskPasses};
 use bytemuck::{Pod, Zeroable};
-use rraw_core::{MaskKind, Stage6MasksParams};
+use rraw_core::Stage6MasksParams;
 use std::sync::mpsc;
 use wgpu::util::DeviceExt;
 
@@ -46,33 +47,69 @@ impl SemanticMaskPass<'_> {
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct Stage6UniformsGpu {
-    width: u32,
-    height: u32,
-    mask_count: u32,
-    sem_width: u32,
-    sem_height: u32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+/// Extra single-channel probability planes (e.g., 5-class `PersonAi` + `LassoAi`/`SAM`)
+/// passed to Stage 6 mask evaluation.
+#[derive(Debug, Clone, Copy)]
+pub struct ExtraMaskPass<'a> {
+    pub planes: &'a [f32],
+    pub width: u32,
+    pub height: u32,
+    pub plane_count: u32,
+}
+
+impl ExtraMaskPass<'_> {
+    /// Returns the expected buffer length (`width * height * plane_count`).
+    #[must_use]
+    pub const fn expected_len(&self) -> usize {
+        (self.width as usize)
+            .saturating_mul(self.height as usize)
+            .saturating_mul(self.plane_count as usize)
+    }
+
+    /// Validates non-zero dimensions and exact plane buffer length.
+    pub fn validate(&self) -> Result<(), GpuError> {
+        let expected = self.expected_len();
+        if self.width == 0
+            || self.height == 0
+            || self.plane_count == 0
+            || self.planes.len() != expected
+        {
+            return Err(GpuError::BufferLengthMismatch {
+                expected,
+                actual: self.planes.len(),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct GpuMaskData {
-    mask_type: u32,
-    exposure_offset_ev: f32,
-    opacity: f32,
-    temperature_shift: f32,
-    param_vec0: [f32; 4],
-    param_vec1: [f32; 4],
-    param_vec2: [f32; 4],
-    param_luma: [f32; 4],
-    param_chroma: [f32; 4],
-    param_hue: [f32; 4],
-    param_mode: [f32; 4],
+pub(crate) struct Stage6UniformsGpu {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) mask_count: u32,
+    pub(crate) sem_width: u32,
+    pub(crate) sem_height: u32,
+    pub(crate) extra_width: u32,
+    pub(crate) extra_height: u32,
+    pub(crate) extra_plane_count: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub(crate) struct GpuMaskData {
+    pub(crate) mask_type: u32,
+    pub(crate) exposure_offset_ev: f32,
+    pub(crate) opacity: f32,
+    pub(crate) temperature_shift: f32,
+    pub(crate) param_vec0: [f32; 4],
+    pub(crate) param_vec1: [f32; 4],
+    pub(crate) param_vec2: [f32; 4],
+    pub(crate) param_luma: [f32; 4],
+    pub(crate) param_chroma: [f32; 4],
+    pub(crate) param_hue: [f32; 4],
+    pub(crate) param_mode: [f32; 4],
 }
 
 impl Default for GpuMaskData {
@@ -101,7 +138,7 @@ pub struct Stage6IoBuffers<'a> {
 
 /// Headless GPU compute pipeline for Stage 6 local geometric, parametric, and AI semantic masks.
 pub struct Stage6Pipeline {
-    pipeline: wgpu::ComputePipeline,
+    pub(crate) pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
 }
 
@@ -170,6 +207,16 @@ impl Stage6Pipeline {
                             },
                             count: None,
                         },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 5,
+                            visibility: wgpu::ShaderStages::COMPUTE,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
                     ],
                 });
 
@@ -221,106 +268,32 @@ impl Stage6Pipeline {
         params: &Stage6Params,
         semantic_pass: Option<SemanticMaskPass<'_>>,
     ) -> Result<(), GpuError> {
-        let (sem_slice, sem_width, sem_height) = if let Some(pass) = semantic_pass {
-            pass.validate()?;
-            (pass.rgba_probabilities, pass.width, pass.height)
-        } else {
-            (&[0.0_f32; 4][..], 1, 1)
-        };
+        self.encode_with_masks_into(ctx, encoder, buffers, params, semantic_pass, None)
+    }
 
+    /// Encodes Stage 6 compute dispatch with optional semantic and extra (`PersonAi` / `LassoAi`) passes.
+    pub fn encode_with_masks_into(
+        &self,
+        ctx: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        buffers: Stage6IoBuffers<'_>,
+        params: &Stage6Params,
+        semantic_pass: Option<SemanticMaskPass<'_>>,
+        extra_pass: Option<ExtraMaskPass<'_>>,
+    ) -> Result<(), GpuError> {
         let mut gpu_masks = Vec::new();
-        for mask in &params.masks.masks {
-            if !mask.enabled {
-                continue;
-            }
-            let mut gm = GpuMaskData {
-                exposure_offset_ev: mask.exposure_offset_ev,
-                opacity: mask.opacity.clamp(0.0, 1.0),
-                temperature_shift: mask.temperature_shift,
-                ..Default::default()
-            };
-            let invert_flag = if mask.invert { 1.0 } else { 0.0 };
-            match &mask.kind {
-                MaskKind::LinearGradient { start, end } => {
-                    gm.mask_type = 1;
-                    gm.param_vec0 = [start[0], start[1], end[0], end[1]];
-                    gm.param_vec1 = [0.0, invert_flag, mask.feather, 0.0];
-                }
-                MaskKind::RadialGradient {
-                    center,
-                    radius,
-                    rotation_deg,
-                } => {
-                    gm.mask_type = 2;
-                    gm.param_vec0 = [center[0], center[1], radius[0], radius[1]];
-                    gm.param_vec1 = [rotation_deg.to_radians(), invert_flag, mask.feather, 0.0];
-                }
-                MaskKind::ParametricColor {
-                    luminance,
-                    chroma,
-                    hue_deg,
-                } => {
-                    gm.mask_type = 3;
-                    if let Some(l) = luminance {
-                        gm.param_vec0 = [l.min_val, l.max_val, l.feather, 1.0];
-                    }
-                    if let Some(c) = chroma {
-                        gm.param_vec1 = [c.min_val, c.max_val, c.feather, 1.0];
-                    }
-                    if let Some(h) = hue_deg {
-                        gm.param_vec2 = [h.min_val, h.max_val, h.feather, 1.0];
-                    }
-                }
-                MaskKind::SemanticAi {
-                    category,
-                    invert,
-                    feather,
-                } => {
-                    gm.mask_type = 4;
-                    gm.param_vec0 = [
-                        category.channel_index() as f32,
-                        if *invert { 1.0 } else { 0.0 },
-                        feather.clamp(0.02, 0.5),
-                        0.0,
-                    ];
-                }
-            }
-            if mask.parametric.is_active() {
-                if let Some(l) = &mask.parametric.luminance {
-                    gm.param_luma = [l.min_val, l.max_val, l.feather, 1.0];
-                }
-                if let Some(c) = &mask.parametric.chroma {
-                    gm.param_chroma = [c.min_val, c.max_val, c.feather, 1.0];
-                }
-                if let Some(h) = &mask.parametric.hue_deg {
-                    gm.param_hue = [h.min_val, h.max_val, h.feather, 1.0];
-                }
-                let mode_flag = match mask.parametric.combine_mode {
-                    rraw_core::ParametricCombineMode::And => 0.0,
-                    rraw_core::ParametricCombineMode::Subtract => 1.0,
-                };
-                gm.param_mode = [mode_flag, 1.0, mask.blend_op.as_gpu_f32(), 0.0];
-            } else {
-                gm.param_mode[2] = mask.blend_op.as_gpu_f32();
-            }
-            gpu_masks.push(gm);
-        }
-
-        let mask_count = gpu_masks.len() as u32;
-        if gpu_masks.is_empty() {
-            gpu_masks.push(GpuMaskData::default());
-        }
-
-        let uniforms = Stage6UniformsGpu {
-            width: params.width,
-            height: params.height,
-            mask_count,
-            sem_width,
-            sem_height,
-            _pad0: 0,
-            _pad1: 0,
-            _pad2: 0,
-        };
+        let mut extra_planes_owned = Vec::new();
+        let (sem_slice, uniforms) = prepare_stage6_inputs(
+            params,
+            semantic_pass,
+            Stage6MaskPasses {
+                extra: extra_pass,
+                precomputed_lasso: &[],
+            },
+            None,
+            &mut gpu_masks,
+            &mut extra_planes_owned,
+        )?;
 
         let uniform_buffer = ctx
             .device()
@@ -346,7 +319,47 @@ impl Stage6Pipeline {
                 usage: wgpu::BufferUsages::STORAGE,
             });
 
-        let bind_group = ctx.device().create_bind_group(&wgpu::BindGroupDescriptor {
+        let extra_buffer = ctx
+            .device()
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("stage6_extra_planes_buffer"),
+                contents: bytemuck::cast_slice(&extra_planes_owned),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+
+        let bind_group = self.create_bind_group(
+            ctx,
+            &uniform_buffer,
+            &masks_buffer,
+            buffers,
+            &semantic_buffer,
+            &extra_buffer,
+        );
+
+        let workgroups_x = params.width.div_ceil(16);
+        let workgroups_y = params.height.div_ceil(16);
+
+        let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("stage6_compute_pass"),
+            timestamp_writes: None,
+        });
+        compute_pass.set_pipeline(&self.pipeline);
+        compute_pass.set_bind_group(0, &bind_group, &[]);
+        compute_pass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
+
+        Ok(())
+    }
+
+    pub(crate) fn create_bind_group(
+        &self,
+        ctx: &GpuContext,
+        uniform_buffer: &wgpu::Buffer,
+        masks_buffer: &wgpu::Buffer,
+        buffers: Stage6IoBuffers<'_>,
+        semantic_buffer: &wgpu::Buffer,
+        extra_buffer: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        ctx.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stage6_bind_group"),
             layout: &self.bind_group_layout,
             entries: &[
@@ -370,21 +383,12 @@ impl Stage6Pipeline {
                     binding: 4,
                     resource: semantic_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: extra_buffer.as_entire_binding(),
+                },
             ],
-        });
-
-        let workgroups_x = params.width.div_ceil(16);
-        let workgroups_y = params.height.div_ceil(16);
-
-        let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("stage6_compute_pass"),
-            timestamp_writes: None,
-        });
-        compute_pass.set_pipeline(&self.pipeline);
-        compute_pass.set_bind_group(0, &bind_group, &[]);
-        compute_pass.dispatch_workgroups(workgroups_x, workgroups_y, 1);
-
-        Ok(())
+        })
     }
 
     /// Executes Stage 6 local masks with optional CoreML semantic probability pass.
@@ -397,6 +401,18 @@ impl Stage6Pipeline {
         rgb_in: &[f32],
         params: &Stage6Params,
         semantic_pass: Option<SemanticMaskPass<'_>>,
+    ) -> Result<Vec<f32>, GpuError> {
+        self.execute_with_masks(ctx, rgb_in, params, semantic_pass, None)
+    }
+
+    /// Executes Stage 6 local masks with optional semantic and extra (`PersonAi` / `LassoAi`) passes.
+    pub fn execute_with_masks(
+        &self,
+        ctx: &GpuContext,
+        rgb_in: &[f32],
+        params: &Stage6Params,
+        semantic_pass: Option<SemanticMaskPass<'_>>,
+        extra_pass: Option<ExtraMaskPass<'_>>,
     ) -> Result<Vec<f32>, GpuError> {
         let count = (params.width as usize)
             .saturating_mul(params.height as usize)
@@ -436,7 +452,7 @@ impl Stage6Pipeline {
                 label: Some("stage6_command_encoder"),
             });
 
-        self.encode_with_semantics_into(
+        self.encode_with_masks_into(
             ctx,
             &mut encoder,
             Stage6IoBuffers {
@@ -445,6 +461,7 @@ impl Stage6Pipeline {
             },
             params,
             semantic_pass,
+            extra_pass,
         )?;
 
         encoder.copy_buffer_to_buffer(

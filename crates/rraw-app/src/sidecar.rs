@@ -8,7 +8,7 @@ use rraw_storage::SidecarPaths;
 use serde::{Deserialize, Serialize};
 
 use crate::grading::*;
-use crate::mask_layers::{LocalMaskLayer, SemanticMaskLayer};
+use crate::mask_layers::{LassoMaskLayer, LocalMaskLayer, PersonMaskLayer, SemanticMaskLayer};
 use crate::presets::GradingPreset;
 use crate::state::{CustomClutState, DarkroomGradingState, SectionToggles};
 
@@ -77,6 +77,10 @@ pub struct SidecarRecipe {
     #[serde(default)]
     pub semantic_masks: Vec<SemanticMaskLayer>,
     #[serde(default)]
+    pub person_masks: Vec<PersonMaskLayer>,
+    #[serde(default)]
+    pub lasso_masks: Vec<LassoMaskLayer>,
+    #[serde(default)]
     pub local_masks: Vec<LocalMaskLayer>,
     #[serde(default)]
     pub spots: Vec<rraw_core::SpotPatch>,
@@ -131,6 +135,8 @@ impl SidecarRecipe {
                 .and_then(|c| c.path.as_ref().map(|p| p.to_string_lossy().to_string())),
             custom_lut_strength: grading.custom_clut.as_ref().map_or(1.0, |c| c.strength),
             semantic_masks: grading.masks.semantic_masks.clone(),
+            person_masks: grading.masks.person_masks.clone(),
+            lasso_masks: grading.masks.lasso_masks.clone(),
             local_masks: grading.masks.local_masks.clone(),
             spots: grading.masks.spots.clone(),
             soft_proof: grading.soft_proof,
@@ -173,6 +179,8 @@ impl SidecarRecipe {
             grading.custom_clut = None;
         }
         grading.masks.semantic_masks = self.semantic_masks.clone();
+        grading.masks.person_masks = self.person_masks.clone();
+        grading.masks.lasso_masks = self.lasso_masks.clone();
         grading.masks.local_masks = self.local_masks.clone();
         grading.masks.spots = self.spots.clone();
         grading.soft_proof = self.soft_proof;
