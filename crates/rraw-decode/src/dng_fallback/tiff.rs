@@ -190,7 +190,8 @@ pub(super) fn decode_dng_tiff(path: &Path, data: &[u8]) -> Result<DecodedRaw, De
                     && c.geometry.photometric == 2
                     && c.geometry.spp == 3
                     && c.geometry.compression == 1
-                    && matches!(c.geometry.bps, 8 | 16)
+                    && (matches!(c.geometry.bps, 8 | 16)
+                        || (c.geometry.bps == 32 && c.geometry.sample_format == 3))
                     && !c.storage.strip_offsets.is_empty()
             })
             .max_by_key(|c| c.geometry.width.saturating_mul(c.geometry.height))
@@ -201,6 +202,16 @@ pub(super) fn decode_dng_tiff(path: &Path, data: &[u8]) -> Result<DecodedRaw, De
             "no CFA, LinearRaw, or uncompressed RGB IFD found in DNG/TIFF".to_owned(),
         ));
     };
+
+    if raw_ifd.geometry.photometric == 34892
+        && raw_ifd.geometry.spp == 3
+        && raw_ifd.geometry.compression == 1
+        && raw_ifd.geometry.bps == 32
+        && raw_ifd.geometry.sample_format == 3
+        && !raw_ifd.storage.strip_offsets.is_empty()
+    {
+        return decode_uncompressed_rgb_tiff(path, data, &ifd0, &raw_ifd, endian);
+    }
 
     let cfa_pattern = raw_ifd
         .geometry

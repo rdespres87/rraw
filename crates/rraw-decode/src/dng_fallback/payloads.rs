@@ -318,7 +318,23 @@ pub(super) fn decode_uncompressed_rgb_tiff(
     }
 
     let mut linear = Vec::with_capacity(pixel_count);
-    if rgb_ifd.geometry.bps == 8 {
+    if rgb_ifd.geometry.bps == 32 && rgb_ifd.geometry.sample_format == 3 {
+        for px in raw_bytes.as_chunks::<12>().0 {
+            let (r, g, b) = match endian {
+                Endian::Little => (
+                    f32::from_le_bytes([px[0], px[1], px[2], px[3]]),
+                    f32::from_le_bytes([px[4], px[5], px[6], px[7]]),
+                    f32::from_le_bytes([px[8], px[9], px[10], px[11]]),
+                ),
+                Endian::Big => (
+                    f32::from_be_bytes([px[0], px[1], px[2], px[3]]),
+                    f32::from_be_bytes([px[4], px[5], px[6], px[7]]),
+                    f32::from_be_bytes([px[8], px[9], px[10], px[11]]),
+                ),
+            };
+            linear.push([r, g, b]);
+        }
+    } else if rgb_ifd.geometry.bps == 8 {
         for px in raw_bytes.as_chunks::<3>().0 {
             linear.push([
                 srgb_u8_to_linear(px[0]),
@@ -416,12 +432,18 @@ pub(super) fn decode_uncompressed_rgb_tiff(
         exif::orientation_label(orientation).to_owned(),
     ));
 
+    let resolved_matrix = rgb_ifd
+        .color
+        .color_matrix1
+        .or(ifd0.color.color_matrix1)
+        .unwrap_or(XYZ_TO_SRGB_D65);
+
     Ok(DecodedRaw {
         metadata,
         cfa_signed: SignedCfaBuffer::default(),
         linear_rgb: Some(linear_rgb),
         wb_coeffs: [1.0; 4],
-        color_matrix: Some(XYZ_TO_SRGB_D65),
+        color_matrix: Some(resolved_matrix),
         exif_tags,
         orientation,
     })

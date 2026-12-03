@@ -4072,6 +4072,7 @@ dependencies = [
  "png 0.17.16",
  "rraw-color",
  "rraw-core",
+ "rraw-decode",
  "rraw-gpu",
  "thiserror 2.0.21",
  "zune-core",

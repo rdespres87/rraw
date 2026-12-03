@@ -18,5 +18,8 @@ zune-core.workspace = true
 zune-jpegxl.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+rraw-decode.workspace = true
+
 [lints]
 workspace = true

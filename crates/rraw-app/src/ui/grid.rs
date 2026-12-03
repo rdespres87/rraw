@@ -255,6 +255,7 @@ impl RrawApp {
             rating,
             pick,
             label,
+            is_generated_merge: crate::merge::is_generated_merge_dng(entry),
         };
         context_menu::attach_card_context_menu(&response, &menu_params, &mut actions.context);
 

@@ -126,36 +126,46 @@ impl RrawApp {
                     Ok(path) => {
                         let file_name =
                             path.file_name().and_then(|n| n.to_str()).unwrap_or("image");
-                        let status_txt = match self.export.config.target_mode {
-                            crate::state::ExportTargetMode::CurrentPhoto => {
-                                format!(
-                                    "{}{file_name}",
-                                    self.t(crate::i18n::Key::ExportSuccessSinglePrefix)
-                                )
-                            }
-                            crate::state::ExportTargetMode::BatchSelection => {
-                                let count = self.library.selection.selected_photos.len().max(1);
-                                crate::i18n::tc(self.lang(), "Export.BatchSuccess")
-                                    .replace("{count}", &count.to_string())
-                            }
-                            crate::state::ExportTargetMode::TimelapseSequence => {
-                                let frames = self.timelapse_candidate_paths().len();
-                                let fps = self.export.config.timelapse.fps.fps();
-                                crate::i18n::tc(self.lang(), "Export.TimelapseSuccess")
-                                    .replace("{frames}", &frames.to_string())
-                                    .replace("{fps}", &fps.to_string())
-                            }
-                        };
-                        self.status_message = status_txt.clone();
-                        self.export.stats.status = Some((status_txt, true));
-                        self.export
-                            .close_dialog(crate::controllers::export::ActiveModalDialog::Export);
+                        let is_merged_dng = crate::merge::is_generated_merge_dng(&path);
+                        if is_merged_dng {
+                            self.poll_current_directory_changes();
+                            self.open_raw_file(&path);
+                            let msg = format!("Linear DNG created: {file_name}");
+                            self.status_message = msg.clone();
+                            self.export.stats.status = Some((msg, true));
+                        } else {
+                            let status_txt = match self.export.config.target_mode {
+                                crate::state::ExportTargetMode::CurrentPhoto => {
+                                    format!(
+                                        "{}{file_name}",
+                                        self.t(crate::i18n::Key::ExportSuccessSinglePrefix)
+                                    )
+                                }
+                                crate::state::ExportTargetMode::BatchSelection => {
+                                    let count = self.library.selection.selected_photos.len().max(1);
+                                    crate::i18n::tc(self.lang(), "Export.BatchSuccess")
+                                        .replace("{count}", &count.to_string())
+                                }
+                                crate::state::ExportTargetMode::TimelapseSequence => {
+                                    let frames = self.timelapse_candidate_paths().len();
+                                    let fps = self.export.config.timelapse.fps.fps();
+                                    crate::i18n::tc(self.lang(), "Export.TimelapseSuccess")
+                                        .replace("{frames}", &frames.to_string())
+                                        .replace("{fps}", &fps.to_string())
+                                }
+                            };
+                            self.status_message = status_txt.clone();
+                            self.export.stats.status = Some((status_txt, true));
+                            self.export.close_dialog(
+                                crate::controllers::export::ActiveModalDialog::Export,
+                            );
+                        }
                     }
                     Err(err) => {
-                        self.export.stats.status = Some((
-                            format!("{}{err}", self.t(crate::i18n::Key::ExportFailedPrefix)),
-                            false,
-                        ));
+                        let err_msg =
+                            format!("{}{err}", self.t(crate::i18n::Key::ExportFailedPrefix));
+                        self.status_message = err_msg.clone();
+                        self.export.stats.status = Some((err_msg, false));
                     }
                 }
             }

@@ -6,6 +6,7 @@ pub mod cache;
 pub mod context;
 pub mod error;
 pub mod fused;
+pub mod merge;
 pub mod pipeline;
 pub mod profiler;
 pub mod roi;
@@ -25,6 +26,7 @@ pub use fused::{
     execute_stages5_to_7_fused_with_masks, execute_stages5_to_7_fused_with_workspace,
     FusedPreviewOutput, FusedPreviewRequest, FusedWorkspace,
 };
+pub use merge::{HdrMergePipeline, PanoStitchPipeline};
 pub use pipeline::{Stage1Params, Stage1Pipeline, Stage2Params, Stage2Pipeline};
 pub use profiler::{GpuPipelineProfiler, PipelineDispatchContext, RawSensorFrame};
 pub use roi::{expand_roi_with_halo, RoiWindow};

@@ -275,6 +275,7 @@ impl RrawApp {
             rating,
             pick,
             label,
+            is_generated_merge: crate::merge::is_generated_merge_dng(entry),
         };
         context_menu::attach_card_context_menu(&response, &menu_params, &mut actions.context);
 
@@ -442,6 +443,36 @@ impl RrawApp {
         }
         if metadata_changed {
             self.prune_selection_to_active_filter();
+        }
+        if let Some(path) = actions.delete_file_path {
+            let targets: Vec<PathBuf> = self
+                .card_action_targets(&path)
+                .into_iter()
+                .filter(|p| crate::merge::is_generated_merge_dng(p))
+                .collect();
+            let mut deleted_count = 0_usize;
+            let mut active_deleted = false;
+            let active_path = self.session.loaded_photo.as_ref().map(|p| p.path.clone());
+            for target in targets {
+                if std::fs::remove_file(&target).is_ok() {
+                    deleted_count += 1;
+                    let sidecar = rraw_storage::SidecarPaths::from_raw_path(&target);
+                    let _ = std::fs::remove_file(&sidecar.recipe_json);
+                    self.library.selection.selected_photos.remove(&target);
+                    self.library.photo_gradings.remove(&target);
+                    self.library.photo_ratings.remove(&target);
+                    if active_path.as_ref() == Some(&target) {
+                        active_deleted = true;
+                    }
+                }
+            }
+            if deleted_count > 0 {
+                self.poll_current_directory_changes();
+                if active_deleted {
+                    self.open_first_filtered_or_clear();
+                }
+                self.status_message = format!("Deleted {deleted_count} file(s)");
+            }
         }
     }
 

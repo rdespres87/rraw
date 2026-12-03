@@ -29,6 +29,7 @@ pub struct CardContextActions {
     pub set_rating: Option<(PathBuf, u8)>,
     pub set_pick: Option<(PathBuf, PickStatus)>,
     pub set_label: Option<(PathBuf, ColorLabel)>,
+    pub delete_file_path: Option<PathBuf>,
 }
 
 /// Parameters required to display a card's right-click context menu.
@@ -42,6 +43,7 @@ pub struct ContextMenuParams<'a> {
     pub rating: u8,
     pub pick: PickStatus,
     pub label: ColorLabel,
+    pub is_generated_merge: bool,
 }
 
 /// Paints a small filled color swatch followed by a selectable label; returns `true` when clicked.
@@ -157,6 +159,19 @@ pub fn attach_card_context_menu(
         {
             actions.clear_selection = true;
             ui.close();
+        }
+        if params.is_generated_merge {
+            ui.separator();
+            if ui
+                .button(
+                    egui::RichText::new(tc(lang, "CardContextDeleteFile"))
+                        .color(egui::Color32::from_rgb(235, 100, 100)),
+                )
+                .clicked()
+            {
+                actions.delete_file_path = Some(params.entry.to_path_buf());
+                ui.close();
+            }
         }
     });
 }

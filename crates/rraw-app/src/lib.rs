@@ -9,6 +9,7 @@ pub mod dust_sync;
 pub mod grading;
 pub mod i18n;
 pub mod mask_layers;
+pub mod merge;
 pub mod presets;
 pub mod preview;
 pub mod shell;

@@ -75,6 +75,22 @@ impl RrawApp {
             self.export.stats.status = None;
         }
 
+        let can_merge = self.library.selection.selected_photos.len() >= 2;
+        if ui
+            .add_enabled(can_merge, egui::Button::new(self.t(Key::TopBarMergeHdr)))
+            .on_hover_text(self.t(Key::TopBarMergeHdrTooltip))
+            .clicked()
+        {
+            self.spawn_background_merge(false, ui.ctx());
+        }
+        if ui
+            .add_enabled(can_merge, egui::Button::new(self.t(Key::TopBarMergePano)))
+            .on_hover_text(self.t(Key::TopBarMergePanoTooltip))
+            .clicked()
+        {
+            self.spawn_background_merge(true, ui.ctx());
+        }
+
         ui.separator();
         self.render_view_mode_switch(ui);
         ui.separator();

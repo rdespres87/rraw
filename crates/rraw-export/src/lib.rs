@@ -3,6 +3,7 @@
 //! Multi-threaded batch export specifications and ISO 21496-1 Gain Map contracts.
 
 pub mod batch;
+pub mod dng;
 pub mod error;
 pub mod iso21496;
 pub mod jxl;
@@ -10,6 +11,7 @@ pub mod resize;
 pub mod timelapse;
 
 pub use batch::{BatchExportJob, BatchExportQueue};
+pub use dng::{encode_linear_acescg_dng, write_linear_acescg_dng, LinearDngMetadata};
 pub use error::ExportError;
 pub use iso21496::{
     GainMapCalculator, GainMapReconstructor, Iso21496Params, Iso21496TmapBox, Iso21496XmpPacket,
