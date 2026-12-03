@@ -2,8 +2,8 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for `v0.6.0` CI Verification & Tagging, then Pure-Rust USB/PTP Capture & Control Commands**:
-  - **Verified Baseline**: `v0.6.0` (`7c003b6`), **808 tests passing across 116 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo deny check` passing (`deny.toml`), `cargo audit` 0 CVEs, SHA-pinned GitHub Actions, Criterion microbenchmarks, and 5 `cargo-fuzz` targets.
+- **Ready for Pure-Rust USB/PTP Capture & Control Commands (or `origin/main` push when requested)**:
+  - **Verified Baseline**: `v0.6.0` + full-res HDR/Pano DNG merges (`a6cd5b7`) + Deflate/`Predictor=3` Half-Float (`f16`) Linear DNG compression, **818 tests passing across 117 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
   - **Release Status**: USB/PTP tethering is documented as discovery-only in `RELEASE_NOTES.md` for `v0.6.0`.
   - **Next Planned Work**: Implement pure-Rust USB/PTP bulk & interrupt endpoints on top of `nusb` and `PtpTransport` in `rraw-storage/src/tether/ptp.rs` (OpenSession, GetDeviceInfo, InitiateCapture, GetObjectInfo, GetObject, property read/write — zero C/C++ FFI).
 

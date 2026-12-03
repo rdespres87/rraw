@@ -272,6 +272,225 @@ pub(super) fn decode_dng_uncompressed_cfa(
     Ok((effective_width, ifd.geometry.height, out))
 }
 
+fn decode_rgb_strips(
+    data: &[u8],
+    rgb_ifd: &ParsedIfd,
+    width: usize,
+    height: usize,
+    bytes_per_sample: usize,
+) -> Result<Vec<u8>, DecodeError> {
+    if rgb_ifd.storage.strip_offsets.len() != rgb_ifd.storage.strip_byte_counts.len()
+        || rgb_ifd.storage.strip_offsets.is_empty()
+    {
+        return Err(DecodeError::MalformedMetadata(
+            "RGB TIFF strip offsets/counts mismatch or empty".to_owned(),
+        ));
+    }
+
+    let pixel_count = width
+        .checked_mul(height)
+        .ok_or(CoreError::InvalidDimensions { width, height })?;
+    let row_bytes = width
+        .checked_mul(3)
+        .and_then(|n| n.checked_mul(bytes_per_sample))
+        .ok_or(CoreError::InvalidDimensions { width, height })?;
+    let expected_bytes = pixel_count
+        .checked_mul(3)
+        .and_then(|n| n.checked_mul(bytes_per_sample))
+        .ok_or(CoreError::InvalidDimensions { width, height })?;
+
+    let mut raw_bytes = Vec::with_capacity(expected_bytes);
+    match rgb_ifd.geometry.compression {
+        1 => {
+            for (&off, &len) in rgb_ifd
+                .storage
+                .strip_offsets
+                .iter()
+                .zip(rgb_ifd.storage.strip_byte_counts.iter())
+            {
+                let end = off.checked_add(len).ok_or_else(|| {
+                    DecodeError::MalformedMetadata(
+                        "uncompressed RGB TIFF strip offset overflow".to_owned(),
+                    )
+                })?;
+                let slice = data.get(off..end).ok_or_else(|| {
+                    DecodeError::MalformedMetadata(
+                        "uncompressed RGB TIFF strip out of bounds".to_owned(),
+                    )
+                })?;
+                let remaining = expected_bytes.saturating_sub(raw_bytes.len());
+                if remaining == 0 {
+                    break;
+                }
+                raw_bytes.extend_from_slice(&slice[..slice.len().min(remaining)]);
+            }
+            if raw_bytes.len() != expected_bytes {
+                return Err(CoreError::BufferLengthMismatch {
+                    expected: expected_bytes,
+                    actual: raw_bytes.len(),
+                }
+                .into());
+            }
+        }
+        8 => {
+            let rows_per_strip = if rgb_ifd.storage.rows_per_strip > 0 {
+                rgb_ifd.storage.rows_per_strip
+            } else {
+                height
+            };
+            let mut cur_y = 0_usize;
+            for (&off, &len) in rgb_ifd
+                .storage
+                .strip_offsets
+                .iter()
+                .zip(rgb_ifd.storage.strip_byte_counts.iter())
+            {
+                if cur_y >= height {
+                    break;
+                }
+                let strip_rows = rows_per_strip.min(height - cur_y);
+                let expected_strip_bytes = strip_rows
+                    .checked_mul(row_bytes)
+                    .ok_or(CoreError::InvalidDimensions { width, height })?;
+                let end = off.checked_add(len).ok_or_else(|| {
+                    DecodeError::MalformedMetadata(
+                        "Deflate RGB TIFF strip offset overflow".to_owned(),
+                    )
+                })?;
+                let slice = data.get(off..end).ok_or_else(|| {
+                    DecodeError::MalformedMetadata(
+                        "Deflate RGB TIFF strip out of bounds".to_owned(),
+                    )
+                })?;
+                let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+                    slice,
+                    expected_strip_bytes,
+                )
+                .map_err(|err| {
+                    DecodeError::MalformedMetadata(format!("DNG Deflate strip error: {err:?}"))
+                })?;
+                if inflated.len() != expected_strip_bytes {
+                    return Err(CoreError::BufferLengthMismatch {
+                        expected: expected_strip_bytes,
+                        actual: inflated.len(),
+                    }
+                    .into());
+                }
+                raw_bytes.extend_from_slice(&inflated);
+                cur_y += strip_rows;
+            }
+            if cur_y != height || raw_bytes.len() != expected_bytes {
+                return Err(CoreError::BufferLengthMismatch {
+                    expected: expected_bytes,
+                    actual: raw_bytes.len(),
+                }
+                .into());
+            }
+        }
+        comp => {
+            return Err(DecodeError::UnsupportedFormat(format!(
+                "unsupported RGB TIFF compression={comp}"
+            )));
+        }
+    }
+
+    Ok(raw_bytes)
+}
+
+fn f16_bits_to_f32(h: u16) -> f32 {
+    let sign = u32::from(h & 0x8000) << 16;
+    let exp = (h >> 10) & 0x1F;
+    let mant = u32::from(h & 0x03FF);
+    if exp == 0 {
+        if mant == 0 {
+            return f32::from_bits(sign);
+        }
+        let scale = f32::from_bits((127 - 24) << 23);
+        let mag = (mant as f32) * scale;
+        return if sign != 0 { -mag } else { mag };
+    }
+    if exp == 31 {
+        return f32::from_bits(sign | 0x7F80_0000 | (mant << 13));
+    }
+    let e = u32::from(exp) + 112;
+    f32::from_bits(sign | (e << 23) | (mant << 13))
+}
+
+fn unpredict_f16_predictor3_to_linear(
+    raw_bytes: &[u8],
+    width: usize,
+    height: usize,
+) -> Vec<[f32; 3]> {
+    let row_samples = width * 3;
+    let row_bytes = row_samples * 2;
+    let mut linear = Vec::with_capacity(width * height);
+    let mut row_buf = vec![0_u8; row_bytes];
+
+    for row in raw_bytes.chunks_exact(row_bytes) {
+        row_buf.copy_from_slice(row);
+        for k in 3..row_bytes {
+            row_buf[k] = row_buf[k].wrapping_add(row_buf[k - 3]);
+        }
+        for p in 0..width {
+            let b = p * 3;
+            let r = f16_bits_to_f32(u16::from_be_bytes([row_buf[b], row_buf[row_samples + b]]));
+            let g = f16_bits_to_f32(u16::from_be_bytes([
+                row_buf[b + 1],
+                row_buf[row_samples + b + 1],
+            ]));
+            let bl = f16_bits_to_f32(u16::from_be_bytes([
+                row_buf[b + 2],
+                row_buf[row_samples + b + 2],
+            ]));
+            linear.push([r, g, bl]);
+        }
+    }
+
+    linear
+}
+
+fn unpredict_f32_predictor3_to_linear(
+    raw_bytes: &[u8],
+    width: usize,
+    height: usize,
+) -> Vec<[f32; 3]> {
+    let row_samples = width * 3;
+    let row_bytes = row_samples * 4;
+    let mut linear = Vec::with_capacity(width * height);
+    let mut row_buf = vec![0_u8; row_bytes];
+
+    for row in raw_bytes.chunks_exact(row_bytes) {
+        row_buf.copy_from_slice(row);
+        for k in 3..row_bytes {
+            row_buf[k] = row_buf[k].wrapping_add(row_buf[k - 3]);
+        }
+        for p in 0..width {
+            let b = p * 3;
+            let r = f32::from_be_bytes([
+                row_buf[b],
+                row_buf[row_samples + b],
+                row_buf[2 * row_samples + b],
+                row_buf[3 * row_samples + b],
+            ]);
+            let g = f32::from_be_bytes([
+                row_buf[b + 1],
+                row_buf[row_samples + b + 1],
+                row_buf[2 * row_samples + b + 1],
+                row_buf[3 * row_samples + b + 1],
+            ]);
+            let bl = f32::from_be_bytes([
+                row_buf[b + 2],
+                row_buf[row_samples + b + 2],
+                row_buf[2 * row_samples + b + 2],
+                row_buf[3 * row_samples + b + 2],
+            ]);
+            linear.push([r, g, bl]);
+        }
+    }
+
+    linear
+}
+
 pub(super) fn decode_uncompressed_rgb_tiff(
     path: &Path,
     data: &[u8],
@@ -285,40 +504,45 @@ pub(super) fn decode_uncompressed_rgb_tiff(
         .checked_mul(height)
         .ok_or(CoreError::InvalidDimensions { width, height })?;
     let bytes_per_sample = usize::from(rgb_ifd.geometry.bps / 8);
-    let expected_bytes = pixel_count
-        .checked_mul(3)
-        .and_then(|n| n.checked_mul(bytes_per_sample))
-        .ok_or(CoreError::InvalidDimensions { width, height })?;
+    let raw_bytes = decode_rgb_strips(data, rgb_ifd, width, height, bytes_per_sample)?;
 
-    let mut raw_bytes = Vec::with_capacity(expected_bytes);
-    for (&off, &len) in rgb_ifd
-        .storage
-        .strip_offsets
-        .iter()
-        .zip(rgb_ifd.storage.strip_byte_counts.iter())
-    {
-        let end = off.checked_add(len).ok_or_else(|| {
-            DecodeError::MalformedMetadata("uncompressed RGB TIFF strip offset overflow".to_owned())
-        })?;
-        let slice = data.get(off..end).ok_or_else(|| {
-            DecodeError::MalformedMetadata("uncompressed RGB TIFF strip out of bounds".to_owned())
-        })?;
-        let remaining = expected_bytes.saturating_sub(raw_bytes.len());
-        if remaining == 0 {
-            break;
+    let linear = if rgb_ifd.geometry.predictor == 3 {
+        if rgb_ifd.geometry.sample_format != 3 || !matches!(rgb_ifd.geometry.bps, 16 | 32) {
+            return Err(DecodeError::UnsupportedFormat(format!(
+                "Predictor=3 unsupported for bps={}, sample_format={}",
+                rgb_ifd.geometry.bps, rgb_ifd.geometry.sample_format
+            )));
         }
-        raw_bytes.extend_from_slice(&slice[..slice.len().min(remaining)]);
-    }
-    if raw_bytes.len() != expected_bytes {
-        return Err(CoreError::BufferLengthMismatch {
-            expected: expected_bytes,
-            actual: raw_bytes.len(),
+        if rgb_ifd.geometry.bps == 16 {
+            unpredict_f16_predictor3_to_linear(&raw_bytes, width, height)
+        } else {
+            unpredict_f32_predictor3_to_linear(&raw_bytes, width, height)
         }
-        .into());
-    }
-
-    let mut linear = Vec::with_capacity(pixel_count);
-    if rgb_ifd.geometry.bps == 32 && rgb_ifd.geometry.sample_format == 3 {
+    } else if rgb_ifd.geometry.predictor != 1 {
+        return Err(DecodeError::UnsupportedFormat(format!(
+            "unsupported RGB TIFF Predictor={}",
+            rgb_ifd.geometry.predictor
+        )));
+    } else if rgb_ifd.geometry.bps == 16 && rgb_ifd.geometry.sample_format == 3 {
+        let mut linear = Vec::with_capacity(pixel_count);
+        for px in raw_bytes.as_chunks::<6>().0 {
+            let (r, g, b) = match endian {
+                Endian::Little => (
+                    u16::from_le_bytes([px[0], px[1]]),
+                    u16::from_le_bytes([px[2], px[3]]),
+                    u16::from_le_bytes([px[4], px[5]]),
+                ),
+                Endian::Big => (
+                    u16::from_be_bytes([px[0], px[1]]),
+                    u16::from_be_bytes([px[2], px[3]]),
+                    u16::from_be_bytes([px[4], px[5]]),
+                ),
+            };
+            linear.push([f16_bits_to_f32(r), f16_bits_to_f32(g), f16_bits_to_f32(b)]);
+        }
+        linear
+    } else if rgb_ifd.geometry.bps == 32 && rgb_ifd.geometry.sample_format == 3 {
+        let mut linear = Vec::with_capacity(pixel_count);
         for px in raw_bytes.as_chunks::<12>().0 {
             let (r, g, b) = match endian {
                 Endian::Little => (
@@ -334,7 +558,9 @@ pub(super) fn decode_uncompressed_rgb_tiff(
             };
             linear.push([r, g, b]);
         }
+        linear
     } else if rgb_ifd.geometry.bps == 8 {
+        let mut linear = Vec::with_capacity(pixel_count);
         for px in raw_bytes.as_chunks::<3>().0 {
             linear.push([
                 srgb_u8_to_linear(px[0]),
@@ -342,7 +568,9 @@ pub(super) fn decode_uncompressed_rgb_tiff(
                 srgb_u8_to_linear(px[2]),
             ]);
         }
+        linear
     } else {
+        let mut linear = Vec::with_capacity(pixel_count);
         let inv_max = 1.0_f32 / 65535.0_f32;
         for px in raw_bytes.as_chunks::<6>().0 {
             let (r, g, b) = match endian {
@@ -363,7 +591,8 @@ pub(super) fn decode_uncompressed_rgb_tiff(
                 f32::from(b) * inv_max,
             ]);
         }
-    }
+        linear
+    };
 
     let linear_rgb = LinearRgbBuffer::new(width, height, linear)?;
     let camera_make = ifd0

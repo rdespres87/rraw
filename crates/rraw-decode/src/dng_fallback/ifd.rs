@@ -44,6 +44,7 @@ pub(super) struct IfdGeometry {
     pub(super) photometric: u16,
     pub(super) spp: u16,
     pub(super) sample_format: u16,
+    pub(super) predictor: u16,
     pub(super) active_area: Option<[usize; 4]>,
     pub(super) cfa_pattern: Option<[u8; 4]>,
 }
@@ -58,6 +59,7 @@ impl Default for IfdGeometry {
             photometric: 0,
             spp: 1,
             sample_format: 1,
+            predictor: 1,
             active_area: None,
             cfa_pattern: None,
         }
@@ -284,6 +286,11 @@ pub(super) fn parse_ifd(data: &[u8], off: usize, e: Endian) -> Option<ParsedIfd>
             }
             324 => ifd.storage.tile_offsets = read_u32_list(data, e, typ, n, entry_off),
             325 => ifd.storage.tile_byte_counts = read_u32_list(data, e, typ, n, entry_off),
+            317 => {
+                if let Some(&v) = read_u32_list(data, e, typ, n.min(1), entry_off).first() {
+                    ifd.geometry.predictor = v as u16;
+                }
+            }
             330 => ifd.sub_ifds = read_u32_list(data, e, typ, n, entry_off),
             339 => {
                 if let Some(&v) = read_u32_list(data, e, typ, n.min(16), entry_off).first() {

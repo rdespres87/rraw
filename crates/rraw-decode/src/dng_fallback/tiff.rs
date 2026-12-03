@@ -207,9 +207,12 @@ pub(super) fn decode_dng_tiff(path: &Path, data: &[u8]) -> Result<DecodedRaw, De
                     && c.geometry.height > 0
                     && c.geometry.photometric == 2
                     && c.geometry.spp == 3
-                    && c.geometry.compression == 1
-                    && (matches!(c.geometry.bps, 8 | 16)
-                        || (c.geometry.bps == 32 && c.geometry.sample_format == 3))
+                    && ((c.geometry.compression == 1
+                        && matches!(c.geometry.bps, 8 | 16)
+                        && c.geometry.sample_format != 3)
+                        || (matches!(c.geometry.compression, 1 | 8)
+                            && matches!(c.geometry.bps, 16 | 32)
+                            && c.geometry.sample_format == 3))
                     && !c.storage.strip_offsets.is_empty()
             })
             .max_by_key(|c| c.geometry.width.saturating_mul(c.geometry.height))
@@ -223,8 +226,8 @@ pub(super) fn decode_dng_tiff(path: &Path, data: &[u8]) -> Result<DecodedRaw, De
 
     if raw_ifd.geometry.photometric == 34892
         && raw_ifd.geometry.spp == 3
-        && raw_ifd.geometry.compression == 1
-        && raw_ifd.geometry.bps == 32
+        && matches!(raw_ifd.geometry.compression, 1 | 8)
+        && matches!(raw_ifd.geometry.bps, 16 | 32)
         && raw_ifd.geometry.sample_format == 3
         && !raw_ifd.storage.strip_offsets.is_empty()
     {

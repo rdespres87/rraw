@@ -12,6 +12,7 @@ thiserror.workspace = true
 byteorder.workspace = true
 rawler.workspace = true
 image.workspace = true
+miniz_oxide.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
