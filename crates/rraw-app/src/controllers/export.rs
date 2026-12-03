@@ -38,6 +38,15 @@ impl Default for TimelapseExportConfig {
     }
 }
 
+/// Source kind for the export watermark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatermarkSourceMode {
+    /// Text rendered with the built-in bitmap font.
+    Text,
+    /// Raster PNG image loaded from disk.
+    Image,
+}
+
 /// Persistent user configuration for single, batch, and timelapse image exports.
 #[derive(Debug, Clone)]
 pub struct ExportBatchConfig {
@@ -69,12 +78,18 @@ pub struct ExportBatchConfig {
     pub target_mode: ExportTargetMode,
     /// Timelapse sequence configuration.
     pub timelapse: TimelapseExportConfig,
-    /// Whether a text watermark is applied to exported images.
+    /// Whether a watermark is applied to exported images.
     pub watermark_enabled: bool,
-    /// Text rendered as watermark when `watermark_enabled` is true.
+    /// Watermark source mode (text or PNG image).
+    pub watermark_mode: WatermarkSourceMode,
+    /// Text rendered as watermark when `watermark_mode` is `Text`.
     pub watermark_text: String,
+    /// Path to a PNG watermark image when `watermark_mode` is `Image`.
+    pub watermark_image_path: Option<PathBuf>,
     /// Watermark opacity in `[0.0, 1.0]`.
     pub watermark_opacity: f32,
+    /// Relative watermark width scale in `[0.02, 0.8]`.
+    pub watermark_scale: f32,
     /// Watermark anchor position.
     pub watermark_anchor: rraw_export::WatermarkAnchor,
 }
@@ -97,28 +112,49 @@ impl Default for ExportBatchConfig {
             target_mode: ExportTargetMode::CurrentPhoto,
             timelapse: TimelapseExportConfig::default(),
             watermark_enabled: false,
+            watermark_mode: WatermarkSourceMode::Text,
             watermark_text: "RRAW".to_string(),
+            watermark_image_path: None,
             watermark_opacity: 0.4,
+            watermark_scale: 0.18,
             watermark_anchor: rraw_export::WatermarkAnchor::BottomRight,
         }
     }
 }
 
 impl ExportBatchConfig {
-    /// Returns the active `WatermarkSpec` if watermark is enabled and text is non-empty.
+    /// Returns the active `WatermarkSpec` if watermark is enabled and configured.
     #[must_use]
     pub fn active_watermark_spec(&self) -> Option<rraw_export::WatermarkSpec> {
-        if !self.watermark_enabled || self.watermark_text.trim().is_empty() {
+        if !self.watermark_enabled {
             return None;
         }
-        Some(rraw_export::WatermarkSpec::Text {
-            text: self.watermark_text.clone(),
-            opacity: self.watermark_opacity.clamp(0.0, 1.0),
-            scale: 0.18,
-            anchor: self.watermark_anchor,
-            margin_px: 24,
-            color_rgb: [255, 255, 255],
-        })
+        match self.watermark_mode {
+            WatermarkSourceMode::Text => {
+                if self.watermark_text.trim().is_empty() {
+                    return None;
+                }
+                Some(rraw_export::WatermarkSpec::Text {
+                    text: self.watermark_text.clone(),
+                    opacity: self.watermark_opacity.clamp(0.0, 1.0),
+                    scale: self.watermark_scale.clamp(0.02, 0.8),
+                    anchor: self.watermark_anchor,
+                    margin_px: 24,
+                    color_rgb: [255, 255, 255],
+                })
+            }
+            WatermarkSourceMode::Image => {
+                self.watermark_image_path
+                    .as_ref()
+                    .map(|path| rraw_export::WatermarkSpec::Image {
+                        path: path.clone(),
+                        opacity: self.watermark_opacity.clamp(0.0, 1.0),
+                        scale: self.watermark_scale.clamp(0.02, 0.8),
+                        anchor: self.watermark_anchor,
+                        margin_px: 24,
+                    })
+            }
+        }
     }
 
     /// Applies an `ExportPreset` to the current export configuration.
@@ -166,19 +202,30 @@ impl ExportBatchConfig {
             Some(rraw_export::WatermarkSpec::Text {
                 text,
                 opacity,
+                scale,
                 anchor,
                 ..
             }) => {
                 self.watermark_enabled = true;
+                self.watermark_mode = WatermarkSourceMode::Text;
                 self.watermark_text = text.clone();
+                self.watermark_image_path = None;
                 self.watermark_opacity = *opacity;
+                self.watermark_scale = *scale;
                 self.watermark_anchor = *anchor;
             }
             Some(rraw_export::WatermarkSpec::Image {
-                opacity, anchor, ..
+                path,
+                opacity,
+                scale,
+                anchor,
+                ..
             }) => {
                 self.watermark_enabled = true;
+                self.watermark_mode = WatermarkSourceMode::Image;
+                self.watermark_image_path = Some(path.clone());
                 self.watermark_opacity = *opacity;
+                self.watermark_scale = *scale;
                 self.watermark_anchor = *anchor;
             }
             None => {
@@ -309,5 +356,34 @@ impl ExportBatchController {
         self.show_export_dialog = false;
         self.show_shortcuts_dialog = false;
         self.show_about_dialog = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_watermark_spec_supports_text_and_png_image_modes() {
+        let mut cfg = ExportBatchConfig {
+            watermark_enabled: true,
+            watermark_mode: WatermarkSourceMode::Image,
+            watermark_image_path: None,
+            ..ExportBatchConfig::default()
+        };
+        assert!(cfg.active_watermark_spec().is_none());
+
+        let png = PathBuf::from("/tmp/logo.png");
+        cfg.watermark_image_path = Some(png.clone());
+        assert!(matches!(
+            cfg.active_watermark_spec(),
+            Some(rraw_export::WatermarkSpec::Image { path, .. }) if path == png
+        ));
+
+        cfg.watermark_mode = WatermarkSourceMode::Text;
+        assert!(matches!(
+            cfg.active_watermark_spec(),
+            Some(rraw_export::WatermarkSpec::Text { .. })
+        ));
     }
 }
