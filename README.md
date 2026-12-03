@@ -35,23 +35,25 @@
 - **Modern Tone Mapping**: `AgX` and `OpenDRT` transforms parameterizing highlight rolloff based on real-time display capabilities.
 - **Native Liquid Retina XDR / Pro Display XDR (up to 1600 nits)**: Direct zero-copy composition on `CAMetalLayer` in `extendedLinearDisplayP3` (`Rgba16Float`), rendering true specular highlights without premature SDR tone compression.
 - **Color Management & Soft Proofing (ICC)**: Real-time display and print profile simulation (*sRGB IEC61966-2.1*, *Apple Display P3*, *Adobe RGB 1998*, *Fine Art Matte Cotton Paper*, *Glossy Baryta Photo Paper*) with *Perceptual* and *Relative Colorimetric* rendering intents, paper white & black ink (`Dmin`/`Dmax`) reflectance simulation, and high-contrast magenta/cyan out-of-gamut warning zebras.
-- **3-Way `ACEScg` Color Balance & Spot Healing**: Stage 5 GPU + CPU 3-way lift/gamma/gain color balance in linear `ACEScg`, plus non-destructive spot removal and healing.
+- **3-Way `ACEScg` Color Balance, HSL & Effects**: Stage 5 GPU + CPU 3-way lift/gamma/gain color balance, 8-band `ACEScg` HSL, Point Color with interactive viewport eyedropper, multi-scale Texture / Clarity / Dehaze, and `ACEScg` Film Grain, Halation, and Bloom.
+- **AI Inpainting & Sensor Dust Removal**: Non-destructive spot healing, AI contextual inpainting (`PatchMode::AiInpaint`), and multi-image sensor dust detection and sync.
+- **RAW HDR Bracketing & Panorama Stitching**: GPU-accelerated RAW HDR exposure bracketing merge (`hdr_merge.wgsl`) and panorama stitching (`pano_stitch.wgsl`) with 32-bit linear `ACEScg` DNG export.
 - **Real-Time WGPU Preview & Diagnostic Scopes**: Live interactive WGPU/Metal preview backend (Stages 5–7) with automatic CPU/Rayon fallback, clickable `⚡ GPU` / `⚙ CPU` status bar toggle with adapter/fallback diagnostics, workgroup-reduced GPU histogram, RGB parade, Rec.709 Cb/Cr vectorscope, out-of-gamut pixel counter, and real-time clipping zebra overlays (SDR clipping $> 1.0$ and live EDR headroom clipping $> H_{\text{active}}$).
 - **Interactive Perspective & Geometry Tools**: Horizon leveling tool and auto-detecting 2-parallel-lines perspective tool (vertical `Keystone V` and horizontal `Keystone H` + rotation).
 
 ### 5. Local Adjustments, Parametric & CoreML AI Semantic Masking
 - **Geometric Masks**: Normalized $[0, 1]^2$ linear and radial gradients computed post-warp.
 - **Parametric Masks**: High-precision Luminance, Chroma, and Hue masks evaluated at 120 Hz in `ACEScg` color space directly on GPU.
-- **CoreML AI Semantic Segmentation Masks**: Four-class semantic segmentation (`Subject`, `Sky`, `Background`, `Portrait`) with edge-preserving bilateral guided refinement, bilinear WGSL Stage 6 GPU evaluation, smooth feathering, mask inversion, live ruby-magenta viewport overlay, and per-layer local Exposure, Contrast, Saturation, and Temperature grading.
+- **CoreML AI Semantic & Granular Masks**: Four-class semantic segmentation (`Subject`, `Sky`, `Background`, `Portrait`), granular AI person regions (`Face`, `Skin`, `Eyes`, `Hair`, `Clothing`), interactive click/lasso SAM masking with bounded raster proxies, boolean mask blend modes (`Add`, `Subtract`, `Intersect`), smooth feathering, mask inversion, live ruby-magenta viewport overlay, and per-layer local Exposure, Contrast, Saturation, and Temperature grading.
 
 ### 6. Catalog-Free Workflow, Lighttable & Non-Destructive Sidecars
-- **Virtualized Lighttable Grid & Culling**: Fast grid view with pick/reject flags, color labels, star ratings, keyboard navigation, and instant Grid/Develop toggle.
-- **Asynchronous Explorer & SQLite Cache**: Non-blocking folder tree with quick access, hot-plug volume detection, background EXIF/metadata indexing (`PhotoMetadata`), and 560x400 HiDPI LRU disk thumbnails.
+- **Virtualized Lighttable, Compare & History**: Fast grid view with pick/reject flags, color labels, star ratings, synchronized 2-up / 4-up compare culling view, `History` tab (`Cmd + 4`), persistent snapshots, and virtual copies.
+- **Asynchronous Explorer, Smart Collections & Tethering**: Non-blocking folder tree with quick access, hot-plug volume detection, background EXIF/metadata indexing (`PhotoMetadata`), multi-criteria SQLite filtering & Smart Collections, 560x400 HiDPI LRU disk thumbnails, and watched-folder live tethering (with USB/PTP camera discovery).
 - **Native Sidecar Architecture**:
   - Deterministic `.rraw/<photo>.rraw.json` recipe DAG recording all adjustment parameters cleanly alongside `.rraw/cache.db`, with `Arc` CoW undo/redo snapshots and selective recipe paste.
 
 ### 7. Next-Generation HDR Batch & Timelapse Export
-- **Multi-Threaded Queue**: Asynchronous background export preserving full bit depth.
+- **Multi-Threaded Queue & Presets**: Asynchronous background export preserving full bit depth, reusable `ExportPreset` profiles, text and PNG watermarks, and headless batch export via `rraw-cli batch`.
 - **Supported Formats**: 16-bit TIFF, 16-bit PNG, full-quality JPEG, AVIF (pure-Rust `rav1e`), and JPEG XL (pure-Rust `zune-jpegxl`), with `ExportResizeConfig` for custom long-edge or percentage scaling.
 - **ISO 21496-1 HDR Gain Maps**: Embeds standardized gain maps into AVIF, JPEG XL, and JPEG files, providing universal backward compatibility on standard SDR displays while unlocking full HDR luminance on supported devices.
 - **RAW Timelapse & Temporal Deflicker Engine**: High-bit-depth numbered sequence assembly (`<prefix>_00001.<ext>`), weighted local-linear temporal log2 luminance deflickering (`ΔEV`) eliminating mechanical aperture jitter, Holy Grail day-to-night keyframe ramping (interpolating Exposure, Kelvin, Tint, Contrast, and Saturation), and `timelapse_sequence.json` manifest generation with ready-to-run FFmpeg ProRes 422 HQ / 10-bit HEVC assembly commands.
@@ -151,7 +153,7 @@ The resulting artifacts in `target/dist/`:
 | `Cmd + Z` | Darkroom | Undo last darkroom grading modification |
 | `Cmd + Y` | Darkroom | Redo previously undone grading modification |
 | `Cmd + C` / `Cmd + V` | Darkroom / Filmstrip | Copy / Paste color & tone grading recipe |
-| `Cmd + 1` / `2` / `3` | Left Panel | Switch left panel tab between **Files**, **Styles**, and **EXIF** |
+| `Cmd + 1` / `2` / `3` / `4` | Left Panel | Switch left panel tab between **Files**, **Styles**, **EXIF**, and **History** |
 | `Y` | Darkroom Viewport | Toggle Before \| After split comparison slider |
 | `D` or `P` or `\` | Darkroom Viewport | Hold to preview untouched camera original (Before) |
 | `J` | Darkroom Viewport | Toggle clipping zebra warning (Blue = shadows, Red = highlights) |
