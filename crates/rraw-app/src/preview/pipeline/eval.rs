@@ -686,6 +686,85 @@ fn get_or_compute_ane_rgb(
     Some(denoised)
 }
 
+/// Blend original and denoised RGB, suppressing chroma noise at full strength
+/// while preserving fine luminance detail via a reduced luma blend weight.
+pub(super) fn blend_ane_rgb_chroma_first(
+    orig: [f32; 3],
+    denoised: [f32; 3],
+    strength: f32,
+) -> [f32; 3] {
+    let s = if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let sanitized_orig = [
+        if orig[0].is_finite() && orig[0] >= 0.0 {
+            orig[0]
+        } else {
+            0.0
+        },
+        if orig[1].is_finite() && orig[1] >= 0.0 {
+            orig[1]
+        } else {
+            0.0
+        },
+        if orig[2].is_finite() && orig[2] >= 0.0 {
+            orig[2]
+        } else {
+            0.0
+        },
+    ];
+
+    let sanitized_denoised = [
+        if !denoised[0].is_finite() {
+            sanitized_orig[0]
+        } else if denoised[0] < 0.0 {
+            0.0
+        } else {
+            denoised[0]
+        },
+        if !denoised[1].is_finite() {
+            sanitized_orig[1]
+        } else if denoised[1] < 0.0 {
+            0.0
+        } else {
+            denoised[1]
+        },
+        if !denoised[2].is_finite() {
+            sanitized_orig[2]
+        } else if denoised[2] < 0.0 {
+            0.0
+        } else {
+            denoised[2]
+        },
+    ];
+
+    let luma = |rgb: &[f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    let orig_y = luma(&sanitized_orig);
+    let denoised_y = luma(&sanitized_denoised);
+
+    let luma_alpha = s * 0.55;
+    let target_y = orig_y * (1.0 - luma_alpha) + denoised_y * luma_alpha;
+    let chroma_alpha = s;
+
+    [
+        (target_y
+            + (sanitized_orig[0] - orig_y) * (1.0 - chroma_alpha)
+            + (sanitized_denoised[0] - denoised_y) * chroma_alpha)
+            .max(0.0),
+        (target_y
+            + (sanitized_orig[1] - orig_y) * (1.0 - chroma_alpha)
+            + (sanitized_denoised[1] - denoised_y) * chroma_alpha)
+            .max(0.0),
+        (target_y
+            + (sanitized_orig[2] - orig_y) * (1.0 - chroma_alpha)
+            + (sanitized_denoised[2] - denoised_y) * chroma_alpha)
+            .max(0.0),
+    ]
+}
+
 /// Applies Apple Neural Engine / CoreML structure-preserving luminance denoising to linear RGB samples.
 pub(super) fn apply_ane_neural_denoise_rgb(
     samples: &mut [[f32; 3]],
@@ -703,16 +782,8 @@ pub(super) fn apply_ane_neural_denoise_rgb(
     }
 
     if let Some(denoised_rgb) = get_or_compute_ane_rgb(samples, width, height) {
-        for (sample, &[dr, dg, db]) in samples.iter_mut().zip(denoised_rgb.iter()) {
-            for (ch, d_val) in sample.iter_mut().zip([dr, dg, db]) {
-                let orig = if ch.is_finite() { (*ch).max(0.0) } else { 0.0 };
-                let safe_d = if d_val.is_finite() {
-                    d_val.max(0.0)
-                } else {
-                    orig
-                };
-                *ch = (orig + (safe_d - orig) * strength).max(0.0);
-            }
+        for (sample, &denoised) in samples.iter_mut().zip(denoised_rgb.iter()) {
+            *sample = blend_ane_rgb_chroma_first(*sample, denoised, strength);
         }
         return;
     }
