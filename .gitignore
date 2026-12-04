@@ -21,3 +21,11 @@
 *.swp
 *.swo
 *~
+
+# CoreML compiled model bundles (never commit large binary weights)
+*.mlmodelc/
+*.mlpackage/
+models_manifest.json
+
+# Mutation testing output
+mutants.out/

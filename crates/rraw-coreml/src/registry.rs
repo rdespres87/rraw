@@ -18,6 +18,7 @@ const MAX_BUNDLE_SIZE: u64 = 256 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CoreMlModelKind {
     DenoiseCfa,
+    DenoiseRgb,
     SemanticSegmenter,
     SamSegmenter,
     ContextualInpaint,
@@ -26,8 +27,9 @@ pub enum CoreMlModelKind {
 
 impl CoreMlModelKind {
     /// All supported model kinds.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::DenoiseCfa,
+        Self::DenoiseRgb,
         Self::SemanticSegmenter,
         Self::SamSegmenter,
         Self::ContextualInpaint,
@@ -39,6 +41,7 @@ impl CoreMlModelKind {
     pub const fn manifest_key(self) -> &'static str {
         match self {
             Self::DenoiseCfa => "denoise_cfa",
+            Self::DenoiseRgb => "denoise_rgb",
             Self::SemanticSegmenter => "semantic_segmenter",
             Self::SamSegmenter => "sam_segmenter",
             Self::ContextualInpaint => "contextual_inpaint",
@@ -51,6 +54,7 @@ impl CoreMlModelKind {
     pub const fn bundle_name(self) -> &'static str {
         match self {
             Self::DenoiseCfa => "denoise_cfa.mlmodelc",
+            Self::DenoiseRgb => "denoise_rgb.mlmodelc",
             Self::SemanticSegmenter => "semantic_segmenter.mlmodelc",
             Self::SamSegmenter => "sam_segmenter.mlmodelc",
             Self::ContextualInpaint => "contextual_inpaint.mlmodelc",
@@ -225,4 +229,89 @@ fn bundle_within_size_limit(bundle_path: &Path, limit: u64) -> bool {
         }
     }
     true
+}
+
+/// Returns the default per-user CoreML model directory (`~/Library/Application Support/rraw/models`).
+#[must_use]
+pub fn default_user_models_dir() -> Option<PathBuf> {
+    std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.trim().is_empty())
+        .map(|h| PathBuf::from(h).join("Library/Application Support/rraw/models"))
+}
+
+/// Verifies `.mlmodelc` bundles in `src_dir` against `models_manifest.json` (if present)
+/// and installs them into `dest_dir`.
+pub fn install_models_from_dir(
+    src_dir: &Path,
+    dest_dir: &Path,
+) -> Result<usize, crate::descriptor::CoreMlError> {
+    use crate::descriptor::CoreMlError;
+
+    if !src_dir.is_dir() {
+        return Err(CoreMlError::ModelNotFound(format!(
+            "source directory does not exist: {}",
+            src_dir.display()
+        )));
+    }
+
+    let manifest_path = src_dir.join("models_manifest.json");
+    let manifest = read_manifest(&manifest_path);
+
+    fs::create_dir_all(dest_dir)
+        .map_err(|e| CoreMlError::ModelNotFound(format!("failed to create dest dir: {e}")))?;
+
+    let mut installed_count = 0usize;
+    for kind in CoreMlModelKind::ALL {
+        let bundle_path = src_dir.join(kind.bundle_name());
+        if bundle_path.is_dir() {
+            match verify_bundle(&bundle_path, manifest.as_ref(), kind) {
+                ModelLoadStatus::ValidationFailed(msg) => {
+                    return Err(CoreMlError::InvalidInput(msg));
+                }
+                ModelLoadStatus::Loaded { .. } => {
+                    let target = dest_dir.join(kind.bundle_name());
+                    if target.exists() {
+                        fs::remove_dir_all(&target).map_err(|e| {
+                            CoreMlError::ModelNotFound(format!("failed to remove old bundle: {e}"))
+                        })?;
+                    }
+                    copy_dir_recursive(&bundle_path, &target).map_err(|e| {
+                        CoreMlError::ModelNotFound(format!("failed to copy bundle: {e}"))
+                    })?;
+                    installed_count += 1;
+                }
+                ModelLoadStatus::NotFound => {}
+            }
+        }
+    }
+
+    if installed_count == 0 {
+        return Err(CoreMlError::ModelNotFound(
+            "no valid .mlmodelc bundles found in source directory".to_string(),
+        ));
+    }
+
+    if manifest_path.is_file() {
+        let dest_manifest = dest_dir.join("models_manifest.json");
+        fs::copy(&manifest_path, &dest_manifest)
+            .map_err(|e| CoreMlError::ModelNotFound(format!("failed to copy manifest: {e}")))?;
+    }
+
+    Ok(installed_count)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
 }

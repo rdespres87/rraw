@@ -108,3 +108,133 @@ fn multiscale_denoise_reduces_noise_and_preserves_edges() -> Result<(), Box<dyn 
     assert!(mean(&right) - mean(&left) > 0.65);
     Ok(())
 }
+
+#[test]
+fn registry_discovers_denoise_rgb_with_sha256() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_test_dir("registry_rgb")?;
+    let model_dir = dir.join("denoise_rgb.mlmodelc");
+    fs::create_dir_all(&model_dir)?;
+    let mil_bytes = b"fake-rgb-mil";
+    fs::write(model_dir.join("model.mil"), mil_bytes)?;
+    let sha = sha256_hex(mil_bytes);
+    let manifest = format!(r#"{{"denoise_rgb":{{"sha256":"{sha}"}}}}"#);
+    fs::write(dir.join("models_manifest.json"), &manifest)?;
+
+    let registry = CoreMlModelRegistry::discover_from_dirs(std::slice::from_ref(&dir));
+    let status = registry.status(CoreMlModelKind::DenoiseRgb);
+    assert!(matches!(status, ModelLoadStatus::Loaded { .. }));
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn run_tile_denoise_automatically_tiles_arbitrary_dimensions(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = CoreMlModelRegistry::discover_from_dirs(&[]);
+    let engine = CoreMlEngine::with_registry(registry);
+
+    let w = 600_usize;
+    let h = 520_usize;
+    let mut noisy = vec![0.0_f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let base = if x < 300 { 0.1 } else { 0.9 };
+            let noise = (((x * 7 + y * 13) % 100) as f32 / 100.0) * 0.15 - 0.075;
+            noisy[y * w + x] = base + noise;
+        }
+    }
+    let result = engine.run_tile_denoise(&noisy, w, h)?;
+    assert_eq!(result.len(), w * h);
+    assert!(result.iter().all(|v| v.is_finite()));
+
+    let left_in: Vec<f32> = (0..h)
+        .flat_map(|y| noisy[y * w..y * w + 280].iter().copied())
+        .collect();
+    let left_out: Vec<f32> = (0..h)
+        .flat_map(|y| result[y * w..y * w + 280].iter().copied())
+        .collect();
+    let var = |v: &[f32]| -> f32 {
+        let m = v.iter().sum::<f32>() / v.len() as f32;
+        v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32
+    };
+    assert!(var(&left_out) < var(&left_in));
+
+    let mean = |v: &[f32]| -> f32 { v.iter().sum::<f32>() / v.len() as f32 };
+    let right_out: Vec<f32> = (0..h)
+        .flat_map(|y| result[y * w + 320..y * w + w].iter().copied())
+        .collect();
+    assert!(mean(&right_out) - mean(&left_out) > 0.65);
+    Ok(())
+}
+
+#[test]
+fn run_rgb_denoise_processes_arbitrary_dimensions_and_preserves_edges(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = CoreMlModelRegistry::discover_from_dirs(&[]);
+    let engine = CoreMlEngine::with_registry(registry);
+
+    let w = 600_usize;
+    let h = 520_usize;
+    let mut noisy = vec![[0.0_f32; 3]; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let base = if x < 300 { 0.1 } else { 0.9 };
+            let noise = (((x * 7 + y * 13) % 100) as f32 / 100.0) * 0.15 - 0.075;
+            noisy[y * w + x] = [base + noise, base + noise * 0.8, base + noise * 0.6];
+        }
+    }
+    let result = engine.run_rgb_denoise(&noisy, w, h)?;
+    assert_eq!(result.len(), w * h);
+    assert!(result.iter().all(|px| px.iter().all(|v| v.is_finite())));
+
+    let c0_in: Vec<f32> = (0..h)
+        .flat_map(|y| noisy[y * w..y * w + 280].iter().map(|px| px[0]))
+        .collect();
+    let c0_out: Vec<f32> = (0..h)
+        .flat_map(|y| result[y * w..y * w + 280].iter().map(|px| px[0]))
+        .collect();
+    let var = |v: &[f32]| -> f32 {
+        let m = v.iter().sum::<f32>() / v.len() as f32;
+        v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32
+    };
+    assert!(var(&c0_out) < var(&c0_in));
+
+    let mean = |v: &[f32]| -> f32 { v.iter().sum::<f32>() / v.len() as f32 };
+    let c0_right: Vec<f32> = (0..h)
+        .flat_map(|y| result[y * w + 320..y * w + w].iter().map(|px| px[0]))
+        .collect();
+    assert!(mean(&c0_right) - mean(&c0_out) > 0.65);
+    Ok(())
+}
+
+#[test]
+fn install_models_from_dir_verifies_sha256_and_copies() -> Result<(), Box<dyn std::error::Error>> {
+    let src = temp_test_dir("install_src")?;
+    let dst = temp_test_dir("install_dst")?;
+
+    let model_dir = src.join("denoise_rgb.mlmodelc");
+    fs::create_dir_all(&model_dir)?;
+    let mil_path = model_dir.join("model.mil");
+    let mil_bytes = b"fake-rgb-mil";
+    fs::write(&mil_path, mil_bytes)?;
+
+    let expected_sha = sha256_hex(mil_bytes);
+    let manifest = format!(r#"{{"denoise_rgb":{{"sha256":"{expected_sha}"}}}}"#);
+    fs::write(src.join("models_manifest.json"), manifest)?;
+
+    let installed = rraw_coreml::install_models_from_dir(&src, &dst)?;
+    assert!(installed >= 1);
+    assert!(rraw_coreml::default_user_models_dir()
+        .is_some_and(|p| p.ends_with("Library/Application Support/rraw/models")));
+    assert!(dst.join("denoise_rgb.mlmodelc/model.mil").is_file());
+    assert!(dst.join("models_manifest.json").is_file());
+
+    let tampered = r#"{"denoise_rgb":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}"#;
+    fs::write(src.join("models_manifest.json"), tampered)?;
+    assert!(rraw_coreml::install_models_from_dir(&src, &dst).is_err());
+
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&dst);
+    Ok(())
+}

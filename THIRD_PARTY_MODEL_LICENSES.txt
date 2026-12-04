@@ -1,0 +1,18 @@
+Rraw CoreML AI Models — Third-Party Open-Source Attributions
+
+Rraw itself is licensed under GNU GPL-3.0-or-later.
+Optional CoreML `.mlmodelc` neural models converted from upstream research
+repositories remain subject to their respective permissive licenses (compatible
+with GPL-3.0-or-later when redistributed with attribution notices preserved):
+
+1. NAFNet (Nonlinear Activation Free Network for Image Restoration)
+   - Upstream: https://github.com/megvii-research/NAFNet
+   - License: MIT License (Megvii Research; BasicSR components Apache-2.0)
+
+2. Restormer (Efficient Transformer for High-Resolution Image Restoration)
+   - Upstream: https://github.com/swz30/Restormer
+   - License: MIT License (Syed Waqas Zamir et al.)
+
+3. MobileSAM (Faster Segment Anything: Towards Lightweight SAM)
+   - Upstream: https://github.com/ChaoningZhang/MobileSAM
+   - License: Apache License 2.0 (Chaoning Zhang et al.)

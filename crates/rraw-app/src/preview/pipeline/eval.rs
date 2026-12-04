@@ -648,6 +648,23 @@ pub(super) fn apply_ane_neural_denoise_rgb(
     }
 
     let engine = rraw_coreml::CoreMlEngine::new();
+    if engine.has_loaded_model(rraw_coreml::CoreMlModelKind::DenoiseRgb) {
+        if let Ok(denoised_rgb) = engine.run_rgb_denoise(samples, width, height) {
+            for (sample, &[dr, dg, db]) in samples.iter_mut().zip(denoised_rgb.iter()) {
+                for (ch, d_val) in sample.iter_mut().zip([dr, dg, db]) {
+                    let orig = if ch.is_finite() { (*ch).max(0.0) } else { 0.0 };
+                    let safe_d = if d_val.is_finite() {
+                        d_val.max(0.0)
+                    } else {
+                        orig
+                    };
+                    *ch = (orig + (safe_d - orig) * strength).max(0.0);
+                }
+            }
+            return;
+        }
+    }
+
     let mut cb = Vec::with_capacity(count);
     let mut cr = Vec::with_capacity(count);
     for (i, &[r, _, b]) in samples.iter().enumerate() {

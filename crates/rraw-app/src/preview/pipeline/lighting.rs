@@ -35,11 +35,7 @@ pub(super) fn preprocess_base_samples(
         denoise_cfg.chroma_amount > 1e-4 || denoise_cfg.luma_amount > 1e-4 || need_ane;
     let need_defringe = defringe_cfg.purple_amount > 1e-4 || defringe_cfg.green_amount > 1e-4;
     let show_defringe_mask = allow_defringe_mask && grading.optics.defringe_preview_mask;
-    let sharpen_excess = if classical_on {
-        (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0)
-    } else {
-        0.0
-    };
+    let sharpen_excess = (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0);
     let need_sharpen = !show_defringe_mask && sharpen_excess > 1e-4;
 
     if !(need_denoise || need_defringe || show_defringe_mask || need_sharpen) {

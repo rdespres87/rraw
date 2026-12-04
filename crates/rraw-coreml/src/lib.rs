@@ -27,6 +27,9 @@ pub use engine::{AneConcurrencyLimiter, AnePermit, CoreMlEngine};
 pub use hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
 pub use inpaint::AneContextualInpainter;
 pub use person_head::AnePersonSegmenter;
-pub use registry::{sha256_hex, CoreMlModelKind, CoreMlModelRegistry, ModelLoadStatus};
+pub use registry::{
+    default_user_models_dir, install_models_from_dir, sha256_hex, CoreMlModelKind,
+    CoreMlModelRegistry, ModelLoadStatus,
+};
 pub use sam_model::AneSamSegmenter;
 pub use segmentation::AneSemanticSegmenter;

@@ -19,7 +19,173 @@ mod ffi_impl {
     #[link(name = "Foundation", kind = "framework")]
     extern "C" {}
 
+    const ML_MULTI_ARRAY_FLOAT16: isize = 65_552;
     const ML_MULTI_ARRAY_FLOAT32: isize = 65_568;
+
+    fn read_strides(ma: *mut AnyObject, ndim: usize) -> Result<Vec<usize>, CoreMlError> {
+        // SAFETY: `ma` is a valid MLMultiArray; `strides` returns an NSArray<NSNumber*>.
+        let strides_arr: *mut AnyObject = unsafe { msg_send![ma, strides] };
+        if strides_arr.is_null() {
+            return Err(CoreMlError::PredictionFailed(
+                "MLMultiArray strides is null".to_string(),
+            ));
+        }
+        // SAFETY: `strides_arr` is a valid NSArray.
+        let len: usize = unsafe { msg_send![strides_arr, count] };
+        if len != ndim {
+            return Err(CoreMlError::PredictionFailed(format!(
+                "MLMultiArray strides rank mismatch: expected {ndim}, got {len}"
+            )));
+        }
+        let mut strides = Vec::with_capacity(ndim);
+        for idx in 0..ndim {
+            // SAFETY: `idx < len` was checked above.
+            let num: *mut AnyObject = unsafe { msg_send![strides_arr, objectAtIndex: idx] };
+            // SAFETY: `num` is a valid NSNumber.
+            let s: isize = unsafe { msg_send![num, integerValue] };
+            if s < 0 {
+                return Err(CoreMlError::PredictionFailed(
+                    "negative MLMultiArray stride".to_string(),
+                ));
+            }
+            strides.push(s as usize);
+        }
+        Ok(strides)
+    }
+
+    fn is_compact_row_major(shape: &[usize], strides: &[usize]) -> bool {
+        let mut expected = 1_usize;
+        for (&dim, &stride) in shape.iter().rev().zip(strides.iter().rev()) {
+            if stride != expected {
+                return false;
+            }
+            expected = expected.saturating_mul(dim);
+        }
+        true
+    }
+
+    fn strided_offset(indices: &[usize], strides: &[usize]) -> usize {
+        indices
+            .iter()
+            .zip(strides.iter())
+            .fold(0_usize, |acc, (&i, &s)| acc + i * s)
+    }
+
+    fn copy_to_strided_f32(dst: *mut f32, src: &[f32], shape: &[usize], strides: &[usize]) {
+        if is_compact_row_major(shape, strides) {
+            // SAFETY: `src.len()` matches compact `shape` and `dst` is valid for `src.len()` elements.
+            unsafe {
+                std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
+            }
+            return;
+        }
+        let mut idx = vec![0_usize; shape.len()];
+        for &val in src {
+            let off = strided_offset(&idx, strides);
+            // SAFETY: `off` is within the strided MLMultiArray allocation.
+            unsafe {
+                *dst.add(off) = val;
+            }
+            for d in (0..shape.len()).rev() {
+                idx[d] += 1;
+                if idx[d] < shape[d] {
+                    break;
+                }
+                idx[d] = 0;
+            }
+        }
+    }
+
+    fn copy_from_strided(
+        src_raw: *const std::ffi::c_void,
+        dtype: isize,
+        shape: &[usize],
+        strides: &[usize],
+        out: &mut [f32],
+    ) -> Result<(), CoreMlError> {
+        let compact = is_compact_row_major(shape, strides);
+        match dtype {
+            ML_MULTI_ARRAY_FLOAT32 => {
+                let ptr = src_raw.cast::<f32>();
+                if compact {
+                    // SAFETY: `ptr` points to `out.len()` compact f32 elements inside `autoreleasepool`.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(ptr, out.as_mut_ptr(), out.len());
+                    }
+                } else {
+                    let mut idx = vec![0_usize; shape.len()];
+                    for dst in out.iter_mut() {
+                        let off = strided_offset(&idx, strides);
+                        // SAFETY: `off` is within the strided MLMultiArray allocation.
+                        *dst = unsafe { *ptr.add(off) };
+                        for d in (0..shape.len()).rev() {
+                            idx[d] += 1;
+                            if idx[d] < shape[d] {
+                                break;
+                            }
+                            idx[d] = 0;
+                        }
+                    }
+                }
+            }
+            ML_MULTI_ARRAY_FLOAT16 => {
+                let ptr = src_raw.cast::<u16>();
+                if compact {
+                    // SAFETY: `ptr` points to `out.len()` compact f16 elements inside `autoreleasepool`.
+                    let raw = unsafe { std::slice::from_raw_parts(ptr, out.len()) };
+                    for (dst, &bits) in out.iter_mut().zip(raw.iter()) {
+                        *dst = f16_bits_to_f32(bits);
+                    }
+                } else {
+                    let mut idx = vec![0_usize; shape.len()];
+                    for dst in out.iter_mut() {
+                        let off = strided_offset(&idx, strides);
+                        // SAFETY: `off` is within the strided MLMultiArray allocation.
+                        let bits = unsafe { *ptr.add(off) };
+                        *dst = f16_bits_to_f32(bits);
+                        for d in (0..shape.len()).rev() {
+                            idx[d] += 1;
+                            if idx[d] < shape[d] {
+                                break;
+                            }
+                            idx[d] = 0;
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(CoreMlError::PredictionFailed(format!(
+                    "unsupported output MLMultiArray dataType: {dtype}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn f16_bits_to_f32(bits: u16) -> f32 {
+        let sign = ((bits & 0x8000) as u32) << 16;
+        let exp = (bits >> 10) & 0x1F;
+        let mant = (bits & 0x03FF) as u32;
+        let f_bits = if exp == 0 {
+            if mant == 0 {
+                sign
+            } else {
+                let mut m = mant;
+                let mut e = 127 - 14;
+                while (m & 0x0400) == 0 {
+                    m <<= 1;
+                    e -= 1;
+                }
+                m &= 0x03FF;
+                sign | ((e as u32) << 23) | (m << 13)
+            }
+        } else if exp == 31 {
+            sign | 0x7F80_0000 | (mant << 13)
+        } else {
+            sign | (((exp as u32) + (127 - 15)) << 23) | (mant << 13)
+        };
+        f32::from_bits(f_bits)
+    }
 
     fn get_class(name: &CStr) -> Result<&'static AnyClass, CoreMlError> {
         AnyClass::get(name).ok_or_else(|| {
@@ -111,6 +277,36 @@ mod ffi_impl {
         Ok(model)
     }
 
+    fn cached_mlmodel(
+        path: &Path,
+        units: CoreMlComputeUnits,
+    ) -> Result<*mut AnyObject, CoreMlError> {
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u8), usize>>,
+        > = std::sync::OnceLock::new();
+        let unit_code: u8 = match units {
+            CoreMlComputeUnits::CpuOnly => 0,
+            CoreMlComputeUnits::CpuAndGpu => 1,
+            CoreMlComputeUnits::All => 2,
+            CoreMlComputeUnits::CpuAndNeuralEngine => 3,
+        };
+        let key = (path.to_path_buf(), unit_code);
+        let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+        let mut guard = cache.lock().map_err(|_| {
+            CoreMlError::PredictionFailed("MLModel cache lock poisoned".to_string())
+        })?;
+        if let Some(&ptr) = guard.get(&key) {
+            return Ok(ptr as *mut AnyObject);
+        }
+        let model = load_mlmodel(path, units)?;
+        // SAFETY: `model` is a valid non-null `MLModel` retained for process lifetime in `CACHE`.
+        unsafe {
+            let _: *mut AnyObject = msg_send![model, retain];
+        }
+        guard.insert(key, model as usize);
+        Ok(model)
+    }
+
     pub(crate) fn verify_model_loadable(
         path: &Path,
         units: CoreMlComputeUnits,
@@ -141,7 +337,7 @@ mod ffi_impl {
         }
 
         autoreleasepool(|_| {
-            let model = load_mlmodel(path, units)?;
+            let model = cached_mlmodel(path, units)?;
             let arr_cls = get_class(c"NSMutableArray")?;
             let num_cls = get_class(c"NSNumber")?;
             // SAFETY: `NSMutableArray` `alloc`/`init`/`autorelease` is valid in Foundation.
@@ -189,10 +385,8 @@ mod ffi_impl {
                     "MLMultiArray dataPointer is null".to_string(),
                 ));
             }
-            // SAFETY: `input_data.len() == expected_len` was verified above and buffers do not overlap.
-            unsafe {
-                std::ptr::copy_nonoverlapping(input_data.as_ptr(), data_ptr, input_data.len());
-            }
+            let in_strides = read_strides(ma, shape.len())?;
+            copy_to_strided_f32(data_ptr, input_data, shape, &in_strides);
 
             let in_ns = nsstring(input_name)?;
             let dict_cls = get_class(c"NSDictionary")?;
@@ -247,23 +441,20 @@ mod ffi_impl {
                     msg_send![out_ma, dataPointer],
                 )
             };
-            let out_ptr = out_ptr_raw.cast::<f32>();
-            if dtype != ML_MULTI_ARRAY_FLOAT32 || count <= 0 || out_ptr.is_null() {
+            if count <= 0 || out_ptr_raw.is_null() {
                 return Err(CoreMlError::PredictionFailed(
-                    "unexpected output MLMultiArray format or empty buffer".to_string(),
+                    "unexpected empty output MLMultiArray buffer".to_string(),
                 ));
             }
             let count_usize = count as usize;
-            if count_usize > 64 * 1024 * 1024 {
-                return Err(CoreMlError::PredictionFailed(
-                    "output MLMultiArray exceeds 64M element safety bound".to_string(),
-                ));
+            if count_usize != expected_len || count_usize > 64 * 1024 * 1024 {
+                return Err(CoreMlError::PredictionFailed(format!(
+                    "output MLMultiArray count mismatch: expected {expected_len}, got {count_usize}"
+                )));
             }
+            let out_strides = read_strides(out_ma, shape.len())?;
             let mut out = vec![0.0_f32; count_usize];
-            // SAFETY: `out_ptr` points to `count_usize` f32 elements owned by `out_ma` inside `autoreleasepool`.
-            unsafe {
-                std::ptr::copy_nonoverlapping(out_ptr, out.as_mut_ptr(), count_usize);
-            }
+            copy_from_strided(out_ptr_raw, dtype, shape, &out_strides, &mut out)?;
             Ok(out)
         })
     }

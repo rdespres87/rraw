@@ -19,6 +19,8 @@ BUILD_MODE="release"
 TARGET=""
 SKIP_BUILD=false
 SKIP_DMG=false
+BUNDLE_MODELS=false
+MODELS_DIR=""
 CODESIGN_IDENTITY="-" # Default to ad-hoc codesign
 NOTARIZE_PROFILE=""
 OUT_DIR="${WORKSPACE_ROOT}/target/dist"
@@ -34,6 +36,8 @@ Options:
     --target <TRIPLE>             Cargo target triple (e.g. aarch64-apple-darwin)
     --skip-build                  Reuse existing target binary without invoking cargo
     --skip-dmg                    Assemble Rraw.app bundle only, skip DMG creation
+    --bundle-models               Bundle CoreML .mlmodelc models from ~/Library/Application Support/rraw/models
+    --models-dir <DIR>            Bundle CoreML .mlmodelc models from a custom directory
     --sign <IDENTITY>             Codesign identity (default: "-" for ad-hoc signing)
     --notarize-profile <PROFILE>  Keychain profile for xcrun notarytool submit
     --out-dir <DIR>               Output directory for .app and .dmg (default: target/dist)
@@ -66,6 +70,15 @@ while [[ $# -gt 0 ]]; do
         --skip-dmg)
             SKIP_DMG=true
             shift
+            ;;
+        --bundle-models)
+            BUNDLE_MODELS=true
+            shift
+            ;;
+        --models-dir)
+            MODELS_DIR="$2"
+            BUNDLE_MODELS=true
+            shift 2
             ;;
         --sign)
             CODESIGN_IDENTITY="$2"
@@ -170,6 +183,28 @@ if [[ -d "${WORKSPACE_ROOT}/assets/i18n" ]]; then
     rm -rf "${BUNDLE_DIR}/Contents/Resources/assets/i18n"
     cp -R "${WORKSPACE_ROOT}/assets/i18n" "${BUNDLE_DIR}/Contents/Resources/assets/"
     echo "    Bundled i18n translation catalogs into Contents/Resources/assets/i18n"
+fi
+
+# Optionally bundle CoreML .mlmodelc models & third-party licenses
+if [[ "${BUNDLE_MODELS}" = true ]]; then
+    SRC_MODELS="${MODELS_DIR:-${HOME}/Library/Application Support/rraw/models}"
+    if [[ -d "${SRC_MODELS}" ]]; then
+        mkdir -p "${BUNDLE_DIR}/Contents/Resources/models"
+        for bundle in "${SRC_MODELS}"/*.mlmodelc; do
+            if [[ -d "${bundle}" ]]; then
+                cp -R "${bundle}" "${BUNDLE_DIR}/Contents/Resources/models/"
+            fi
+        done
+        if [[ -f "${SRC_MODELS}/models_manifest.json" ]]; then
+            cp "${SRC_MODELS}/models_manifest.json" "${BUNDLE_DIR}/Contents/Resources/models/"
+        fi
+        if [[ -f "${WORKSPACE_ROOT}/THIRD_PARTY_MODEL_LICENSES.txt" ]]; then
+            cp "${WORKSPACE_ROOT}/THIRD_PARTY_MODEL_LICENSES.txt" "${BUNDLE_DIR}/Contents/Resources/models/"
+        fi
+        echo "    Bundled CoreML models into Contents/Resources/models"
+    else
+        echo "    Warning: --bundle-models specified but ${SRC_MODELS} does not exist"
+    fi
 fi
 
 # Generate Info.plist with substituted metadata

@@ -9,10 +9,11 @@ use std::sync::OnceLock;
 
 use rayon::prelude::*;
 use rraw_ai::{
-    CoreMlPersonSegmenter, CoreMlSamSegmenter, CoreMlSemanticSegmenter, PersonMaskSet,
-    PersonSegmenter, SamMaskResult, SamSegmenter, SemanticMaskSet, SemanticSegmenter,
+    plan_phase_preserving_tiles, CoreMlPersonSegmenter, CoreMlSamSegmenter,
+    CoreMlSemanticSegmenter, PersonMaskSet, PersonSegmenter, SamMaskResult, SamSegmenter,
+    SemanticMaskSet, SemanticSegmenter, TileBlender, TileSlicer,
 };
-use rraw_core::AiError;
+use rraw_core::{AiError, BayerOrigin, CfaPattern, TileGeometry};
 
 use crate::descriptor::CoreMlError;
 use crate::hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
@@ -217,19 +218,25 @@ impl CoreMlEngine {
             .as_deref()
             .or_else(|| self.registry.loaded_path(CoreMlModelKind::DenoiseCfa))
         {
-            if let Some(_permit) = global_ane_limiter().try_acquire() {
-                if let Ok(pred) = macos_ffi::predict_f32_tensor(
-                    model_path,
-                    self.compute_units,
-                    "input",
-                    "output",
-                    &[1, 1, height, width],
-                    stabilized_tile,
-                ) {
-                    if pred.len() == expected_len && pred.iter().all(|v| v.is_finite()) {
-                        return Ok(pred);
+            if width == TileGeometry::TILE_SIZE && height == TileGeometry::TILE_SIZE {
+                if let Some(_permit) = global_ane_limiter().try_acquire() {
+                    if let Ok(pred) = macos_ffi::predict_f32_tensor(
+                        model_path,
+                        self.compute_units,
+                        "input",
+                        "output",
+                        &[1, 1, height, width],
+                        stabilized_tile,
+                    ) {
+                        if pred.len() == expected_len && pred.iter().all(|v| v.is_finite()) {
+                            return Ok(pred);
+                        }
                     }
                 }
+            } else if let Some(tiled) =
+                self.run_tiled_1ch_ane(model_path, stabilized_tile, width, height)
+            {
+                return Ok(tiled);
             }
         }
 
@@ -238,6 +245,132 @@ impl CoreMlEngine {
             width,
             height,
         ))
+    }
+
+    /// Executes 3-channel RGB neural denoising (`[1, 3, 504, 504]`, e.g. NAFNet/Restormer)
+    /// with automatic `504x504` (`stride=456`, `48px` `cos^2` overlap) tiling across arbitrary
+    /// resolutions, or falls back to per-channel multi-scale À-Trous filtering.
+    pub fn run_rgb_denoise(
+        &self,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<[f32; 3]>, AiError> {
+        let total = width
+            .checked_mul(height)
+            .ok_or_else(|| AiError::InvalidInput("RGB dimensions overflow usize".to_string()))?;
+        if width == 0 || height == 0 || rgb.len() != total {
+            return Err(AiError::InvalidInput(format!(
+                "RGB dimension mismatch: expected {width}x{height}={total}, got {}",
+                rgb.len()
+            )));
+        }
+
+        if let Some(model_path) = self.registry.loaded_path(CoreMlModelKind::DenoiseRgb) {
+            if let Some(out) = self.run_tiled_rgb_ane(model_path, rgb, width, height) {
+                return Ok(out);
+            }
+        }
+
+        let (r, g, b) = split_rgb_planes(rgb);
+        let dr = run_multiscale_atrous_denoise(&r, width, height);
+        let dg = run_multiscale_atrous_denoise(&g, width, height);
+        let db = run_multiscale_atrous_denoise(&b, width, height);
+        Ok(merge_rgb_planes(&dr, &dg, &db))
+    }
+
+    fn run_tiled_1ch_ane(
+        &self,
+        model_path: &Path,
+        input: &[f32],
+        width: usize,
+        height: usize,
+    ) -> Option<Vec<f32>> {
+        let geom = TileGeometry::default();
+        let tiles =
+            plan_phase_preserving_tiles(width, height, &CfaPattern::Bayer(BayerOrigin::Rggb), geom)
+                .ok()?;
+        let slicer = TileSlicer::new(geom);
+        let mut blender = TileBlender::new(width, height, geom);
+        let tile_len = geom.tile_size.saturating_mul(geom.tile_size);
+
+        for region in &tiles {
+            let tile = slicer.extract_tile(input, width, height, region);
+            if tile.len() != tile_len {
+                return None;
+            }
+            let _permit = global_ane_limiter().try_acquire()?;
+            let pred = macos_ffi::predict_f32_tensor(
+                model_path,
+                self.compute_units,
+                "input",
+                "output",
+                &[1, 1, geom.tile_size, geom.tile_size],
+                &tile,
+            )
+            .ok()?;
+            if pred.len() != tile_len || !pred.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            blender.accumulate_tile(&pred, region);
+        }
+
+        Some(blender.finalize())
+    }
+
+    fn run_tiled_rgb_ane(
+        &self,
+        model_path: &Path,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+    ) -> Option<Vec<[f32; 3]>> {
+        let geom = TileGeometry::default();
+        let tiles =
+            plan_phase_preserving_tiles(width, height, &CfaPattern::Bayer(BayerOrigin::Rggb), geom)
+                .ok()?;
+        let (r, g, b) = split_rgb_planes(rgb);
+        let slicer = TileSlicer::new(geom);
+        let mut blender_r = TileBlender::new(width, height, geom);
+        let mut blender_g = TileBlender::new(width, height, geom);
+        let mut blender_b = TileBlender::new(width, height, geom);
+        let tile_len = geom.tile_size.saturating_mul(geom.tile_size);
+        let mut nchw = Vec::with_capacity(3 * tile_len);
+
+        for region in &tiles {
+            let tr = slicer.extract_tile(&r, width, height, region);
+            let tg = slicer.extract_tile(&g, width, height, region);
+            let tb = slicer.extract_tile(&b, width, height, region);
+            if tr.len() != tile_len || tg.len() != tile_len || tb.len() != tile_len {
+                return None;
+            }
+            nchw.clear();
+            nchw.extend_from_slice(&tr);
+            nchw.extend_from_slice(&tg);
+            nchw.extend_from_slice(&tb);
+
+            let _permit = global_ane_limiter().try_acquire()?;
+            let pred = macos_ffi::predict_f32_tensor(
+                model_path,
+                self.compute_units,
+                "input",
+                "output",
+                &[1, 3, geom.tile_size, geom.tile_size],
+                &nchw,
+            )
+            .ok()?;
+            if pred.len() != 3 * tile_len || !pred.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            blender_r.accumulate_tile(&pred[0..tile_len], region);
+            blender_g.accumulate_tile(&pred[tile_len..2 * tile_len], region);
+            blender_b.accumulate_tile(&pred[2 * tile_len..3 * tile_len], region);
+        }
+
+        let fr = blender_r.finalize();
+        let fg = blender_g.finalize();
+        let fb = blender_b.finalize();
+        Some(merge_rgb_planes(&fr, &fg, &fb))
     }
 
     /// Executes 4-class semantic segmentation mask inference.
@@ -292,11 +425,31 @@ impl CoreMlEngine {
     }
 }
 
+fn split_rgb_planes(rgb: &[[f32; 3]]) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let mut r = Vec::with_capacity(rgb.len());
+    let mut g = Vec::with_capacity(rgb.len());
+    let mut b = Vec::with_capacity(rgb.len());
+    for &[rv, gv, bv] in rgb {
+        r.push(rv);
+        g.push(gv);
+        b.push(bv);
+    }
+    (r, g, b)
+}
+
+fn merge_rgb_planes(r: &[f32], g: &[f32], b: &[f32]) -> Vec<[f32; 3]> {
+    r.iter()
+        .zip(g.iter())
+        .zip(b.iter())
+        .map(|((&rv, &gv), &bv)| [rv, gv, bv])
+        .collect()
+}
+
 /// 2-octave edge-preserving À-Trous wavelet bilateral denoiser (steps 1, 2).
 /// Tuned for linear scene-referred [0, 1] values to remove noise without smearing edges.
 fn run_multiscale_atrous_denoise(src: &[f32], width: usize, height: usize) -> Vec<f32> {
     const KERNEL_WEIGHTS: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
-    const OCTAVES: [(isize, f32); 2] = [(1, 1800.0), (2, 3200.0)];
+    const OCTAVES: [(isize, f32); 2] = [(1, 12_000.0), (2, 24_000.0)];
 
     let mut current = src.to_vec();
     let mut next = vec![0.0_f32; src.len()];

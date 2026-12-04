@@ -3,8 +3,8 @@
 ## Next Actionable Objective (Immediate Priority)
 
 - **Ready for High-Precision Demosaicing (`RCD` / `Markesteijn 3-Pass`) & `RangeMask` (`v0.7.0` roadmap)**:
-  - **Verified Baseline**: **822 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: Full `MLModel`/`MLMultiArray` CoreML FFI (`rraw-coreml/src/macos_ffi.rs`), SHA-256 `.mlmodelc` registry (`registry.rs`), `AneConcurrencyLimiter(2)`, 3-octave À-Trous + opponent chroma denoiser (`engine.rs`, `eval.rs`), honest `ModelLoadStatus` UI badge (`detail_denoise.rs`), and `scripts/export_coreml_models.py`.
+  - **Verified Baseline**: **826 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: 3-channel RGB `[1, 3, 504, 504]` CoreML denoising (`CoreMlModelKind::DenoiseRgb`, `run_rgb_denoise`), automatic `504×504` (`stride = 456`, `48px` `cos^2` overlap) tiling across arbitrary resolutions, `install_models_from_dir()` + `rraw-cli --install-models`, non-blocking UI **Models Folder / Install** button, `scripts/export_coreml_models.py --model all`, `scripts/package_macos.sh --bundle-models`, and `THIRD_PARTY_MODEL_LICENSES.txt`.
 
 ---
 

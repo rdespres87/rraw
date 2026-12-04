@@ -54,6 +54,14 @@ struct CliArgs {
     /// Execute end-to-end stage-by-stage profiling and latency benchmark.
     #[arg(short = 'P', long)]
     profile: bool,
+
+    /// Install/verify CoreML .mlmodelc bundles into ~/Library/Application Support/rraw/models.
+    #[arg(long)]
+    install_models: bool,
+
+    /// Optional source directory containing pre-compiled .mlmodelc bundles and models_manifest.json.
+    #[arg(long)]
+    models_source: Option<PathBuf>,
 }
 
 /// Runs the synthetic golden ramp reference pipeline, returning the rendered 16-bit image.
@@ -101,6 +109,35 @@ fn run() -> Result<(), DecodeError> {
             "Batch export complete: processed {count} file(s) with preset '{}' in {} ms.",
             batch_args.preset,
             start.elapsed().as_millis()
+        );
+        return Ok(());
+    }
+
+    if args.install_models {
+        let dest = rraw_coreml::default_user_models_dir().ok_or_else(|| {
+            DecodeError::MalformedMetadata("HOME environment variable is not set".to_string())
+        })?;
+        if let Some(src) = args.models_source {
+            let count = rraw_coreml::install_models_from_dir(&src, &dest)
+                .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?;
+            println!("Installed {count} CoreML model(s) into {}", dest.display());
+            return Ok(());
+        }
+        let bundled = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("../Resources/models")));
+        if let Some(src) = bundled.filter(|p| p.is_dir()) {
+            let count = rraw_coreml::install_models_from_dir(&src, &dest)
+                .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?;
+            println!(
+                "Installed {count} bundled CoreML model(s) into {}",
+                dest.display()
+            );
+            return Ok(());
+        }
+        println!(
+            "No bundled models found. Run `python3 scripts/export_coreml_models.py` or pass `--models-source <DIR>`.\nTarget directory: {}",
+            dest.display()
         );
         return Ok(());
     }

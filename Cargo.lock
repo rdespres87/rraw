@@ -4165,6 +4165,7 @@ dependencies = [
  "rayon",
  "rraw-color",
  "rraw-core",
+ "rraw-coreml",
  "rraw-decode",
  "rraw-export",
  "serde_json",

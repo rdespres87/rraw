@@ -19,6 +19,12 @@ pub fn render(
 
     // Hardware ANE Neural Denoising Section
     let caps = rraw_coreml::CoreMlHardwareCapabilities::detect();
+    let engine = rraw_coreml::CoreMlEngine::new();
+    let active_status = match engine.model_status(rraw_coreml::CoreMlModelKind::DenoiseRgb) {
+        loaded @ rraw_coreml::ModelLoadStatus::Loaded { .. } => loaded,
+        _ => engine.model_status(rraw_coreml::CoreMlModelKind::DenoiseCfa),
+    };
+    let models_loaded = matches!(active_status, rraw_coreml::ModelLoadStatus::Loaded { .. });
     egui::Frame::group(ui.style())
         .fill(egui::Color32::from_rgb(26, 32, 40))
         .inner_margin(6.0)
@@ -37,9 +43,7 @@ pub fn render(
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let engine = rraw_coreml::CoreMlEngine::new();
-                    let status = engine.model_status(rraw_coreml::CoreMlModelKind::DenoiseCfa);
-                    match (caps.has_ane, status) {
+                    match (caps.has_ane, active_status) {
                         (true, rraw_coreml::ModelLoadStatus::Loaded { path, .. }) => {
                             ui.label(
                                 egui::RichText::new(t(Key::DetailAneBadgeActive))
@@ -63,14 +67,14 @@ pub fn render(
                                     .color(egui::Color32::GRAY),
                             )
                             .on_hover_text(
-                                "~/Library/Application Support/rraw/models/denoise_cfa.mlmodelc",
+                                "~/Library/Application Support/rraw/models/{denoise_rgb,denoise_cfa}.mlmodelc",
                             );
                         }
                     }
                 });
             });
 
-            if denoise_sharpen.ane_neural_denoise {
+            ui.add_enabled_ui(denoise_sharpen.ane_neural_denoise, |ui| {
                 ui.add_space(3.0);
                 ui.horizontal(|ui| {
                     ui.label(t(Key::DetailAneStrength));
@@ -85,12 +89,38 @@ pub fn render(
                         ui.ctx().request_repaint();
                     }
                 });
-                ui.label(
-                    egui::RichText::new(t(Key::DetailAneStatusTile))
-                        .small()
-                        .color(egui::Color32::from_rgb(130, 180, 240)),
-                );
-            }
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(t(Key::DetailAneStatusTile))
+                            .small()
+                            .color(egui::Color32::from_rgb(130, 180, 240)),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (btn_key, tip_key) = if models_loaded {
+                            (
+                                Key::DetailAneOpenModelsFolder,
+                                Key::DetailAneOpenModelsFolderTooltip,
+                            )
+                        } else {
+                            (
+                                Key::DetailAneInstallModels,
+                                Key::DetailAneInstallModelsTooltip,
+                            )
+                        };
+                        if ui
+                            .small_button(t(btn_key))
+                            .on_hover_text(t(tip_key))
+                            .clicked()
+                        {
+                            if models_loaded {
+                                open_models_folder();
+                            } else {
+                                install_models_background(ui.ctx().clone());
+                            }
+                        }
+                    });
+                });
+            });
         });
 
     ui.add_space(6.0);
@@ -170,4 +200,59 @@ pub fn render(
         });
 
     out
+}
+
+fn open_models_folder() {
+    let Some(dest) = rraw_coreml::default_user_models_dir() else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dest);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&dest).spawn();
+    }
+}
+
+fn install_models_background(ctx: egui::Context) {
+    let Some(dest) = rraw_coreml::default_user_models_dir() else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("rraw-models-install".to_string())
+        .spawn(move || {
+            let _ = std::fs::create_dir_all(&dest);
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(parent) = exe.parent() {
+                    let bundled = parent.join("../Resources/models");
+                    if bundled.is_dir()
+                        && rraw_coreml::install_models_from_dir(&bundled, &dest).is_ok()
+                    {
+                        ctx.request_repaint();
+                        return;
+                    }
+                }
+            }
+            if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+                let py = home.join(".rraw-coreml-venv/bin/python3");
+                let script = std::path::Path::new("scripts/export_coreml_models.py");
+                if py.exists() && script.exists() {
+                    if let Ok(status) = std::process::Command::new(&py)
+                        .args(["scripts/export_coreml_models.py", "--model", "all"])
+                        .status()
+                    {
+                        if status.success() {
+                            ctx.request_repaint();
+                            return;
+                        }
+                    }
+                }
+            }
+            if let Some(picked) = rfd::FileDialog::new()
+                .set_title("Select folder containing .mlmodelc bundles")
+                .pick_folder()
+            {
+                let _ = rraw_coreml::install_models_from_dir(&picked, &dest);
+            }
+            ctx.request_repaint();
+        });
 }

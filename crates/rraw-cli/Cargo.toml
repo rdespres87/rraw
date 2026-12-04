@@ -8,6 +8,7 @@ description = "Command-line reference runner, optical inspector, and golden test
 
 [dependencies]
 rraw-core.workspace = true
+rraw-coreml.workspace = true
 rraw-decode.workspace = true
 rraw-color.workspace = true
 rraw-export.workspace = true
