@@ -4,9 +4,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Local micro-contrast, mid-tone clarity, and atmospheric dehaze parameters in `[-1.0, 1.0]`.
+/// Local micro-detail, texture, mid-tone clarity, and atmospheric dehaze parameters in `[-1.0, 1.0]`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct LocalDetailParams {
+    #[serde(default)]
+    pub micro_detail: f32,
     #[serde(default)]
     pub texture: f32,
     #[serde(default)]
@@ -20,23 +22,28 @@ impl LocalDetailParams {
     #[must_use]
     pub const fn neutral() -> Self {
         Self {
+            micro_detail: 0.0,
             texture: 0.0,
             clarity: 0.0,
             dehaze: 0.0,
         }
     }
 
-    /// Returns `true` when texture, clarity, and dehaze are effectively zero.
+    /// Returns `true` when micro-detail, texture, clarity, and dehaze are effectively zero.
     #[must_use]
     pub fn is_neutral(&self) -> bool {
-        self.texture.abs() <= 1e-4 && self.clarity.abs() <= 1e-4 && self.dehaze.abs() <= 1e-4
+        self.micro_detail.abs() <= 1e-4
+            && self.texture.abs() <= 1e-4
+            && self.clarity.abs() <= 1e-4
+            && self.dehaze.abs() <= 1e-4
     }
 }
 
-/// Applies Texture, Clarity, and Dehaze in linear `ACEScg` space given multi-scale detail bands.
+/// Applies Micro-Detail, Texture, Clarity, and Dehaze in linear `ACEScg` space given multi-scale detail bands.
 #[must_use]
 pub fn apply_local_detail_acescg(
     rgb: [f32; 3],
+    detail_micro: [f32; 3],
     detail_fine: [f32; 3],
     detail_mid: [f32; 3],
     base_rgb: [f32; 3],
@@ -46,6 +53,7 @@ pub fn apply_local_detail_acescg(
         return rgb;
     }
 
+    let micro_detail = params.micro_detail.clamp(-1.0, 1.0);
     let texture = params.texture.clamp(-1.0, 1.0);
     let clarity = params.clarity.clamp(-1.0, 1.0);
     let dehaze = params.dehaze.clamp(-1.0, 1.0);
@@ -56,11 +64,15 @@ pub fn apply_local_detail_acescg(
     let y_norm = y / (1.0 + y);
     let mid_w = (4.0 * y_norm * (1.0 - y_norm)).clamp(0.15, 1.0);
 
-    let mut out = [
-        rgb[0] + detail_fine[0] * (texture * 0.45) + detail_mid[0] * (clarity * 0.55 * mid_w),
-        rgb[1] + detail_fine[1] * (texture * 0.45) + detail_mid[1] * (clarity * 0.55 * mid_w),
-        rgb[2] + detail_fine[2] * (texture * 0.45) + detail_mid[2] * (clarity * 0.55 * mid_w),
-    ];
+    let micro_gain = micro_detail * 1.10;
+    let mut out = [0.0f32; 3];
+    for c in 0..3 {
+        let d_micro_soft = detail_micro[c] / (1.0 + detail_micro[c].abs() * 6.0);
+        out[c] = rgb[c]
+            + d_micro_soft * micro_gain
+            + detail_fine[c] * (texture * 0.45)
+            + detail_mid[c] * (clarity * 0.55 * mid_w);
+    }
 
     if dehaze.abs() > 1e-4 {
         let dark = base_rgb[0]
@@ -96,9 +108,32 @@ mod tests {
         let params = LocalDetailParams::neutral();
         let rgb = [0.4, 0.5, 0.6];
         assert_eq!(
-            apply_local_detail_acescg(rgb, [0.1; 3], [0.2; 3], rgb, &params),
+            apply_local_detail_acescg(rgb, [0.05; 3], [0.1; 3], [0.2; 3], rgb, &params),
             rgb
         );
+    }
+
+    #[test]
+    fn micro_detail_modulates_high_frequency_band_with_soft_knee() {
+        let rgb = [0.4, 0.4, 0.4];
+        let pos = LocalDetailParams {
+            micro_detail: 1.0,
+            ..LocalDetailParams::neutral()
+        };
+        let neg = LocalDetailParams {
+            micro_detail: -1.0,
+            ..LocalDetailParams::neutral()
+        };
+        let out_pos = apply_local_detail_acescg(rgb, [0.05; 3], [0.0; 3], [0.0; 3], rgb, &pos);
+        let out_neg = apply_local_detail_acescg(rgb, [0.05; 3], [0.0; 3], [0.0; 3], rgb, &neg);
+        assert!(out_pos[0] > rgb[0]);
+        assert!(out_neg[0] < rgb[0]);
+
+        let small_delta = out_pos[0] - rgb[0];
+        let large_out = apply_local_detail_acescg(rgb, [1.0; 3], [0.0; 3], [0.0; 3], rgb, &pos);
+        let large_delta = large_out[0] - rgb[0];
+        assert!(large_delta > small_delta);
+        assert!(large_delta / small_delta < 20.0);
     }
 
     #[test]
@@ -108,14 +143,14 @@ mod tests {
             texture: 0.8,
             ..LocalDetailParams::neutral()
         };
-        let out_pos = apply_local_detail_acescg(rgb, [0.1; 3], [0.0; 3], rgb, &tex_pos);
+        let out_pos = apply_local_detail_acescg(rgb, [0.0; 3], [0.1; 3], [0.0; 3], rgb, &tex_pos);
         assert!(out_pos[0] > rgb[0]);
 
         let clar_neg = LocalDetailParams {
             clarity: -0.8,
             ..LocalDetailParams::neutral()
         };
-        let out_neg = apply_local_detail_acescg(rgb, [0.0; 3], [0.1; 3], rgb, &clar_neg);
+        let out_neg = apply_local_detail_acescg(rgb, [0.0; 3], [0.0; 3], [0.1; 3], rgb, &clar_neg);
         assert!(out_neg[0] < rgb[0]);
     }
 
@@ -130,8 +165,8 @@ mod tests {
             dehaze: -0.7,
             ..LocalDetailParams::neutral()
         };
-        let out_pos = apply_local_detail_acescg(rgb, [0.0; 3], [0.0; 3], rgb, &pos);
-        let out_neg = apply_local_detail_acescg(rgb, [0.0; 3], [0.0; 3], rgb, &neg);
+        let out_pos = apply_local_detail_acescg(rgb, [0.0; 3], [0.0; 3], [0.0; 3], rgb, &pos);
+        let out_neg = apply_local_detail_acescg(rgb, [0.0; 3], [0.0; 3], [0.0; 3], rgb, &neg);
         assert!(out_pos[0] < rgb[0]);
         assert!(out_neg[0] > rgb[0]);
     }
@@ -139,12 +174,14 @@ mod tests {
     #[test]
     fn nan_and_negative_inputs_are_safe() {
         let params = LocalDetailParams {
+            micro_detail: 0.5,
             texture: 0.5,
             clarity: 0.5,
             dehaze: 0.5,
         };
         let out = apply_local_detail_acescg(
             [f32::NAN, -1.0, 0.5],
+            [0.1; 3],
             [0.1; 3],
             [0.1; 3],
             [-0.2, 0.3, 0.4],

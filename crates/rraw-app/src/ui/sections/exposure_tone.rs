@@ -185,6 +185,10 @@ pub fn render(
 
     ui.add_space(4.0);
     for (label_key, field) in [
+        (
+            "InspectorParamMicroDetail",
+            &mut tone.local_detail.micro_detail,
+        ),
         ("InspectorParamTexture", &mut tone.local_detail.texture),
         ("InspectorParamClarity", &mut tone.local_detail.clarity),
         ("InspectorParamDehaze", &mut tone.local_detail.dehaze),

@@ -10,7 +10,7 @@ struct Stage5Uniforms {
     enable_smart_lighting: u32,
     smart_lighting_shadow_lift: f32,
     smart_lighting_highlight_compression: f32,
-    _pad_sl: f32,
+    micro_detail: f32,
     enable_color_balance: u32,
     _pad_cb0: u32,
     _pad_cb1: u32,
@@ -186,6 +186,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
     var current_rgb = sample_pixel(ix, iy);
     var base_rgb = current_rgb;
+    var detail_micro = vec3<f32>(0.0);
     var detail_fine = vec3<f32>(0.0);
     var detail_mid = vec3<f32>(0.0);
 
@@ -210,6 +211,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
             current_rgb = current_rgb + detail * scale * 0.1;
         }
         if (detail_enabled) {
+            if (k == 0u) {
+                detail_micro = detail;
+            }
             if (k < 2u) {
                 detail_fine += detail * (1.0 / (1.0 + f32(k)));
             } else {
@@ -219,15 +223,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
         base_rgb = blurred;
     }
 
-    // Texture, Clarity, and Dehaze in linear ACEScg
+    // Micro-Detail, Texture, Clarity, and Dehaze in linear ACEScg
     if (detail_enabled) {
+        let micro = clamp(uniforms.micro_detail, -1.0, 1.0);
         let tex = clamp(uniforms.local_detail.x, -1.0, 1.0);
         let clar = clamp(uniforms.local_detail.y, -1.0, 1.0);
         let dehaze = clamp(uniforms.local_detail.z, -1.0, 1.0);
         let y_base = 0.2722287 * max(base_rgb.r, 0.0) + 0.6740818 * max(base_rgb.g, 0.0) + 0.0536895 * max(base_rgb.b, 0.0);
         let y_norm = y_base / (1.0 + y_base);
         let mid_w = clamp(4.0 * y_norm * (1.0 - y_norm), 0.15, 1.0);
-        current_rgb = current_rgb + detail_fine * (tex * 0.45) + detail_mid * (clar * 0.55 * mid_w);
+        let detail_micro_soft = detail_micro / (vec3<f32>(1.0) + abs(detail_micro) * 6.0);
+        current_rgb = current_rgb
+            + detail_micro_soft * (micro * 1.10)
+            + detail_fine * (tex * 0.45)
+            + detail_mid * (clar * 0.55 * mid_w);
 
         if (abs(dehaze) > 1e-4) {
             let dark = clamp(min(base_rgb.r, min(base_rgb.g, base_rgb.b)), 0.0, 0.95);

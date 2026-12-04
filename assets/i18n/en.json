@@ -480,6 +480,7 @@
   "InspectorParamKeystoneV": "Vertical Keystone",
   "InspectorParamLumaDenoise": "Luma Denoise",
   "InspectorParamMaskOpacity": "Mask Opacity:",
+  "InspectorParamMicroDetail": "Micro-Detail",
   "InspectorParamMonochrome": "Black & White (Monochrome)",
   "InspectorParamSaturation": "Saturation",
   "InspectorParamSemanticMasks": "AI Semantic Masks:",

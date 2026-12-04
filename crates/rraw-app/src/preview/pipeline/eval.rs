@@ -305,6 +305,7 @@ impl<'a> PreparedGradingFrame<'a> {
         };
 
         let mut base_rgb = center_rgb;
+        let mut detail_micro = [0.0f32; 3];
         let mut detail_fine = [0.0f32; 3];
         let mut detail_mid = [0.0f32; 3];
         for k in 0..5u32 {
@@ -317,6 +318,9 @@ impl<'a> PreparedGradingFrame<'a> {
             for ch in 0..3 {
                 blurred[ch] = (c0[ch] + c1[ch] + c2[ch] + c3[ch] + 4.0 * center_rgb[ch]) * 0.125;
                 let detail = center_rgb[ch] - blurred[ch];
+                if k == 0 {
+                    detail_micro[ch] = detail;
+                }
                 if k < 2 {
                     detail_fine[ch] += detail / (1.0 + k as f32);
                 } else {
@@ -328,6 +332,7 @@ impl<'a> PreparedGradingFrame<'a> {
 
         rraw_core::apply_local_detail_acescg(
             center_rgb,
+            detail_micro,
             detail_fine,
             detail_mid,
             base_rgb,

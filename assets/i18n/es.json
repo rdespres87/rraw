@@ -480,6 +480,7 @@
   "InspectorParamKeystoneV": "Corrección vertical (Keystone V)",
   "InspectorParamLumaDenoise": "Reducción de ruido de luminancia",
   "InspectorParamMaskOpacity": "Opacidad de la máscara",
+  "InspectorParamMicroDetail": "Microdetalle",
   "InspectorParamMonochrome": "Modo Blanco y Negro",
   "InspectorParamSaturation": "Saturación",
   "InspectorParamSemanticMasks": "Máscaras sémanticas por IA",

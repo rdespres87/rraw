@@ -593,13 +593,14 @@ fn stage5_local_detail_uniform_dehaze_parity_and_perf() -> Result<(), Box<dyn st
     let pipeline = Stage5Pipeline::new(&ctx)?;
 
     let detail = rraw_core::LocalDetailParams {
+        micro_detail: 0.5,
         texture: 0.4,
         clarity: -0.25,
         dehaze: 0.35,
     };
     let hsl = rraw_core::HslColorGradingParams::neutral();
 
-    // Uniform 8x8 patch: detail_fine = 0, detail_mid = 0, base_rgb = px -> exact dehaze parity.
+    // Uniform 8x8 patch: detail_micro = 0, detail_fine = 0, detail_mid = 0, base_rgb = px -> exact dehaze parity.
     let mut small_in = Vec::with_capacity(64 * 3);
     for _ in 0..64 {
         small_in.extend_from_slice(&[0.32, 0.28, 0.22]);
@@ -610,11 +611,37 @@ fn stage5_local_detail_uniform_dehaze_parity_and_perf() -> Result<(), Box<dyn st
         [0.32, 0.28, 0.22],
         [0.0; 3],
         [0.0; 3],
+        [0.0; 3],
         [0.32, 0.28, 0.22],
         &detail,
     );
     for c in 0..3 {
         assert!((small_out[c] - expected[c]).abs() < 1e-4);
+    }
+
+    // Non-uniform 8x8 impulse patch: verifies k=0 micro_detail GPU output matches soft-knee formula.
+    let mut impulse_in = vec![0.4f32; 64 * 3];
+    let center_idx = (3 * 8 + 3) * 3;
+    impulse_in[center_idx] = 0.52;
+    impulse_in[center_idx + 1] = 0.52;
+    impulse_in[center_idx + 2] = 0.52;
+    let micro_only = rraw_core::LocalDetailParams {
+        micro_detail: 0.85,
+        ..rraw_core::LocalDetailParams::neutral()
+    };
+    let micro_params = Stage5Params::new(8, 8, 0, 0, 0.0).with_local_detail(micro_only);
+    let micro_out = pipeline.execute(&ctx, &impulse_in, &micro_params)?;
+    // 5-tap cross blur at (3,3): (4 * 0.4 + 4 * 0.52) / 8 = 0.46 -> detail_micro = 0.52 - 0.46 = 0.06
+    let expected_micro = rraw_core::apply_local_detail_acescg(
+        [0.52, 0.52, 0.52],
+        [0.06; 3],
+        [0.06; 3],
+        [0.0; 3],
+        [0.4; 3],
+        &micro_only,
+    );
+    for c in 0..3 {
+        assert!((micro_out[center_idx + c] - expected_micro[c]).abs() < 1e-4);
     }
 
     // Performance check on 512x512 frame (warmed up).

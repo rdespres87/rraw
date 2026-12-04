@@ -3,9 +3,9 @@
 ## Next Actionable Objective (Immediate Priority)
 
 - **Ready for `RangeMask` & Next Roadmap Features (`v0.7.0`+)**:
-  - **Verified Baseline**: **842 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: ISO/EXIF Auto Denoise & Export ANE Threshold (`DenoiseSharpenParams::apply_auto_iso_exif`, `Auto (ISO/EXIF)` UI button in `detail_denoise.rs`, and configurable `auto_ane_denoise_above_iso` / `auto_ane_iso_threshold` in `ExportBatchConfig` / `ExportWriteConfig` / `export_runner.rs` with `en`/`fr`/`es` i18n).
-  - **Preceding**: CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
+  - **Verified Baseline**: **843 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: 120 Hz GPU **Micro-Detail** (`LocalDetailParams::micro_detail`, `k = 0` 1–2 px Laplacian band with soft-knee `d / (1 + 6|d|)` halo limiter in `stage5_color_laplacian.wgsl` & `rraw_core::apply_local_detail_acescg`, CPU parity in `eval.rs`, `InspectorParamMicroDetail` UI slider in `exposure_tone.rs` with `en`/`fr`/`es` i18n).
+  - **Preceding**: ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
 
 ---
 
