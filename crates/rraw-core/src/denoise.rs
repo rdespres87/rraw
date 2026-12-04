@@ -151,9 +151,9 @@ pub fn denoise_rgb_with_wb(
 
     // Step 3: Denoise Luminance (Y) using Edge-Preserving Bilateral Smoothing
     let filtered_y = if luma_str > 1e-4 {
-        let radius: isize = 1;
-        let spatial_sigma_sq = 1.0_f32;
-        let range_sigma_sq = (0.02 + 0.12 * luma_str).powi(2);
+        let radius: isize = 2;
+        let spatial_sigma_sq = 1.8_f32;
+        let range_sigma_sq = (0.025 + 0.14 * luma_str).powi(2);
 
         let mut out_y = vec![0.0_f32; width * height];
 

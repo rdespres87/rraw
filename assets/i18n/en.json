@@ -59,6 +59,7 @@
   "DetailAutoDenoise": "Auto (25)",
   "DetailAutoDenoiseTooltip": "Restore recommended auto value",
   "DetailChromaTooltip": "Removes color blotches without blurring sharp details",
+  "DetailClassicalDenoise": "Classical Denoise & Sharpening",
   "DetailLumaTooltip": "Smooths grain in flat areas while preserving micro-contrast",
   "EscapeBrushDeactivated": "Brush tool deactivated",
   "EscapeCropDeactivated": "Crop tool deactivated",

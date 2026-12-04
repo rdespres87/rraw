@@ -42,19 +42,7 @@ impl RrawApp {
             }
             DarkroomSection::HslColor => !self.session.grading.color.hsl_color.is_neutral(),
             DarkroomSection::SoftProofing => self.session.grading.soft_proof.enabled,
-            DarkroomSection::DetailDenoise => {
-                (self.session.grading.denoise_sharpen.wavelet_denoise_sigma - 1.0).abs() > 0.01
-                    || (self.session.grading.denoise_sharpen.color_denoise - 25.0).abs() > 0.01
-                    || self.session.grading.denoise_sharpen.luma_denoise > 0.0
-                    || (self
-                        .session
-                        .grading
-                        .denoise_sharpen
-                        .capture_sharpening_amount
-                        - 0.5)
-                        .abs()
-                        > 0.01
-            }
+            DarkroomSection::DetailDenoise => self.session.grading.denoise_sharpen.is_active(),
             DarkroomSection::Crop => self.session.grading.geometry.crop_enabled,
             DarkroomSection::Straighten => {
                 self.session.grading.geometry.rotation_degrees != 0.0
@@ -131,13 +119,8 @@ impl RrawApp {
                 self.session.grading.soft_proof.show_gamut_warning = false;
             }
             DarkroomSection::DetailDenoise => {
-                self.session.grading.denoise_sharpen.wavelet_denoise_sigma = 1.0;
-                self.session.grading.denoise_sharpen.color_denoise = 25.0;
-                self.session.grading.denoise_sharpen.luma_denoise = 0.0;
-                self.session
-                    .grading
-                    .denoise_sharpen
-                    .capture_sharpening_amount = 0.5;
+                self.session.grading.denoise_sharpen =
+                    crate::grading::DenoiseSharpenParams::default();
             }
             DarkroomSection::Crop => {
                 self.session.grading.geometry.crop_enabled = false;

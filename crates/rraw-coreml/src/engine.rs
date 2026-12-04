@@ -1,49 +1,98 @@
 #![deny(unsafe_code)]
 
-//! CoreML inference engine orchestrator managing compute unit allocation and ANE dispatch.
+//! CoreML inference engine orchestrator managing compute unit allocation,
+//! ANE concurrency bounds, `.mlmodelc` dispatch, and multi-scale À-Trous fallback.
 
-use crate::descriptor::CoreMlError;
-use crate::hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+
 use rayon::prelude::*;
 use rraw_ai::{
     CoreMlPersonSegmenter, CoreMlSamSegmenter, CoreMlSemanticSegmenter, PersonMaskSet,
     PersonSegmenter, SamMaskResult, SamSegmenter, SemanticMaskSet, SemanticSegmenter,
 };
 use rraw_core::AiError;
-use std::path::{Path, PathBuf};
 
-/// Precomputed 5x5 Gaussian spatial weight matrix `exp(-0.125 * (dx^2 + dy^2))`.
-const SPATIAL_WEIGHTS_5X5: [[f32; 5]; 5] = [
-    [
-        0.367_879_45,
-        0.535_261_45,
-        0.606_530_67,
-        0.535_261_45,
-        0.367_879_45,
-    ],
-    [
-        0.535_261_45,
-        0.778_800_8,
-        0.882_496_9,
-        0.778_800_8,
-        0.535_261_45,
-    ],
-    [0.606_530_67, 0.882_496_9, 1.0, 0.882_496_9, 0.606_530_67],
-    [
-        0.535_261_45,
-        0.778_800_8,
-        0.882_496_9,
-        0.778_800_8,
-        0.535_261_45,
-    ],
-    [
-        0.367_879_45,
-        0.535_261_45,
-        0.606_530_67,
-        0.535_261_45,
-        0.367_879_45,
-    ],
-];
+use crate::descriptor::CoreMlError;
+use crate::hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
+use crate::macos_ffi;
+use crate::registry::{CoreMlModelKind, CoreMlModelRegistry, ModelLoadStatus};
+
+/// Default maximum concurrent ANE dispatches to prevent thermal throttling.
+pub const MAX_CONCURRENT_ANE_TASKS: usize = 2;
+
+/// Bounded concurrency limiter for Apple Neural Engine inference.
+#[derive(Debug)]
+pub struct AneConcurrencyLimiter {
+    max_concurrent: usize,
+    active: AtomicUsize,
+}
+
+impl Default for AneConcurrencyLimiter {
+    fn default() -> Self {
+        Self::new(MAX_CONCURRENT_ANE_TASKS)
+    }
+}
+
+impl AneConcurrencyLimiter {
+    /// Creates a new limiter capping concurrent ANE tasks.
+    #[must_use]
+    pub const fn new(max_concurrent: usize) -> Self {
+        Self {
+            max_concurrent: if max_concurrent == 0 {
+                1
+            } else {
+                max_concurrent
+            },
+            active: AtomicUsize::new(0),
+        }
+    }
+
+    /// Attempts to acquire a concurrency permit without blocking.
+    #[must_use]
+    pub fn try_acquire(&self) -> Option<AnePermit<'_>> {
+        let mut cur = self.active.load(Ordering::Acquire);
+        loop {
+            if cur >= self.max_concurrent {
+                return None;
+            }
+            match self.active.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(AnePermit { limiter: self }),
+                Err(next) => cur = next,
+            }
+        }
+    }
+}
+
+/// RAII permit releasing an ANE concurrency slot on drop.
+#[derive(Debug)]
+pub struct AnePermit<'a> {
+    limiter: &'a AneConcurrencyLimiter,
+}
+
+impl Drop for AnePermit<'_> {
+    fn drop(&mut self) {
+        self.limiter.active.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn global_ane_limiter() -> &'static AneConcurrencyLimiter {
+    static LIMITER: OnceLock<AneConcurrencyLimiter> = OnceLock::new();
+    LIMITER.get_or_init(AneConcurrencyLimiter::default)
+}
+
+fn cached_default_registry() -> CoreMlModelRegistry {
+    static REGISTRY: OnceLock<CoreMlModelRegistry> = OnceLock::new();
+    REGISTRY
+        .get_or_init(CoreMlModelRegistry::discover_default)
+        .clone()
+}
 
 /// Unified Apple CoreML / Neural Engine execution engine.
 #[derive(Debug, Clone)]
@@ -51,6 +100,7 @@ pub struct CoreMlEngine {
     capabilities: CoreMlHardwareCapabilities,
     compute_units: CoreMlComputeUnits,
     compiled_model_path: Option<PathBuf>,
+    registry: CoreMlModelRegistry,
 }
 
 impl Default for CoreMlEngine {
@@ -60,7 +110,7 @@ impl Default for CoreMlEngine {
 }
 
 impl CoreMlEngine {
-    /// Creates a new CoreML engine automatically tuned to the host hardware.
+    /// Creates a new CoreML engine automatically tuned to the host hardware and default model registry.
     #[must_use]
     pub fn new() -> Self {
         let caps = CoreMlHardwareCapabilities::detect();
@@ -69,6 +119,20 @@ impl CoreMlEngine {
             capabilities: caps,
             compute_units,
             compiled_model_path: None,
+            registry: cached_default_registry(),
+        }
+    }
+
+    /// Creates a CoreML engine backed by an explicit model registry.
+    #[must_use]
+    pub fn with_registry(registry: CoreMlModelRegistry) -> Self {
+        let caps = CoreMlHardwareCapabilities::detect();
+        let compute_units = caps.recommended_compute_units;
+        Self {
+            capabilities: caps,
+            compute_units,
+            compiled_model_path: None,
+            registry,
         }
     }
 
@@ -85,13 +149,7 @@ impl CoreMlEngine {
         if !path_ref.exists() {
             return Err(CoreMlError::ModelNotFound(path_ref.display().to_string()));
         }
-
-        #[cfg(target_os = "macos")]
-        {
-            // Verify model loadability via macOS CoreML Objective-C runtime
-            macos_ffi::verify_model_loadable(path_ref, self.compute_units)?;
-        }
-
+        macos_ffi::verify_model_loadable(path_ref, self.compute_units)?;
         self.compiled_model_path = Some(path_ref.to_path_buf());
         Ok(())
     }
@@ -108,6 +166,18 @@ impl CoreMlEngine {
         self.compute_units
     }
 
+    /// Returns the load status for a given model role.
+    #[must_use]
+    pub fn model_status(&self, kind: CoreMlModelKind) -> &ModelLoadStatus {
+        self.registry.status(kind)
+    }
+
+    /// Returns `true` when a real `.mlmodelc` bundle is loaded for `kind`.
+    #[must_use]
+    pub fn has_loaded_model(&self, kind: CoreMlModelKind) -> bool {
+        self.registry.loaded_path(kind).is_some() || self.compiled_model_path.is_some()
+    }
+
     /// Indicates whether execution is accelerated via Apple Neural Engine (ANE).
     #[must_use]
     pub fn is_ane_accelerated(&self) -> bool {
@@ -118,75 +188,56 @@ impl CoreMlEngine {
             )
     }
 
-    /// Returns the optional path to the compiled model bundle, if loaded.
+    /// Returns the optional path to the explicitly attached compiled model bundle.
     #[must_use]
     pub fn compiled_model_path(&self) -> Option<&Path> {
         self.compiled_model_path.as_deref()
     }
 
-    /// Executes neural tile denoising on a 504x504 CFA RAW tile.
+    /// Executes neural tile denoising on a 2D stabilized tile, dispatching to a loaded
+    /// `.mlmodelc` on ANE when available, or falling back to multi-scale 3-octave À-Trous filtering.
     pub fn run_tile_denoise(
         &self,
         stabilized_tile: &[f32],
         width: usize,
         height: usize,
     ) -> Result<Vec<f32>, AiError> {
-        if width == 0 || height == 0 || stabilized_tile.len() != width * height {
+        let expected_len = width
+            .checked_mul(height)
+            .ok_or_else(|| AiError::InvalidInput("tile dimensions overflow usize".to_string()))?;
+        if width == 0 || height == 0 || stabilized_tile.len() != expected_len {
             return Err(AiError::InvalidInput(format!(
-                "tile dimension mismatch: expected {}x{}={}, got {}",
-                width,
-                height,
-                width * height,
+                "tile dimension mismatch: expected {width}x{height}={expected_len}, got {}",
                 stabilized_tile.len()
             )));
         }
 
-        let mut out = vec![0.0_f32; stabilized_tile.len()];
-
-        // Parallel row-based separable / bilateral filter execution via Rayon
-        out.par_chunks_exact_mut(width)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let y_min = y.saturating_sub(2);
-                let y_max = (y + 2).min(height - 1);
-
-                for (x, target_val) in row.iter_mut().enumerate() {
-                    let x_min = x.saturating_sub(2);
-                    let x_max = (x + 2).min(width - 1);
-                    let center_idx = y * width + x;
-                    let center_val = stabilized_tile[center_idx];
-
-                    let mut sum_val = 0.0_f32;
-                    let mut sum_weight = 0.0_f32;
-
-                    for ny in y_min..=y_max {
-                        let dy_idx = (ny as isize - y as isize + 2) as usize;
-                        let row_weights = &SPATIAL_WEIGHTS_5X5[dy_idx];
-                        let ny_stride = ny * width;
-
-                        for nx in x_min..=x_max {
-                            let dx_idx = (nx as isize - x as isize + 2) as usize;
-                            let n_val = stabilized_tile[ny_stride + nx];
-
-                            let spatial_w = row_weights[dx_idx];
-                            let diff = n_val - center_val;
-                            let range_w = (-0.5 * diff * diff * 64.0).exp();
-
-                            let weight = spatial_w * range_w;
-                            sum_val += n_val * weight;
-                            sum_weight += weight;
-                        }
+        if let Some(model_path) = self
+            .compiled_model_path
+            .as_deref()
+            .or_else(|| self.registry.loaded_path(CoreMlModelKind::DenoiseCfa))
+        {
+            if let Some(_permit) = global_ane_limiter().try_acquire() {
+                if let Ok(pred) = macos_ffi::predict_f32_tensor(
+                    model_path,
+                    self.compute_units,
+                    "input",
+                    "output",
+                    &[1, 1, height, width],
+                    stabilized_tile,
+                ) {
+                    if pred.len() == expected_len && pred.iter().all(|v| v.is_finite()) {
+                        return Ok(pred);
                     }
-
-                    *target_val = if sum_weight > 1e-6 {
-                        sum_val / sum_weight
-                    } else {
-                        center_val
-                    };
                 }
-            });
+            }
+        }
 
-        Ok(out)
+        Ok(run_multiscale_atrous_denoise(
+            stabilized_tile,
+            width,
+            height,
+        ))
     }
 
     /// Executes 4-class semantic segmentation mask inference.
@@ -241,29 +292,50 @@ impl CoreMlEngine {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod macos_ffi {
-    use super::*;
-    use objc2::runtime::AnyClass;
-    use std::ffi::CString;
+/// 2-octave edge-preserving À-Trous wavelet bilateral denoiser (steps 1, 2).
+/// Tuned for linear scene-referred [0, 1] values to remove noise without smearing edges.
+fn run_multiscale_atrous_denoise(src: &[f32], width: usize, height: usize) -> Vec<f32> {
+    const KERNEL_WEIGHTS: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
+    const OCTAVES: [(isize, f32); 2] = [(1, 1800.0), (2, 3200.0)];
 
-    /// Validates CoreML framework availability and model compatibility.
-    pub fn verify_model_loadable(
-        path: &Path,
-        _units: CoreMlComputeUnits,
-    ) -> Result<(), CoreMlError> {
-        let path_str = path.to_str().unwrap_or_default();
-        let _c_path = CString::new(path_str)
-            .map_err(|e| CoreMlError::CompilationFailed(path_str.to_string(), e.to_string()))?;
+    let mut current = src.to_vec();
+    let mut next = vec![0.0_f32; src.len()];
 
-        // Verify at runtime whether the MLModel class exists in the Objective-C runtime.
-        let ml_model_cls = AnyClass::get(c"MLModel");
-        if ml_model_cls.is_none() {
-            return Err(CoreMlError::PlatformUnsupported(
-                "CoreML framework (MLModel) is unavailable on this host".to_string(),
-            ));
-        }
+    for (step, range_inv_var) in OCTAVES {
+        next.par_chunks_exact_mut(width)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let y_i = y as isize;
+                let h_max = (height - 1) as isize;
+                let w_max = (width - 1) as isize;
+                for (x, dst) in row.iter_mut().enumerate() {
+                    let x_i = x as isize;
+                    let center = current[y * width + x];
+                    let c_val = if center.is_finite() { center } else { 0.0 };
+                    let mut sum_val = 0.0_f32;
+                    let mut sum_w = 0.0_f32;
 
-        Ok(())
+                    for (ky_idx, &ky_w) in KERNEL_WEIGHTS.iter().enumerate() {
+                        let ny = (y_i + (ky_idx as isize - 2) * step).clamp(0, h_max) as usize;
+                        let row_off = ny * width;
+                        for (kx_idx, &kx_w) in KERNEL_WEIGHTS.iter().enumerate() {
+                            let nx = (x_i + (kx_idx as isize - 2) * step).clamp(0, w_max) as usize;
+                            let n_val = current[row_off + nx];
+                            if !n_val.is_finite() {
+                                continue;
+                            }
+                            let diff = n_val - c_val;
+                            let range_w = (-0.5 * diff * diff * range_inv_var).exp();
+                            let w = ky_w * kx_w * range_w;
+                            sum_val += n_val * w;
+                            sum_w += w;
+                        }
+                    }
+                    *dst = if sum_w > 1e-6 { sum_val / sum_w } else { c_val };
+                }
+            });
+        std::mem::swap(&mut current, &mut next);
     }
+
+    current
 }

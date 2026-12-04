@@ -140,6 +140,7 @@ define_i18n_keys!(
     DetailAutoDenoise,
     DetailAutoDenoiseTooltip,
     DetailChromaTooltip,
+    DetailClassicalDenoise,
     DetailLumaTooltip,
     ExifAllTagsDetailed,
     ExifAperture,

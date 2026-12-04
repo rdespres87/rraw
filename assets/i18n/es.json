@@ -59,6 +59,7 @@
   "DetailAutoDenoise": "Auto (25)",
   "DetailAutoDenoiseTooltip": "Restablecer valor automático recomendado",
   "DetailChromaTooltip": "Elimina manchas de color sin desenfocar detalles nítidos",
+  "DetailClassicalDenoise": "Reducción de ruido clásica y Nitidez",
   "DetailLumaTooltip": "Suaviza el grano preservando el microcontraste",
   "EscapeBrushDeactivated": "Herramienta de pincel desactivada",
   "EscapeCropDeactivated": "Herramienta de recorte desactivada",

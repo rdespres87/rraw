@@ -648,22 +648,43 @@ pub(super) fn apply_ane_neural_denoise_rgb(
     }
 
     let engine = rraw_coreml::CoreMlEngine::new();
-    if let Ok(denoised_luma) = engine.run_tile_denoise(&luma, width, height) {
+    let mut cb = Vec::with_capacity(count);
+    let mut cr = Vec::with_capacity(count);
+    for (i, &[r, _, b]) in samples.iter().enumerate() {
+        let l = luma[i];
+        cr.push(if r.is_finite() { r.max(0.0) - l } else { 0.0 });
+        cb.push(if b.is_finite() { b.max(0.0) - l } else { 0.0 });
+    }
+
+    let denoised_luma = engine.run_tile_denoise(&luma, width, height);
+    let denoised_cr = engine.run_tile_denoise(&cr, width, height);
+    let denoised_cb = engine.run_tile_denoise(&cb, width, height);
+
+    if let Ok(dl_buf) = denoised_luma {
+        let cr_buf = denoised_cr.ok();
+        let cb_buf = denoised_cb.ok();
         for (i, sample) in samples.iter_mut().enumerate() {
-            if let Some(&dl) = denoised_luma.get(i) {
+            if let Some(&dl) = dl_buf.get(i) {
                 let orig_l = luma[i];
-                if orig_l > 1e-5 {
-                    let target_l = (orig_l + (dl - orig_l) * strength).max(0.0);
-                    let scale = target_l / orig_l;
-                    sample[0] = (sample[0] * scale).max(0.0);
-                    sample[1] = (sample[1] * scale).max(0.0);
-                    sample[2] = (sample[2] * scale).max(0.0);
-                } else {
-                    let diff = (dl - orig_l) * strength;
-                    sample[0] = (sample[0] + diff).max(0.0);
-                    sample[1] = (sample[1] + diff).max(0.0);
-                    sample[2] = (sample[2] + diff).max(0.0);
-                }
+                let safe_dl = if dl.is_finite() { dl.max(0.0) } else { orig_l };
+                let target_l = (orig_l + (safe_dl - orig_l) * strength).max(0.0);
+                let target_cr = cr_buf
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .filter(|v| v.is_finite())
+                    .map_or(cr[i], |&dcr| cr[i] + (dcr - cr[i]) * strength);
+                let target_cb = cb_buf
+                    .as_ref()
+                    .and_then(|v| v.get(i))
+                    .filter(|v| v.is_finite())
+                    .map_or(cb[i], |&dcb| cb[i] + (dcb - cb[i]) * strength);
+
+                let new_r = (target_l + target_cr).max(0.0);
+                let new_b = (target_l + target_cb).max(0.0);
+                let new_g = ((target_l - 0.2126 * new_r - 0.0722 * new_b) / 0.7152).max(0.0);
+                sample[0] = new_r;
+                sample[1] = new_g;
+                sample[2] = new_b;
             }
         }
     }

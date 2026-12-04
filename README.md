@@ -67,7 +67,7 @@
 ## Architecture & Engineering Rigor
 
 - **Pure-Rust Parsing & Business Logic**: All TIFF/ISOBMFF, DNG `OpcodeList`, MakerNotes, Lensfun XML, and Adobe `.lcp` parsing are implemented in safe Rust (`#![forbid(unsafe_code)]`), eliminating attack surfaces from legacy C/C++ libraries.
-- **Strict `unsafe` Isolation (`E0453` Compliant)**: 11 out of 12 workspace crates enforce `#![forbid(unsafe_code)]`. Only `rraw-coreml` uses `#![deny(unsafe_code)]` with minimal, audited, `// SAFETY:`-documented `#[allow(unsafe_code)]` blocks bridging macOS CoreML/ANE subsystems (`sysctlbyname`) behind safe traits.
+- **Strict `unsafe` Isolation (`E0453` Compliant)**: 11 out of 12 workspace crates enforce `#![forbid(unsafe_code)]`. Only `rraw-coreml` uses `#![deny(unsafe_code)]` with minimal, audited, `// SAFETY:`-documented `#[allow(unsafe_code)]` blocks bridging macOS CoreML/ANE subsystems (`sysctlbyname`, `MLModel`, `MLMultiArray`) behind safe traits. Optional `.mlmodelc` bundles can be compiled locally via `scripts/export_coreml_models.py` into `~/Library/Application Support/rraw/models/` with SHA-256 verification.
 - **Zero-Crash Policy**: Workspace-wide Clippy lints forbid `.unwrap()`, `.expect()`, `panic!()`, `todo!()`, and `unimplemented!()` in all production and test code.
 - **Mathematically Grounded TDD**: Every processing stage is verified with deterministic synthetic fixtures (Poisson-Gaussian noise, Siemens stars, analytic PSF blur, synthetic D50/D65 ColorChecker patches) and headless GPU testing (`GpuContext::new_headless()`).
 

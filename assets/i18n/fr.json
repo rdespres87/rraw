@@ -59,6 +59,7 @@
   "DetailAutoDenoise": "Auto (25)",
   "DetailAutoDenoiseTooltip": "Rétablir la valeur automatique recommandée",
   "DetailChromaTooltip": "Supprime les marbrures et tavelures colorées sans flouter les détails",
+  "DetailClassicalDenoise": "Débruitage classique & Netteté",
   "DetailLumaTooltip": "Lisse le grain dans les aplats en préservant le micro-contraste",
   "EscapeBrushDeactivated": "Outil pinceau désactivé",
   "EscapeCropDeactivated": "Outil de recadrage désactivé",

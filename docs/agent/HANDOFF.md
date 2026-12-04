@@ -2,10 +2,9 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Pure-Rust USB/PTP Capture & Control Commands (or `origin/main` push when requested)**:
-  - **Verified Baseline**: `v0.6.0` + full-res HDR/Pano DNG merges (`a6cd5b7`) + Deflate/`Predictor=3` Half-Float (`f16`) Linear DNG compression, **818 tests passing across 117 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Release Status**: USB/PTP tethering is documented as discovery-only in `RELEASE_NOTES.md` for `v0.6.0`.
-  - **Next Planned Work**: Implement pure-Rust USB/PTP bulk & interrupt endpoints on top of `nusb` and `PtpTransport` in `rraw-storage/src/tether/ptp.rs` (OpenSession, GetDeviceInfo, InitiateCapture, GetObjectInfo, GetObject, property read/write — zero C/C++ FFI).
+- **Ready for High-Precision Demosaicing (`RCD` / `Markesteijn 3-Pass`) & `RangeMask` (`v0.7.0` roadmap)**:
+  - **Verified Baseline**: **822 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: Full `MLModel`/`MLMultiArray` CoreML FFI (`rraw-coreml/src/macos_ffi.rs`), SHA-256 `.mlmodelc` registry (`registry.rs`), `AneConcurrencyLimiter(2)`, 3-octave À-Trous + opponent chroma denoiser (`engine.rs`, `eval.rs`), honest `ModelLoadStatus` UI badge (`detail_denoise.rs`), and `scripts/export_coreml_models.py`.
 
 ---
 

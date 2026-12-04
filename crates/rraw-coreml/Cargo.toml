@@ -11,6 +11,8 @@ rraw-core.workspace = true
 rraw-ai.workspace = true
 thiserror.workspace = true
 rayon.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

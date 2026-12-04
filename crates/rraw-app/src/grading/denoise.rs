@@ -10,6 +10,10 @@ pub const fn default_ane_strength() -> f32 {
     50.0
 }
 
+pub const fn default_classical_denoise_enabled() -> bool {
+    true
+}
+
 /// Noise reduction and capture sharpening parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DenoiseSharpenParams {
@@ -23,6 +27,8 @@ pub struct DenoiseSharpenParams {
     pub ane_neural_denoise: bool,
     #[serde(default = "default_ane_strength")]
     pub ane_denoise_strength: f32,
+    #[serde(default = "default_classical_denoise_enabled")]
+    pub classical_denoise_enabled: bool,
 }
 
 impl Default for DenoiseSharpenParams {
@@ -34,6 +40,7 @@ impl Default for DenoiseSharpenParams {
             capture_sharpening_amount: 0.5,
             ane_neural_denoise: false,
             ane_denoise_strength: 50.0,
+            classical_denoise_enabled: true,
         }
     }
 }
@@ -49,13 +56,15 @@ impl DenoiseSharpenParams {
             capture_sharpening_amount: 0.0,
             ane_neural_denoise: false,
             ane_denoise_strength: 0.0,
+            classical_denoise_enabled: false,
         }
     }
 
     /// Returns true if custom denoise or sharpening is configured.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        (self.wavelet_denoise_sigma - 1.0).abs() > 1e-4
+        !self.classical_denoise_enabled
+            || (self.wavelet_denoise_sigma - 1.0).abs() > 1e-4
             || (self.color_denoise - 25.0).abs() > 1e-4
             || self.luma_denoise.abs() > 1e-4
             || (self.capture_sharpening_amount - 0.5).abs() > 1e-4

@@ -12,9 +12,17 @@ pub(super) fn preprocess_base_samples(
 ) -> Option<Vec<[f32; 3]>> {
     let preview_w = base.width;
     let preview_h = base.height;
-    let denoise_cfg = rraw_core::DenoiseConfig {
-        chroma_amount: (grading.denoise_sharpen.color_denoise / 100.0).clamp(0.0, 1.0),
-        luma_amount: (grading.denoise_sharpen.luma_denoise / 100.0).clamp(0.0, 1.0),
+    let classical_on = grading.denoise_sharpen.classical_denoise_enabled;
+    let denoise_cfg = if classical_on {
+        rraw_core::DenoiseConfig {
+            chroma_amount: (grading.denoise_sharpen.color_denoise / 100.0).clamp(0.0, 1.0),
+            luma_amount: (grading.denoise_sharpen.luma_denoise / 100.0).clamp(0.0, 1.0),
+        }
+    } else {
+        rraw_core::DenoiseConfig {
+            chroma_amount: 0.0,
+            luma_amount: 0.0,
+        }
     };
     let defringe_cfg = rraw_optics::DefringeConfig {
         purple_amount: (grading.optics.defringe_purple_amount / 100.0).clamp(0.0, 1.0),
@@ -27,7 +35,11 @@ pub(super) fn preprocess_base_samples(
         denoise_cfg.chroma_amount > 1e-4 || denoise_cfg.luma_amount > 1e-4 || need_ane;
     let need_defringe = defringe_cfg.purple_amount > 1e-4 || defringe_cfg.green_amount > 1e-4;
     let show_defringe_mask = allow_defringe_mask && grading.optics.defringe_preview_mask;
-    let sharpen_excess = (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0);
+    let sharpen_excess = if classical_on {
+        (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0)
+    } else {
+        0.0
+    };
     let need_sharpen = !show_defringe_mask && sharpen_excess > 1e-4;
 
     if !(need_denoise || need_defringe || show_defringe_mask || need_sharpen) {

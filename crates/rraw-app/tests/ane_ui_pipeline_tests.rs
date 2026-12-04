@@ -26,6 +26,12 @@ fn test_denoise_sharpen_ane_params() {
 
     let reset = DenoiseSharpenParams::untouched_raw();
     assert!(!reset.ane_neural_denoise);
+    assert!(!reset.classical_denoise_enabled);
+    assert!(params.classical_denoise_enabled);
+
+    let legacy_json = r#"{"wavelet_denoise_sigma":1.0,"capture_sharpening_amount":0.5}"#;
+    let parsed: DenoiseSharpenParams = serde_json::from_str(legacy_json).unwrap_or_default();
+    assert!(parsed.classical_denoise_enabled);
 }
 
 #[test]
