@@ -59,7 +59,7 @@ fn test_detail_denoise_section_least_privilege() {
     with_test_ui(|ui| {
         let mut denoise = DenoiseSharpenParams::default();
 
-        let out = detail_denoise::render(ui, &mut denoise, Language::Fr);
+        let out = detail_denoise::render(ui, &mut denoise, Some(1600), Language::Fr);
         assert!(!out.mark_custom_preset);
         assert!(!out.needs_preview_update);
     });

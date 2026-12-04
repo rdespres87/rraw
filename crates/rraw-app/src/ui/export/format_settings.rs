@@ -97,6 +97,22 @@ impl RrawApp {
         .on_hover_text(crate::i18n::export_hdr_gain_map_checkbox_tooltip(lang));
 
         ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut self.export.config.auto_ane_denoise_above_iso,
+                t(Key::ExportAutoAneIso),
+            )
+            .on_hover_text(t(Key::ExportAutoAneIsoTooltip));
+            ui.add_enabled(
+                self.export.config.auto_ane_denoise_above_iso,
+                egui::DragValue::new(&mut self.export.config.auto_ane_iso_threshold)
+                    .range(400..=51200)
+                    .speed(100.0)
+                    .prefix("ISO "),
+            );
+        });
+
+        ui.add_space(4.0);
         self.render_watermark_controls(ui, lang);
     }
 

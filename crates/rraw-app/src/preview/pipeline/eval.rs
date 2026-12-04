@@ -905,12 +905,13 @@ pub(super) fn blend_ane_rgb_luma_sharpen(
     ];
     let orig_y = 0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2];
     let sharp_y = 0.2126 * sh[0] + 0.7152 * sh[1] + 0.0722 * sh[2];
-    let delta_y = (sharp_y - orig_y) * s;
-    [
-        (o[0] + delta_y).max(0.0),
-        (o[1] + delta_y).max(0.0),
-        (o[2] + delta_y).max(0.0),
-    ]
+    let target_y = (orig_y + (sharp_y - orig_y) * s).max(0.0);
+    if orig_y > 1e-6 {
+        let scale = (target_y / orig_y).clamp(0.0, 4.0);
+        [o[0] * scale, o[1] * scale, o[2] * scale]
+    } else {
+        [target_y; 3]
+    }
 }
 
 /// Applies Apple Neural Engine / CoreML deblurring & sharpening to linear RGB samples.

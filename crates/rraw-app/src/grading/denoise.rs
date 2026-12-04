@@ -128,4 +128,74 @@ impl DenoiseSharpenParams {
             || self.ane_neural_sharpen
             || self.demosaic_algorithm != DemosaicAlgorithm::default()
     }
+
+    /// Applies automatic ISO-based EXIF-driven denoise/sharpen parameters.
+    ///
+    /// Enables classical denoise and scales luma/color denoise and sharpening
+    /// based on the provided ISO value. Never enables heavy ANE neural passes
+    /// in interactive mode.
+    pub fn apply_auto_iso_exif(&mut self, iso: u32) {
+        self.classical_denoise_enabled = true;
+
+        let iso_f = (iso.max(100)) as f32;
+
+        self.luma_denoise = if iso <= 800 {
+            0.0
+        } else {
+            ((iso_f / 800.0).log2() * 15.0).clamp(0.0, 80.0)
+        };
+
+        self.color_denoise = 25.0 + ((iso_f / 3200.0).log2().max(0.0) * 10.0).clamp(0.0, 25.0);
+
+        self.wavelet_denoise_sigma = 1.0 + ((iso_f / 800.0).log2().max(0.0) * 0.35).clamp(0.0, 1.5);
+
+        self.capture_sharpening_amount =
+            (0.5 - ((iso_f / 1600.0).log2().max(0.0) * 0.08)).clamp(0.15, 0.5);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_iso_exif_keeps_zero_luma_under_800_and_scales_above() {
+        let mut params = DenoiseSharpenParams::default();
+
+        params.apply_auto_iso_exif(100);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 0.0).abs() < 1e-6);
+
+        params.apply_auto_iso_exif(800);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 0.0).abs() < 1e-6);
+
+        params.apply_auto_iso_exif(1600);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 15.0).abs() < 1e-6);
+
+        params.apply_auto_iso_exif(3200);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 30.0).abs() < 1e-6);
+
+        params.apply_auto_iso_exif(6400);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 45.0).abs() < 1e-6);
+
+        params.apply_auto_iso_exif(12800);
+        assert!(params.classical_denoise_enabled);
+        assert!(!params.ane_neural_denoise);
+        assert!(!params.ane_neural_sharpen);
+        assert!((params.luma_denoise - 60.0).abs() < 1e-6);
+    }
 }

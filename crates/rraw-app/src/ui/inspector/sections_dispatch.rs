@@ -309,11 +309,15 @@ impl RrawApp {
                     cur_lang,
                 )
             }),
-            DarkroomSection::DetailDenoise => sections::detail_denoise::render(
-                ui,
-                &mut self.session.grading.denoise_sharpen,
-                cur_lang,
-            ),
+            DarkroomSection::DetailDenoise => {
+                let photo_iso = self.session.loaded_photo.as_ref().map(|p| p.iso);
+                sections::detail_denoise::render(
+                    ui,
+                    &mut self.session.grading.denoise_sharpen,
+                    photo_iso,
+                    cur_lang,
+                )
+            }
             DarkroomSection::OpticalCorrections => {
                 let lens_info = self.resolve_detected_lens_info();
                 sections::optics::render(ui, &mut self.session.grading.optics, lens_info, cur_lang)

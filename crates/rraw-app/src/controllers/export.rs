@@ -64,6 +64,10 @@ pub struct ExportBatchConfig {
     pub custom_percentage: u8,
     /// Whether to compute and emit ISO 21496-1 Gain Map HDR metadata (`.hdrgm.xmp` + `.tmap`).
     pub hdr_gain_map: bool,
+    /// Automatically enable ANE neural denoising during export for photos at or above `auto_ane_iso_threshold`.
+    pub auto_ane_denoise_above_iso: bool,
+    /// ISO threshold above which export automatically enables ANE neural denoising.
+    pub auto_ane_iso_threshold: u32,
     /// Custom export destination folder, if chosen by user.
     pub custom_dir: Option<PathBuf>,
     /// Whether to create a subfolder in the photo directory upon export.
@@ -104,6 +108,8 @@ impl Default for ExportBatchConfig {
             custom_long_edge_px: 1920,
             custom_percentage: 80,
             hdr_gain_map: false,
+            auto_ane_denoise_above_iso: false,
+            auto_ane_iso_threshold: 3200,
             custom_dir: None,
             use_subfolder: true,
             subfolder: "Export".to_string(),

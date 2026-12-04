@@ -3,9 +3,9 @@
 ## Next Actionable Objective (Immediate Priority)
 
 - **Ready for `RangeMask` & Next Roadmap Features (`v0.7.0`+)**:
-  - **Verified Baseline**: **839 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: CoreML ANE Neural Sharpening / Deblurring (`CoreMlModelKind::SharpenRgb`, `run_rgb_sharpen` with `504×504` tiled ANE inference + Rayon luma-unsharp fallback, `ane_neural_sharpen` / `ane_sharpen_strength` in `DenoiseSharpenParams`, chroma-preserving `blend_ane_rgb_luma_sharpen` in `preprocess_base_samples`, UI card in `detail_denoise.rs` with `en`/`fr`/`es` i18n, and `nafnet-reds` / `DefaultTileSharpener` CoreML export in `scripts/`).
-  - **Preceding**: High-Precision Demosaicing (`fc13135`: `RCD` Bayer & `Markesteijn 3-Pass` X-Trans), chroma-first luma-preserving ANE blend (`242dfa4`), `mutants.out/` gitignore cleanup (`e49b3b5`).
+  - **Verified Baseline**: **842 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: ISO/EXIF Auto Denoise & Export ANE Threshold (`DenoiseSharpenParams::apply_auto_iso_exif`, `Auto (ISO/EXIF)` UI button in `detail_denoise.rs`, and configurable `auto_ane_denoise_above_iso` / `auto_ane_iso_threshold` in `ExportBatchConfig` / `ExportWriteConfig` / `export_runner.rs` with `en`/`fr`/`es` i18n).
+  - **Preceding**: CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
 
 ---
 

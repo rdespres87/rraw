@@ -12,6 +12,7 @@ use crate::i18n::{Key, Language};
 pub fn render(
     ui: &mut Ui,
     denoise_sharpen: &mut DenoiseSharpenParams,
+    photo_iso: Option<u32>,
     cur_lang: Language,
 ) -> SectionOutput {
     let mut out = SectionOutput::nothing();
@@ -134,15 +135,36 @@ pub fn render(
         .fill(egui::Color32::from_rgb(26, 32, 40))
         .inner_margin(6.0)
         .show(ui, |ui| {
-            let r_classical = ui.checkbox(
-                &mut denoise_sharpen.classical_denoise_enabled,
-                egui::RichText::new(t(Key::DetailClassicalDenoise)).strong(),
-            );
-            if r_classical.changed() {
-                out.mark_custom_preset = true;
-                out.needs_preview_update = true;
-                ui.ctx().request_repaint();
-            }
+            ui.horizontal(|ui| {
+                let r_classical = ui.checkbox(
+                    &mut denoise_sharpen.classical_denoise_enabled,
+                    egui::RichText::new(t(Key::DetailClassicalDenoise)).strong(),
+                );
+                if r_classical.changed() {
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let btn_label = if let Some(iso) = photo_iso {
+                        format!("{} ({iso})", t(Key::DetailAutoIsoButton))
+                    } else {
+                        t(Key::DetailAutoIsoButton).to_string()
+                    };
+                    let r_auto = ui
+                        .add_enabled(photo_iso.is_some(), egui::Button::new(btn_label).small())
+                        .on_hover_text(t(Key::DetailAutoIsoTooltip));
+                    if r_auto.clicked() {
+                        if let Some(iso) = photo_iso {
+                            denoise_sharpen.apply_auto_iso_exif(iso);
+                            out.mark_custom_preset = true;
+                            out.needs_preview_update = true;
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                });
+            });
 
             ui.add_enabled_ui(denoise_sharpen.classical_denoise_enabled, |ui| {
                 ui.add_space(3.0);

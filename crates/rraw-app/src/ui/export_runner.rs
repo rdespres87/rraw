@@ -21,6 +21,7 @@ struct ExportTask {
     cached_cfa: Option<rraw_core::SignedCfaBuffer>,
     cached_linear_rgb: Option<rraw_decode::LinearRgbBuffer>,
     cached_grading: Option<DarkroomGradingState>,
+    cached_iso: Option<u32>,
 }
 
 /// Outcome of a single export task within the batch worker.
@@ -439,6 +440,8 @@ impl RrawApp {
             scale_mode: self.export.config.scale_mode,
             hdr_gain_map: self.export.config.hdr_gain_map,
             watermark: self.export.config.active_watermark_spec(),
+            auto_ane_denoise_above_iso: self.export.config.auto_ane_denoise_above_iso,
+            auto_ane_iso_threshold: self.export.config.auto_ane_iso_threshold,
         };
         let tx = self.workers.export_sender.clone();
         let cancel = self.workers.reset_export_cancel();
@@ -518,28 +521,33 @@ impl RrawApp {
 
             let is_loaded = self.session.loaded_photo.as_ref().map(|p| p.path.as_path())
                 == Some(photo_path.as_path());
-            let (cached_base, cached_cfa, cached_linear_rgb, cached_grading) = if is_loaded {
-                (
-                    self.session.base_preview.clone(),
-                    self.session.cached_cfa.clone(),
-                    self.session.cached_linear_rgb.clone(),
-                    Some(self.session.grading.clone()),
-                )
-            } else if let Some(cached) = self.photo_cache.iter().find(|e| &e.path == photo_path) {
-                (
-                    Some(cached.base_preview.clone()),
-                    Some(cached.cfa.clone()),
-                    cached.linear_rgb.clone(),
-                    self.library.photo_gradings.get(photo_path).cloned(),
-                )
-            } else {
-                (
-                    None,
-                    None,
-                    None,
-                    self.library.photo_gradings.get(photo_path).cloned(),
-                )
-            };
+            let (cached_base, cached_cfa, cached_linear_rgb, cached_grading, cached_iso) =
+                if is_loaded {
+                    (
+                        self.session.base_preview.clone(),
+                        self.session.cached_cfa.clone(),
+                        self.session.cached_linear_rgb.clone(),
+                        Some(self.session.grading.clone()),
+                        self.session.loaded_photo.as_ref().map(|p| p.iso),
+                    )
+                } else if let Some(cached) = self.photo_cache.iter().find(|e| &e.path == photo_path)
+                {
+                    (
+                        Some(cached.base_preview.clone()),
+                        Some(cached.cfa.clone()),
+                        cached.linear_rgb.clone(),
+                        self.library.photo_gradings.get(photo_path).cloned(),
+                        Some(cached.photo_view.iso),
+                    )
+                } else {
+                    (
+                        None,
+                        None,
+                        None,
+                        self.library.photo_gradings.get(photo_path).cloned(),
+                        None,
+                    )
+                };
 
             items.push(ExportTask {
                 path: photo_path.clone(),
@@ -548,6 +556,7 @@ impl RrawApp {
                 cached_cfa,
                 cached_linear_rgb,
                 cached_grading,
+                cached_iso,
             });
         }
 
@@ -637,12 +646,19 @@ impl RrawApp {
             None,
         ));
 
-        let (base_preview, cfa_opt, linear_rgb_opt) =
+        let (base_preview, cfa_opt, linear_rgb_opt, photo_iso) =
             match (item.cached_base, item.cached_cfa, item.cached_linear_rgb) {
-                (Some(base), cfa, linear_rgb) => (base, cfa, linear_rgb),
+                (Some(base), cfa, linear_rgb) => {
+                    (base, cfa, linear_rgb, item.cached_iso.unwrap_or(100))
+                }
                 (None, _, _) => {
                     if let Some(payload) = decode_photo_file_payload(&item.path, false, 0) {
-                        (payload.base_preview, Some(payload.cfa), payload.linear_rgb)
+                        (
+                            payload.base_preview,
+                            Some(payload.cfa),
+                            payload.linear_rgb,
+                            payload.photo_view.iso,
+                        )
                     } else {
                         let _ = tx.send((
                             base_frac + step_frac,
@@ -654,7 +670,7 @@ impl RrawApp {
                 }
             };
 
-        let grading = item
+        let mut grading = item
             .cached_grading
             .unwrap_or_else(|| load_photo_sidecars(&item.path).0.unwrap_or_default());
 
@@ -669,6 +685,7 @@ impl RrawApp {
         } else {
             base_preview
         };
+        export_config.apply_export_ane_threshold(&mut grading, photo_iso);
 
         // Stage 2: Color grading, tone curves & geometry rendering (25% -> 60%)
         if Self::is_export_cancelled(cancel, tx) {

@@ -19,6 +19,28 @@ pub struct ExportWriteConfig {
     pub scale_mode: ExportScaleMode,
     pub hdr_gain_map: bool,
     pub watermark: Option<rraw_export::WatermarkSpec>,
+    pub auto_ane_denoise_above_iso: bool,
+    pub auto_ane_iso_threshold: u32,
+}
+
+impl ExportWriteConfig {
+    /// Enables ANE neural denoising for exported photos at or above `auto_ane_iso_threshold`.
+    pub fn apply_export_ane_threshold(
+        &self,
+        grading: &mut crate::state::DarkroomGradingState,
+        iso: u32,
+    ) {
+        if self.auto_ane_denoise_above_iso
+            && iso >= self.auto_ane_iso_threshold
+            && !grading.denoise_sharpen.ane_neural_denoise
+        {
+            grading.denoise_sharpen.ane_neural_denoise = true;
+            if grading.denoise_sharpen.ane_denoise_strength <= 1e-4 {
+                grading.denoise_sharpen.ane_denoise_strength =
+                    crate::denoise::default_ane_strength();
+            }
+        }
+    }
 }
 
 impl RrawApp {
@@ -77,5 +99,70 @@ impl RrawApp {
                 self.status_message = format!("{}{err}", t(Key::ExportFailedPrefix));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_config(auto: bool, threshold: u32) -> ExportWriteConfig {
+        ExportWriteConfig {
+            format: ExportFormatChoice::Jpeg,
+            jpeg_quality: 95,
+            bit_depth: ExportBitDepth::Bits8,
+            scale_mode: ExportScaleMode::Original,
+            hdr_gain_map: false,
+            watermark: None,
+            auto_ane_denoise_above_iso: auto,
+            auto_ane_iso_threshold: threshold,
+        }
+    }
+
+    fn make_grading(ane: bool, strength: f32) -> crate::state::DarkroomGradingState {
+        crate::state::DarkroomGradingState {
+            denoise_sharpen: crate::grading::DenoiseSharpenParams {
+                ane_neural_denoise: ane,
+                ane_denoise_strength: strength,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn auto_ane_threshold_enables_ane_at_or_above_iso() {
+        let cfg = make_config(true, 3200);
+
+        let mut g = make_grading(false, 0.0);
+        cfg.apply_export_ane_threshold(&mut g, 1600);
+        assert!(!g.denoise_sharpen.ane_neural_denoise);
+        assert!(g.denoise_sharpen.ane_denoise_strength <= 1e-4);
+
+        let mut g = make_grading(false, 0.0);
+        cfg.apply_export_ane_threshold(&mut g, 3200);
+        assert!(g.denoise_sharpen.ane_neural_denoise);
+        assert!(
+            (g.denoise_sharpen.ane_denoise_strength - crate::denoise::default_ane_strength()).abs()
+                < 1e-6
+        );
+
+        let mut g = make_grading(false, 0.0);
+        cfg.apply_export_ane_threshold(&mut g, 6400);
+        assert!(g.denoise_sharpen.ane_neural_denoise);
+        assert!(
+            (g.denoise_sharpen.ane_denoise_strength - crate::denoise::default_ane_strength()).abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn auto_ane_threshold_noop_when_disabled() {
+        let cfg = make_config(false, 100);
+
+        let mut g = make_grading(false, 0.0);
+        cfg.apply_export_ane_threshold(&mut g, 12800);
+        assert!(!g.denoise_sharpen.ane_neural_denoise);
+        assert!(g.denoise_sharpen.ane_denoise_strength <= 1e-4);
     }
 }

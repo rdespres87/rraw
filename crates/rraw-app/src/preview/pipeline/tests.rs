@@ -200,13 +200,20 @@ fn ane_luma_sharpen_blend_transfers_luma_and_preserves_chroma() {
     let orig = [0.60_f32, 0.40, 0.25];
     let sharpened = [0.80_f32, 0.55, 0.40];
     let out = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 1.0);
-    let orig_rg = orig[0] - orig[1];
-    let out_rg = out[0] - out[1];
+    let orig_ratio = orig[1] / orig[0];
+    let out_ratio = out[1] / out[0];
     assert!(
-        (orig_rg - out_rg).abs() < 1e-5,
-        "chroma R-G shifted: {orig_rg} -> {out_rg}"
+        (orig_ratio - out_ratio).abs() < 1e-5,
+        "hue ratio G/R shifted: {orig_ratio} -> {out_ratio}"
     );
     assert!(out[0] > orig[0] && out[1] > orig[1] && out[2] > orig[2]);
+
+    // Regression: dark-edge undershoot on green-heavy camera-space pixels must not clip R/B to 0.
+    let cam_orig = [0.05_f32, 0.10, 0.05];
+    let cam_sharp = [0.01_f32, 0.02, 0.01];
+    let cam_out = super::eval::blend_ane_rgb_luma_sharpen(cam_orig, cam_sharp, 1.0);
+    assert!(cam_out[0] > 0.0 && cam_out[2] > 0.0);
+    assert!((cam_out[1] / cam_out[0] - 2.0).abs() < 1e-4);
 
     let zero = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 0.0);
     assert!(zero

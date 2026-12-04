@@ -227,6 +227,8 @@ fn test_p2_2_iso21496_hdr_gain_map_export_wiring() -> Result<(), Box<dyn Error>>
         scale_mode: ExportScaleMode::Original,
         hdr_gain_map: true,
         watermark: None,
+        auto_ane_denoise_above_iso: false,
+        auto_ane_iso_threshold: 3200,
     };
 
     RrawApp::write_exported_image_static(
@@ -297,6 +299,8 @@ fn test_rraw_app_export_runner_writes_jxl_8bit_and_16bit() -> Result<(), Box<dyn
             scale_mode: ExportScaleMode::Original,
             hdr_gain_map: false,
             watermark: None,
+            auto_ane_denoise_above_iso: false,
+            auto_ane_iso_threshold: 3200,
         };
         RrawApp::write_exported_image_static(
             config,
