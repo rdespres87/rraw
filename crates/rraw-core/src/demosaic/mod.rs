@@ -8,16 +8,23 @@
 
 use rayon::prelude::*;
 
+mod rcd;
+mod xtrans_3pass;
+
 use crate::{BayerOrigin, CfaColor, CfaPattern, CoreError, SignedCfaBuffer};
 
 /// Demosaicing algorithm variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DemosaicMethod {
     /// Standard 3x3 local neighborhood bilinear interpolation.
     Bilinear,
     /// Edge-aware directional gradient interpolation with chrominance difference guidance.
     #[default]
     EdgeAwareAdaptive,
+    /// Ratio Corrected Demosaicing (high-precision Bayer; dispatches X-Trans to Markesteijn 3-Pass).
+    Rcd,
+    /// Markesteijn 3-Pass (high-precision X-Trans; dispatches Bayer to RCD).
+    Markesteijn3Pass,
 }
 
 /// Demosaics a `SignedCfaBuffer` into a continuous planar RGB floating-point buffer `Vec<[f32; 3]>`.
@@ -55,6 +62,15 @@ pub fn demosaic_cfa(
             CfaPattern::XTrans(_) => {
                 demosaic_xtrans_edge_aware(width, height, &cfa.pattern(), samples)
             }
+        },
+        DemosaicMethod::Rcd | DemosaicMethod::Markesteijn3Pass => match cfa.pattern() {
+            CfaPattern::Bayer(origin) => rcd::demosaic_bayer_rcd(width, height, origin, samples),
+            CfaPattern::XTrans(_) => xtrans_3pass::demosaic_xtrans_markesteijn_3pass(
+                width,
+                height,
+                &cfa.pattern(),
+                samples,
+            ),
         },
     }
 }

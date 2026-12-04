@@ -10,7 +10,7 @@ pub mod optics;
 pub mod tone;
 
 pub use color::{ColorGradingParams, ColorRecipeParams};
-pub use denoise::{default_color_denoise, DenoiseSharpenParams};
+pub use denoise::{default_color_denoise, DemosaicAlgorithm, DenoiseSharpenParams};
 pub use effects::{default_feather, default_midpoint, EffectsGradingParams};
 pub use geometry::{default_one_f32, GeometryGradingParams, GeometryRecipeParams};
 pub use optics::{

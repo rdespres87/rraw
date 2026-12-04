@@ -20,6 +20,27 @@ enum CliCommand {
     Batch(batch::BatchArgs),
 }
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Default)]
+enum DemosaicCliArg {
+    /// Fast Hamilton-Adams / reference demosaicing.
+    #[default]
+    Fast,
+    /// Ratio Corrected Demosaicing (high-precision Bayer).
+    Rcd,
+    /// Markesteijn 3-Pass (high-precision Fujifilm X-Trans).
+    Markesteijn,
+}
+
+impl DemosaicCliArg {
+    const fn to_core_method(self) -> rraw_core::DemosaicMethod {
+        match self {
+            Self::Fast => rraw_core::DemosaicMethod::EdgeAwareAdaptive,
+            Self::Rcd => rraw_core::DemosaicMethod::Rcd,
+            Self::Markesteijn => rraw_core::DemosaicMethod::Markesteijn3Pass,
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "rraw-cli",
@@ -62,6 +83,10 @@ struct CliArgs {
     /// Optional source directory containing pre-compiled .mlmodelc bundles and models_manifest.json.
     #[arg(long)]
     models_source: Option<PathBuf>,
+
+    /// RAW demosaicing algorithm (`fast`, `rcd`, `markesteijn`).
+    #[arg(long, value_enum, default_value_t = DemosaicCliArg::Fast)]
+    demosaic: DemosaicCliArg,
 }
 
 /// Runs the synthetic golden ramp reference pipeline, returning the rendered 16-bit image.
@@ -247,11 +272,33 @@ fn run() -> Result<(), DecodeError> {
 
         let mut recipe = Recipe::default();
         recipe.stage5_grading.exposure_ev = args.exposure;
+        recipe.stage2_demosaic.demosaic_algorithm = match args.demosaic {
+            DemosaicCliArg::Fast => rraw_core::DemosaicAlgorithm::Passthrough,
+            DemosaicCliArg::Rcd => rraw_core::DemosaicAlgorithm::Rcd,
+            DemosaicCliArg::Markesteijn => rraw_core::DemosaicAlgorithm::Markesteijn,
+        };
 
-        let pipeline = CpuReferencePipeline::new();
-        let image = pipeline
-            .execute(&decoded.cfa_signed, &recipe, args.headroom)
-            .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?;
+        let image = if args.demosaic == DemosaicCliArg::Fast {
+            let pipeline = CpuReferencePipeline::new();
+            pipeline
+                .execute(&decoded.cfa_signed, &recipe, args.headroom)
+                .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?
+        } else {
+            let demosaiced =
+                rraw_core::demosaic_cfa(&decoded.cfa_signed, args.demosaic.to_core_method())
+                    .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?;
+            let exp_scale = 2.0_f32.powf(args.exposure);
+            let scaled: Vec<[f32; 3]> = demosaiced
+                .into_iter()
+                .map(|[r, g, b]| [r * exp_scale, g * exp_scale, b * exp_scale])
+                .collect();
+            CpuRgbImage::new(
+                decoded.cfa_signed.width(),
+                decoded.cfa_signed.height(),
+                scaled,
+            )
+            .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?
+        };
 
         if let Some(out_path) = args.output {
             let png_bytes = image
@@ -266,6 +313,7 @@ fn run() -> Result<(), DecodeError> {
         }
 
         if args.profile {
+            let pipeline = CpuReferencePipeline::new();
             let mut timing = PipelineTiming::new();
             let num_px = decoded.cfa_signed.width() * decoded.cfa_signed.height();
             let timer_exec = StageTimer::start(
@@ -311,5 +359,15 @@ mod tests {
             .map_err(|e| DecodeError::MalformedMetadata(e.to_string()))?;
         assert!(bytes.len() > 100);
         Ok(())
+    }
+
+    #[test]
+    fn cli_demosaic_flag_parses_all_variants() {
+        let fast = CliArgs::try_parse_from(["rraw-cli", "--demosaic", "fast"]);
+        assert!(fast.is_ok_and(|a| a.demosaic == DemosaicCliArg::Fast));
+        let rcd = CliArgs::try_parse_from(["rraw-cli", "--demosaic", "rcd"]);
+        assert!(rcd.is_ok_and(|a| a.demosaic == DemosaicCliArg::Rcd));
+        let mk = CliArgs::try_parse_from(["rraw-cli", "--demosaic", "markesteijn"]);
+        assert!(mk.is_ok_and(|a| a.demosaic == DemosaicCliArg::Markesteijn));
     }
 }

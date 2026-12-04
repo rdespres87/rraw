@@ -78,6 +78,8 @@ impl RrawApp {
 
             self.session.loaded_photo = Some(view);
             self.session.base_preview = Some(payload.base_preview.clone());
+            self.session.base_preview_demosaic = rraw_core::DemosaicMethod::EdgeAwareAdaptive;
+            self.session.in_flight_demosaic = None;
             self.session.cached_cfa = Some(payload.cfa.clone());
             self.session.cached_linear_rgb = payload.linear_rgb.clone();
             self.session.original_texture = None;
@@ -215,6 +217,84 @@ impl RrawApp {
             ctx.request_repaint();
         }
     }
+
+    /// Drains completed asynchronous re-demosaicing results matching the active `demosaic_epoch`.
+    pub(super) fn drain_demosaic_results(&mut self) {
+        while let Ok((epoch, path, method, new_base)) = self.workers.demosaic_receiver.try_recv() {
+            if epoch != self.session.demosaic_epoch
+                || self
+                    .session
+                    .loaded_photo
+                    .as_ref()
+                    .is_none_or(|p| p.path != path)
+            {
+                continue;
+            }
+            self.session.base_preview = Some(new_base.clone());
+            self.session.base_preview_demosaic = method;
+            self.session.in_flight_demosaic = None;
+            self.session.original_texture = None;
+            self.session.needs_preview_update = true;
+            if let Some(entry) = self.photo_cache.iter_mut().find(|e| e.path == path) {
+                entry.base_preview = new_base;
+            }
+        }
+    }
+
+    /// Triggers an asynchronous re-demosaicing pass whenever the active `DemosaicAlgorithm`
+    /// differs from the currently cached `base_preview_demosaic`.
+    pub(super) fn sync_active_demosaic_algorithm(&mut self) {
+        if self.session.cached_linear_rgb.is_some() {
+            return;
+        }
+        let (Some(photo), Some(cfa), Some(base)) = (
+            &self.session.loaded_photo,
+            &self.session.cached_cfa,
+            &self.session.base_preview,
+        ) else {
+            return;
+        };
+        let desired = self
+            .session
+            .grading
+            .denoise_sharpen
+            .demosaic_algorithm
+            .to_core_method();
+        if desired == self.session.base_preview_demosaic {
+            return;
+        }
+        if self.session.in_flight_demosaic.as_ref() == Some(&(photo.path.clone(), desired)) {
+            return;
+        }
+        self.session.demosaic_epoch = self.session.demosaic_epoch.wrapping_add(1);
+        let epoch = self.session.demosaic_epoch;
+        let path = photo.path.clone();
+        self.session.in_flight_demosaic = Some((path.clone(), desired));
+        let cfa = cfa.clone();
+        let tx = self.workers.demosaic_sender.clone();
+        let wb = base.as_shot_wb;
+        let cam_to_srgb = base.cam_to_srgb;
+        let orient = base.exif_orientation;
+        let matched_lens = base.matched_lens.clone();
+        let focal = base.focal_length_mm;
+        let aperture = base.aperture_f_number;
+        std::thread::spawn(move || {
+            let mut new_base =
+                crate::preview::BaseRgbPreview::from_cfa_with_method_and_target_width(
+                    &cfa,
+                    wb,
+                    None,
+                    crate::preview::PREVIEW_PROXY_MAX_WIDTH,
+                    desired,
+                )
+                .with_exif_orientation(orient);
+            new_base.cam_to_srgb = cam_to_srgb;
+            new_base.matched_lens = matched_lens;
+            new_base.focal_length_mm = focal;
+            new_base.aperture_f_number = aperture;
+            let _ = tx.send((epoch, path, desired, new_base));
+        });
+    }
 }
 
 #[cfg(test)]
@@ -256,6 +336,78 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn demosaic_drain_ignores_stale_epoch_and_applies_matching_epoch(
+    ) -> Result<(), rraw_core::CoreError> {
+        let mut app = RrawApp::new_headless();
+        let path = std::path::PathBuf::from("/tmp/demosaic_test.dng");
+        app.session.loaded_photo = Some(crate::preview::LoadedPhotoView {
+            path: path.clone(),
+            ..Default::default()
+        });
+        app.session.demosaic_epoch = 3;
+
+        let cfa = rraw_core::SignedCfaBuffer::new(
+            4,
+            4,
+            rraw_core::CfaPattern::Bayer(rraw_core::BayerOrigin::Rggb),
+            vec![0.5; 16],
+        )?;
+        let base = crate::preview::BaseRgbPreview::from_cfa(&cfa);
+
+        let _ = app.workers.demosaic_sender.send((
+            2,
+            path.clone(),
+            rraw_core::DemosaicMethod::Rcd,
+            base.clone(),
+        ));
+        app.drain_demosaic_results();
+        assert!(app.session.base_preview.is_none());
+
+        let _ = app
+            .workers
+            .demosaic_sender
+            .send((3, path, rraw_core::DemosaicMethod::Rcd, base));
+        app.drain_demosaic_results();
+        assert!(app.session.base_preview.is_some());
+        assert_eq!(
+            app.session.base_preview_demosaic,
+            rraw_core::DemosaicMethod::Rcd
+        );
+        assert!(app.session.needs_preview_update);
+
+        Ok(())
+    }
+
+    #[test]
+    fn demosaic_sync_increments_epoch_on_algorithm_switch() -> Result<(), rraw_core::CoreError> {
+        let mut app = RrawApp::new_headless();
+        let path = std::path::PathBuf::from("/tmp/demosaic_test.dng");
+        app.session.loaded_photo = Some(crate::preview::LoadedPhotoView {
+            path,
+            ..Default::default()
+        });
+
+        let cfa = rraw_core::SignedCfaBuffer::new(
+            4,
+            4,
+            rraw_core::CfaPattern::Bayer(rraw_core::BayerOrigin::Rggb),
+            vec![0.5; 16],
+        )?;
+        app.session.cached_cfa = Some(cfa.clone());
+        let base = crate::preview::BaseRgbPreview::from_cfa(&cfa);
+        app.session.base_preview = Some(base);
+
+        app.session.grading.denoise_sharpen.demosaic_algorithm =
+            crate::grading::DemosaicAlgorithm::Rcd;
+        app.sync_active_demosaic_algorithm();
+
+        assert_eq!(app.session.demosaic_epoch, 1);
+        assert!(app.session.in_flight_demosaic.is_some());
+
         Ok(())
     }
 }

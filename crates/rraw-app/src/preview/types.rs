@@ -11,7 +11,7 @@ use super::masks::infer_preview_semantic_masks;
 use super::orientation::apply_exif_orientation_rgb;
 
 /// Metadata and state for an opened or inspected RAW photograph.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LoadedPhotoView {
     pub path: PathBuf,
     pub camera_make: String,
@@ -218,6 +218,24 @@ impl BaseRgbPreview {
         color_matrix: Option<&[f32; 9]>,
         target_width: usize,
     ) -> Self {
+        Self::from_cfa_with_method_and_target_width(
+            cfa,
+            as_shot_wb,
+            color_matrix,
+            target_width,
+            rraw_core::DemosaicMethod::EdgeAwareAdaptive,
+        )
+    }
+
+    /// Builds a base preview scaled to `target_width` using an explicit `DemosaicMethod`.
+    #[must_use]
+    pub fn from_cfa_with_method_and_target_width(
+        cfa: &SignedCfaBuffer,
+        as_shot_wb: [f32; 3],
+        color_matrix: Option<&[f32; 9]>,
+        target_width: usize,
+        method: rraw_core::DemosaicMethod,
+    ) -> Self {
         let width = cfa.width();
         let height = cfa.height();
         let cam_to_srgb = compute_cam_to_srgb_matrix(color_matrix, &as_shot_wb);
@@ -241,35 +259,26 @@ impl BaseRgbPreview {
         let samples = cfa.samples();
         let pattern = cfa.pattern();
 
-        if target_width >= width {
-            // 1:1 Full-Resolution CFA Edge-Aware Adaptive Demosaicing
-            FULL_RES_DEMOSAIC_INVOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let preview_w = width;
-            let preview_h = height;
-            let samples_rgb =
-                rraw_core::demosaic_cfa(cfa, rraw_core::DemosaicMethod::EdgeAwareAdaptive)
-                    .unwrap_or_else(|_| vec![[0.0_f32; 3]; preview_w * preview_h]);
-
-            let semantic_masks = infer_preview_semantic_masks(
+        if target_width >= width
+            || matches!(
+                method,
+                rraw_core::DemosaicMethod::Rcd | rraw_core::DemosaicMethod::Markesteijn3Pass
+            )
+        {
+            if target_width >= width {
+                // 1:1 Full-Resolution CFA Demosaicing
+                FULL_RES_DEMOSAIC_INVOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            let samples_rgb = rraw_core::demosaic_cfa(cfa, method)
+                .unwrap_or_else(|_| vec![[0.0_f32; 3]; width * height]);
+            return Self::from_linear_rgb_with_color_and_target_width(
                 &samples_rgb,
-                preview_w,
-                preview_h,
+                width,
+                height,
                 as_shot_wb,
-                cam_to_srgb,
+                color_matrix,
+                target_width,
             );
-
-            return Self {
-                width: preview_w,
-                height: preview_h,
-                samples_rgb: std::sync::Arc::from(samples_rgb),
-                as_shot_wb,
-                cam_to_srgb,
-                semantic_masks,
-                exif_orientation: 1,
-                matched_lens: None,
-                focal_length_mm: None,
-                aperture_f_number: None,
-            };
         }
 
         // Sub-sampled fast preview / scaled export path (target_width < width)

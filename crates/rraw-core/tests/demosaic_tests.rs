@@ -373,3 +373,175 @@ fn test_demosaic_bilinear_bayer_and_xtrans_flat_field() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+fn psnr_in_roi(
+    actual: &[[f32; 3]],
+    width: usize,
+    expected_val: &[f32],
+    roi: (usize, usize, usize, usize),
+) -> f64 {
+    let (x0, y0, x1, y1) = roi;
+    let mut mse_sum: f64 = 0.0;
+    let mut count: f64 = 0.0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let idx = y * width + x;
+            for &ch_val in &actual[idx] {
+                let a = ch_val as f64;
+                let e = expected_val[idx] as f64;
+                let diff = a - e;
+                mse_sum += diff * diff;
+                count += 1.0;
+            }
+        }
+    }
+    if count == 0.0 {
+        return 100.0;
+    }
+    let mse = mse_sum / count;
+    if mse < 1e-12 {
+        100.0
+    } else {
+        10.0 * (1.0 / mse).log10()
+    }
+}
+
+#[test]
+fn test_demosaic_bayer_rcd_siemens_star_outperforms_hamilton_adams() -> Result<(), CoreError> {
+    let w = 64;
+    let h = 64;
+    let pattern = CfaPattern::Bayer(BayerOrigin::Rggb);
+    let mut samples = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - 32.0;
+            let dy = y as f32 - 32.0;
+            let r = (dx * dx + dy * dy).sqrt();
+            let val = if r < 6.0 {
+                0.5
+            } else {
+                (0.5 + 0.35 * (6.0 * dy.atan2(dx)).cos()).clamp(0.05, 0.95)
+            };
+            samples.push(val);
+        }
+    }
+    let cfa = SignedCfaBuffer::new(w, h, pattern, samples)?;
+    let ha_result = demosaic_cfa(&cfa, DemosaicMethod::EdgeAwareAdaptive)?;
+    let rcd_result = demosaic_cfa(&cfa, DemosaicMethod::Rcd)?;
+
+    let roi = (8, 8, 56, 56);
+    let psnr_ha = psnr_in_roi(&ha_result, w, cfa.samples(), roi);
+    let psnr_rcd = psnr_in_roi(&rcd_result, w, cfa.samples(), roi);
+
+    assert!(
+        psnr_rcd >= psnr_ha && psnr_rcd >= 34.0,
+        "RCD PSNR {psnr_rcd:.2} dB should outperform HA {psnr_ha:.2} dB and reach >= 34.0 dB"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_demosaic_bayer_rcd_checkerboard_suppresses_false_color() -> Result<(), CoreError> {
+    let w = 48;
+    let h = 48;
+    let pattern = CfaPattern::Bayer(BayerOrigin::Rggb);
+    let mut samples = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let val = if ((x / 2 + y / 2) % 2) == 0 {
+                0.85
+            } else {
+                0.15
+            };
+            samples.push(val);
+        }
+    }
+    let cfa = SignedCfaBuffer::new(w, h, pattern, samples)?;
+    let rcd_result = demosaic_cfa(&cfa, DemosaicMethod::Rcd)?;
+
+    let mut total_chroma_error: f64 = 0.0;
+    let mut count: f64 = 0.0;
+    for y in 8..40 {
+        for x in 8..40 {
+            let idx = y * w + x;
+            let [r, g, b] = rcd_result[idx];
+            let chroma_err = ((r - g).abs() + (b - g).abs()) * 0.5;
+            total_chroma_error += chroma_err as f64;
+            count += 1.0;
+        }
+    }
+    let mean_chroma_error = total_chroma_error / count;
+    assert!(
+        mean_chroma_error < 0.08,
+        "RCD mean chroma error {mean_chroma_error:.4} exceeds 0.08"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_demosaic_xtrans_markesteijn_3pass_siemens_star_and_flat_field() -> Result<(), CoreError> {
+    let w = 48;
+    let h = 48;
+    let pattern = CfaPattern::fujifilm_xtrans();
+    let mut samples = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - 24.0;
+            let dy = y as f32 - 24.0;
+            let r = (dx * dx + dy * dy).sqrt();
+            let val = (0.5 + 0.35 * (r * 0.25).cos()).clamp(0.05, 0.95);
+            samples.push(val);
+        }
+    }
+    let cfa = SignedCfaBuffer::new(w, h, pattern, samples)?;
+    let result = demosaic_cfa(&cfa, DemosaicMethod::Markesteijn3Pass)?;
+
+    let roi = (6, 6, 42, 42);
+    let psnr = psnr_in_roi(&result, w, cfa.samples(), roi);
+    assert!(
+        psnr >= 38.5,
+        "Markesteijn 3-Pass PSNR {psnr:.2} dB < 38.5 dB"
+    );
+
+    let fw = 12;
+    let fh = 12;
+    let fpattern = CfaPattern::fujifilm_xtrans();
+    let fsamples = vec![0.42_f32; fw * fh];
+    let fcfa = SignedCfaBuffer::new(fw, fh, fpattern, fsamples)?;
+    let fresult = demosaic_cfa(&fcfa, DemosaicMethod::Markesteijn3Pass)?;
+
+    for px in &fresult {
+        assert!((px[0] - 0.42).abs() < 1e-5);
+        assert!((px[1] - 0.42).abs() < 1e-5);
+        assert!((px[2] - 0.42).abs() < 1e-5);
+    }
+    Ok(())
+}
+
+#[test]
+fn test_demosaic_rcd_preserves_native_photosites_on_colored_input() -> Result<(), CoreError> {
+    let (w, h) = (16, 16);
+    let pattern = CfaPattern::Bayer(BayerOrigin::Rggb);
+    let mut samples = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let v = match pattern.color_at(x, y) {
+                rraw_core::CfaColor::Red => 0.85,
+                rraw_core::CfaColor::Green => 0.35,
+                rraw_core::CfaColor::Blue => 0.15,
+            };
+            samples.push(v);
+        }
+    }
+    let cfa = SignedCfaBuffer::new(w, h, pattern, samples)?;
+    let rgb = demosaic_cfa(&cfa, DemosaicMethod::Rcd)?;
+    for y in 2..(h - 2) {
+        for x in 2..(w - 2) {
+            let [r, g, b] = rgb[y * w + x];
+            assert!((r - 0.85).abs() < 1e-4, "R mismatch at ({x},{y}): {r}");
+            assert!((g - 0.35).abs() < 1e-4, "G mismatch at ({x},{y}): {g}");
+            assert!((b - 0.15).abs() < 1e-4, "B mismatch at ({x},{y}): {b}");
+        }
+    }
+    Ok(())
+}

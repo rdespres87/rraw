@@ -63,6 +63,20 @@ pub struct BackgroundWorkers {
     pub dam_index_sender: Sender<(PathBuf, u8)>,
     /// Channel receiver for background DAM session indexing updates.
     pub dam_index_receiver: Receiver<(PathBuf, u8)>,
+    /// Channel sender for asynchronous re-demosaicing jobs.
+    pub demosaic_sender: Sender<(
+        u64,
+        PathBuf,
+        rraw_core::DemosaicMethod,
+        crate::preview::BaseRgbPreview,
+    )>,
+    /// Channel receiver for completed asynchronous re-demosaicing jobs.
+    pub demosaic_receiver: Receiver<(
+        u64,
+        PathBuf,
+        rraw_core::DemosaicMethod,
+        crate::preview::BaseRgbPreview,
+    )>,
     /// Dedicated epoch counter cancelling only superseded directory indexers (independent of photo decoding).
     pub dam_index_epoch: Arc<AtomicU64>,
     /// Bounded non-blocking channel sender for background SQLite DAM rating writes.
@@ -90,6 +104,7 @@ impl BackgroundWorkers {
         let (thumbnail_req_tx, thumbnail_req_rx) = channel::<PathBuf>();
         let (export_sender, export_receiver) = channel();
         let (dam_index_sender, dam_index_receiver) = channel();
+        let (demosaic_sender, demosaic_receiver) = channel();
 
         let decode_coordinator = DecodeCoordinator::new();
         let (decode_req_tx, decode_req_rx) = channel::<DecodeRequest>();
@@ -143,6 +158,8 @@ impl BackgroundWorkers {
             export_cancel: Arc::new(AtomicBool::new(false)),
             dam_index_sender,
             dam_index_receiver,
+            demosaic_sender,
+            demosaic_receiver,
             dam_index_epoch: Arc::new(AtomicU64::new(0)),
             dam_write_tx,
         }
@@ -156,6 +173,7 @@ impl BackgroundWorkers {
         let (thumbnail_req_tx, _thumbnail_req_rx) = channel::<PathBuf>();
         let (export_sender, export_receiver) = channel();
         let (dam_index_sender, dam_index_receiver) = channel();
+        let (demosaic_sender, demosaic_receiver) = channel();
         let decode_coordinator = DecodeCoordinator::new();
         let (decode_req_tx, _decode_req_rx) = channel::<DecodeRequest>();
         let (dam_write_tx, dam_write_rx) =
@@ -179,6 +197,8 @@ impl BackgroundWorkers {
             export_cancel: Arc::new(AtomicBool::new(false)),
             dam_index_sender,
             dam_index_receiver,
+            demosaic_sender,
+            demosaic_receiver,
             dam_index_epoch: Arc::new(AtomicU64::new(0)),
             dam_write_tx,
         }

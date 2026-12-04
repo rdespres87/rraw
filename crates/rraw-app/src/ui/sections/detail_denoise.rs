@@ -5,7 +5,7 @@
 use egui::Ui;
 
 use super::SectionOutput;
-use crate::grading::DenoiseSharpenParams;
+use crate::grading::{DemosaicAlgorithm, DenoiseSharpenParams};
 use crate::i18n::{Key, Language};
 
 /// Renders the Detail & Denoise darkroom section.
@@ -16,6 +16,9 @@ pub fn render(
 ) -> SectionOutput {
     let mut out = SectionOutput::nothing();
     let t = |key: Key| key.translate(cur_lang);
+
+    render_demosaic_card(ui, denoise_sharpen, cur_lang, &mut out);
+    ui.add_space(6.0);
 
     // Hardware ANE Neural Denoising Section
     let caps = rraw_coreml::CoreMlHardwareCapabilities::detect();
@@ -200,6 +203,72 @@ pub fn render(
         });
 
     out
+}
+
+fn render_demosaic_card(
+    ui: &mut Ui,
+    denoise_sharpen: &mut DenoiseSharpenParams,
+    cur_lang: Language,
+    out: &mut SectionOutput,
+) {
+    let t = |key: Key| key.translate(cur_lang);
+    egui::Frame::group(ui.style())
+        .fill(egui::Color32::from_rgb(26, 32, 40))
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let mut hp = denoise_sharpen.demosaic_algorithm.is_high_precision();
+                if ui
+                    .checkbox(
+                        &mut hp,
+                        egui::RichText::new(t(Key::DetailDemosaicHighPrecisionToggle)).strong(),
+                    )
+                    .on_hover_text(t(Key::DetailDemosaicTooltip))
+                    .changed()
+                {
+                    denoise_sharpen
+                        .demosaic_algorithm
+                        .toggle_high_precision(false);
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+            });
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.label(t(Key::DetailDemosaicAlgorithm));
+                let prev = denoise_sharpen.demosaic_algorithm;
+                let selected_label = match prev {
+                    DemosaicAlgorithm::FastHamiltonAdams => t(Key::DetailDemosaicFast),
+                    DemosaicAlgorithm::Rcd => t(Key::DetailDemosaicRcd),
+                    DemosaicAlgorithm::Markesteijn3Pass => t(Key::DetailDemosaicMarkesteijn),
+                };
+                egui::ComboBox::from_id_salt("detail_demosaic_algo_combo")
+                    .selected_text(selected_label)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut denoise_sharpen.demosaic_algorithm,
+                            DemosaicAlgorithm::FastHamiltonAdams,
+                            t(Key::DetailDemosaicFast),
+                        );
+                        ui.selectable_value(
+                            &mut denoise_sharpen.demosaic_algorithm,
+                            DemosaicAlgorithm::Rcd,
+                            t(Key::DetailDemosaicRcd),
+                        );
+                        ui.selectable_value(
+                            &mut denoise_sharpen.demosaic_algorithm,
+                            DemosaicAlgorithm::Markesteijn3Pass,
+                            t(Key::DetailDemosaicMarkesteijn),
+                        );
+                    });
+                if denoise_sharpen.demosaic_algorithm != prev {
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+            });
+        });
 }
 
 fn open_models_folder() {

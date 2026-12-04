@@ -330,6 +330,23 @@ impl RrawApp {
         linear_rgb: Option<&rraw_decode::LinearRgbBuffer>,
         ref_preview: &BaseRgbPreview,
     ) -> BaseRgbPreview {
+        Self::build_export_base_with_method_static(
+            scale_mode,
+            cfa,
+            linear_rgb,
+            ref_preview,
+            rraw_core::DemosaicMethod::EdgeAwareAdaptive,
+        )
+    }
+
+    #[must_use]
+    pub fn build_export_base_with_method_static(
+        scale_mode: ExportScaleMode,
+        cfa: &rraw_core::SignedCfaBuffer,
+        linear_rgb: Option<&rraw_decode::LinearRgbBuffer>,
+        ref_preview: &BaseRgbPreview,
+        method: rraw_core::DemosaicMethod,
+    ) -> BaseRgbPreview {
         if let Some(rgb) = linear_rgb {
             let target_width =
                 Self::compute_export_target_width_static(scale_mode, rgb.width(), rgb.height());
@@ -352,11 +369,12 @@ impl RrawApp {
         }
         let target_width =
             Self::compute_export_target_width_static(scale_mode, cfa.width(), cfa.height());
-        let mut b = BaseRgbPreview::from_cfa_with_color_and_target_width(
+        let mut b = BaseRgbPreview::from_cfa_with_method_and_target_width(
             cfa,
             ref_preview.as_shot_wb,
             None,
             target_width,
+            method,
         );
         b.cam_to_srgb = ref_preview.cam_to_srgb;
         b.matched_lens = ref_preview.matched_lens.clone();
@@ -636,20 +654,21 @@ impl RrawApp {
                 }
             };
 
+        let grading = item
+            .cached_grading
+            .unwrap_or_else(|| load_photo_sidecars(&item.path).0.unwrap_or_default());
+
         let base = if let Some(cfa) = &cfa_opt {
-            Self::build_export_base_with_linear_rgb_static(
+            Self::build_export_base_with_method_static(
                 export_config.scale_mode,
                 cfa,
                 linear_rgb_opt.as_ref(),
                 &base_preview,
+                grading.denoise_sharpen.demosaic_algorithm.to_core_method(),
             )
         } else {
             base_preview
         };
-
-        let grading = item
-            .cached_grading
-            .unwrap_or_else(|| load_photo_sidecars(&item.path).0.unwrap_or_default());
 
         // Stage 2: Color grading, tone curves & geometry rendering (25% -> 60%)
         if Self::is_export_cancelled(cancel, tx) {

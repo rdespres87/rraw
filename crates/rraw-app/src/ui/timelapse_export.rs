@@ -291,23 +291,26 @@ impl RrawApp {
                 None,
             );
 
+            let method = grading.denoise_sharpen.demosaic_algorithm.to_core_method();
             let base = match (snap.cached_base, snap.cached_cfa, snap.cached_linear_rgb) {
-                (Some(b), Some(cfa), linear_rgb) => Self::build_export_base_with_linear_rgb_static(
+                (Some(b), Some(cfa), linear_rgb) => Self::build_export_base_with_method_static(
                     export_config.scale_mode,
                     &cfa,
                     linear_rgb.as_ref(),
                     &b,
+                    method,
                 ),
                 (Some(b), None, _) => b,
                 (None, _, _) => {
                     let Some(payload) = decode_photo_file_payload(&snap.path, false, 0) else {
                         continue;
                     };
-                    Self::build_export_base_with_linear_rgb_static(
+                    Self::build_export_base_with_method_static(
                         export_config.scale_mode,
                         &payload.cfa,
                         payload.linear_rgb.as_ref(),
                         &payload.base_preview,
+                        method,
                     )
                 }
             };

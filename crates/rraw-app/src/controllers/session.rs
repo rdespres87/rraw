@@ -20,6 +20,12 @@ pub struct PhotoSession {
     pub cached_linear_rgb: Option<rraw_decode::LinearRgbBuffer>,
     /// Pre-demosaiced linear RGB base preview for zero-latency slider scrubbing.
     pub base_preview: Option<BaseRgbPreview>,
+    /// Demosaicing method used to build the current `base_preview`.
+    pub base_preview_demosaic: rraw_core::DemosaicMethod,
+    /// Monotonic epoch incremented on each asynchronous re-demosaic request.
+    pub demosaic_epoch: u64,
+    /// Currently running `(path, method)` re-demosaic job, if any.
+    pub in_flight_demosaic: Option<(std::path::PathBuf, rraw_core::DemosaicMethod)>,
     /// Darkroom development parameters.
     pub grading: DarkroomGradingState,
     /// Currently active development preset.
@@ -72,6 +78,9 @@ impl PhotoSession {
             cached_cfa: None,
             cached_linear_rgb: None,
             base_preview: None,
+            base_preview_demosaic: rraw_core::DemosaicMethod::EdgeAwareAdaptive,
+            demosaic_epoch: 0,
+            in_flight_demosaic: None,
             grading: DarkroomGradingState::default(),
             current_preset: GradingPreset::AsShot,
             preview_texture: None,

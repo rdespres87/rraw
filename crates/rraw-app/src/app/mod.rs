@@ -472,6 +472,8 @@ impl eframe::App for RrawApp {
 
         self.handle_global_keyboard_shortcuts(ui);
         self.drain_decode_results();
+        self.drain_demosaic_results();
+        self.sync_active_demosaic_algorithm();
         self.library.folder_tree.drain_background_results();
 
         self.drain_thumbnail_results(ui.ctx());

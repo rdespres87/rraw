@@ -2,9 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for High-Precision Demosaicing (`RCD` / `Markesteijn 3-Pass`) & `RangeMask` (`v0.7.0` roadmap)**:
-  - **Verified Baseline**: **826 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: 3-channel RGB `[1, 3, 504, 504]` CoreML denoising (`CoreMlModelKind::DenoiseRgb`, `run_rgb_denoise`), automatic `504×504` (`stride = 456`, `48px` `cos^2` overlap) tiling across arbitrary resolutions, `install_models_from_dir()` + `rraw-cli --install-models`, non-blocking UI **Models Folder / Install** button, `scripts/export_coreml_models.py --model all`, `scripts/package_macos.sh --bundle-models`, and `THIRD_PARTY_MODEL_LICENSES.txt`.
+- **Ready for ANE Deblur / Sharpening Model & `RangeMask` (`v0.7.0` roadmap)**:
+  - **Verified Baseline**: **836 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: High-Precision Demosaicing (`RCD` for Bayer & `Markesteijn 3-Pass` for Fujifilm X-Trans) in `rraw-core/src/demosaic/{mod,rcd,xtrans_3pass}.rs`, `DemosaicAlgorithm` in `DenoiseSharpenParams`, asynchronous `demosaic_epoch` cache invalidation in `rraw-app`, export/timelapse parity, UI selector + 1-click toggle in `detail_denoise.rs` (`en`/`fr`/`es` i18n), and `rraw-cli --demosaic`.
+  - **Preceding**: Chroma-first luma-preserving ANE blend (`242dfa4`) + `mutants.out/` gitignore cleanup (`e49b3b5`).
 
 ---
 

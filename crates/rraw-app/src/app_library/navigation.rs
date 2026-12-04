@@ -356,6 +356,8 @@ impl RrawApp {
             }
             self.session.loaded_photo = Some(entry.photo_view.clone());
             self.session.base_preview = Some(entry.base_preview.clone());
+            self.session.base_preview_demosaic = rraw_core::DemosaicMethod::EdgeAwareAdaptive;
+            self.session.in_flight_demosaic = None;
             self.session.cached_cfa = Some(entry.cfa.clone());
             self.session.cached_linear_rgb = entry.linear_rgb.clone();
             self.session.original_texture = None;
