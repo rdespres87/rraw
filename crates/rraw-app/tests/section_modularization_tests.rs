@@ -58,8 +58,15 @@ fn test_white_balance_section_least_privilege() {
 fn test_detail_denoise_section_least_privilege() {
     with_test_ui(|ui| {
         let mut denoise = DenoiseSharpenParams::default();
+        let mut local_detail = rraw_core::LocalDetailParams::neutral();
 
-        let out = detail_denoise::render(ui, &mut denoise, Some(1600), Language::Fr);
+        let out = detail_denoise::render(
+            ui,
+            &mut denoise,
+            &mut local_detail,
+            Some(1600),
+            Language::Fr,
+        );
         assert!(!out.mark_custom_preset);
         assert!(!out.needs_preview_update);
     });

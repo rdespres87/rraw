@@ -69,6 +69,8 @@
   "DetailAutoIsoTooltip": "Ajuste automatiquement le débruitage luma/chroma et la netteté selon l'ISO EXIF (conserve le fast-path GPU 120 Hz)",
   "DetailChromaTooltip": "Supprime les marbrures et tavelures colorées sans flouter les détails",
   "DetailClassicalDenoise": "Débruitage classique & Netteté",
+  "DetailPresenceTitle": "Présence & Micro-contraste",
+  "ExposureToneBasicTitle": "Tonalité & Exposition",
   "DetailDemosaicAlgorithm": "Dématriçage",
   "DetailDemosaicFast": "Rapide (Hamilton-Adams)",
   "DetailDemosaicHighPrecisionToggle": "RCD / Haute Précision",

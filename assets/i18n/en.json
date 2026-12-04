@@ -69,6 +69,8 @@
   "DetailAutoIsoTooltip": "Automatically tune luma/chroma denoising and capture sharpening from photo ISO (keeps 120 Hz GPU fast-path)",
   "DetailChromaTooltip": "Removes color blotches without blurring sharp details",
   "DetailClassicalDenoise": "Classical Denoise & Sharpening",
+  "DetailPresenceTitle": "Presence & Micro-Contrast",
+  "ExposureToneBasicTitle": "Tone & Exposure",
   "DetailDemosaicAlgorithm": "Demosaicing",
   "DetailDemosaicFast": "Fast (Hamilton-Adams)",
   "DetailDemosaicHighPrecisionToggle": "RCD / High Precision",

@@ -4,8 +4,8 @@
 
 - **Ready for `RangeMask` & Next Roadmap Features (`v0.7.0`+)**:
   - **Verified Baseline**: **843 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: 120 Hz GPU **Micro-Detail** (`LocalDetailParams::micro_detail`, `k = 0` 1–2 px Laplacian band with soft-knee `d / (1 + 6|d|)` halo limiter in `stage5_color_laplacian.wgsl` & `rraw_core::apply_local_detail_acescg`, CPU parity in `eval.rs`, `InspectorParamMicroDetail` UI slider in `exposure_tone.rs` with `en`/`fr`/`es` i18n).
-  - **Preceding**: ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
+  - **Just Completed**: Inspector UI reorganization (`exposure_tone.rs`: grouped Smart Lighting card with independent Shadow Lift / Highlight Compression toggles + double-click slider reset; `detail_denoise.rs`: moved `Micro-Detail`, `Texture`, `Clarity`, `Dehaze` into a dedicated **Presence & Micro-Contrast** card with `↺` reset and `en`/`fr`/`es` i18n).
+  - **Preceding**: 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
 
 ---
 

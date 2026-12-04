@@ -69,6 +69,8 @@
   "DetailAutoIsoTooltip": "Ajusta automáticamente la reducción de ruido luma/chroma y la nitidez según el ISO EXIF (mantiene el fast-path GPU 120 Hz)",
   "DetailChromaTooltip": "Elimina manchas de color sin desenfocar detalles nítidos",
   "DetailClassicalDenoise": "Reducción de ruido clásica y Nitidez",
+  "DetailPresenceTitle": "Presencia y Microcontraste",
+  "ExposureToneBasicTitle": "Tono y Exposición",
   "DetailDemosaicAlgorithm": "Demosaicing",
   "DetailDemosaicFast": "Rápido (Hamilton-Adams)",
   "DetailDemosaicHighPrecisionToggle": "RCD / Alta Precisión",

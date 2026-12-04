@@ -20,7 +20,6 @@ impl RrawApp {
                     || self.session.grading.tone.blacks != 0.0
                     || self.session.grading.tone.saturation != 0.0
                     || self.session.grading.tone.vibrance != 0.0
-                    || !self.session.grading.tone.local_detail.is_neutral()
                     || self.session.grading.smart_lighting.mode
                         != rraw_core::SmartLightingMode::Slight
                     || (self.session.grading.smart_lighting.intensity - 1.0).abs() > 0.01
@@ -42,7 +41,10 @@ impl RrawApp {
             }
             DarkroomSection::HslColor => !self.session.grading.color.hsl_color.is_neutral(),
             DarkroomSection::SoftProofing => self.session.grading.soft_proof.enabled,
-            DarkroomSection::DetailDenoise => self.session.grading.denoise_sharpen.is_active(),
+            DarkroomSection::DetailDenoise => {
+                self.session.grading.denoise_sharpen.is_active()
+                    || !self.session.grading.tone.local_detail.is_neutral()
+            }
             DarkroomSection::Crop => self.session.grading.geometry.crop_enabled,
             DarkroomSection::Straighten => {
                 self.session.grading.geometry.rotation_degrees != 0.0
@@ -96,7 +98,6 @@ impl RrawApp {
                 self.session.grading.tone.blacks = 0.0;
                 self.session.grading.tone.saturation = 0.0;
                 self.session.grading.tone.vibrance = 0.0;
-                self.session.grading.tone.local_detail = rraw_core::LocalDetailParams::neutral();
                 self.session.grading.smart_lighting =
                     DarkroomGradingState::default().smart_lighting;
             }
@@ -314,6 +315,7 @@ impl RrawApp {
                 sections::detail_denoise::render(
                     ui,
                     &mut self.session.grading.denoise_sharpen,
+                    &mut self.session.grading.tone.local_detail,
                     photo_iso,
                     cur_lang,
                 )

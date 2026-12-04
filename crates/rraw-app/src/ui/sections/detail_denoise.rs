@@ -12,6 +12,7 @@ use crate::i18n::{Key, Language};
 pub fn render(
     ui: &mut Ui,
     denoise_sharpen: &mut DenoiseSharpenParams,
+    local_detail: &mut rraw_core::LocalDetailParams,
     photo_iso: Option<u32>,
     cur_lang: Language,
 ) -> SectionOutput {
@@ -226,7 +227,91 @@ pub fn render(
             });
         });
 
+    ui.add_space(6.0);
+    render_presence_card(ui, local_detail, cur_lang, &mut out);
+
     out
+}
+
+fn render_presence_card(
+    ui: &mut Ui,
+    local_detail: &mut rraw_core::LocalDetailParams,
+    cur_lang: Language,
+    out: &mut SectionOutput,
+) {
+    let bypass_id = ui.scope_id().with("presence_card_bypass");
+    let stash_id = ui.scope_id().with("presence_card_stash");
+    let mut enabled = !ui.data(|d| d.get_temp::<bool>(bypass_id).unwrap_or(false));
+
+    egui::Frame::group(ui.style())
+        .fill(egui::Color32::from_rgb(26, 32, 40))
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(
+                        &mut enabled,
+                        egui::RichText::new(crate::i18n::tc(cur_lang, "DetailPresenceTitle"))
+                            .strong(),
+                    )
+                    .changed()
+                {
+                    if enabled {
+                        if let Some(prev) =
+                            ui.data(|d| d.get_temp::<rraw_core::LocalDetailParams>(stash_id))
+                        {
+                            *local_detail = prev;
+                        }
+                        ui.data_mut(|d| d.insert_temp(bypass_id, false));
+                    } else {
+                        let snap = *local_detail;
+                        ui.data_mut(|d| {
+                            d.insert_temp(stash_id, snap);
+                            d.insert_temp(bypass_id, true);
+                        });
+                        *local_detail = rraw_core::LocalDetailParams::neutral();
+                    }
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("↺").clicked() && !local_detail.is_neutral() {
+                        *local_detail = rraw_core::LocalDetailParams::neutral();
+                        ui.data_mut(|d| d.insert_temp(bypass_id, false));
+                        out.mark_custom_preset = true;
+                        out.needs_preview_update = true;
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+            ui.add_space(2.0);
+
+            for (label_key, field) in [
+                ("InspectorParamMicroDetail", &mut local_detail.micro_detail),
+                ("InspectorParamTexture", &mut local_detail.texture),
+                ("InspectorParamClarity", &mut local_detail.clarity),
+                ("InspectorParamDehaze", &mut local_detail.dehaze),
+            ] {
+                ui.label(crate::i18n::tc(cur_lang, label_key));
+                let mut pct = *field * 100.0;
+                let resp = ui.add_enabled(
+                    enabled,
+                    egui::Slider::new(&mut pct, -100.0..=100.0).show_value(true),
+                );
+                if resp.double_clicked() {
+                    *field = 0.0;
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                } else if resp.changed() {
+                    *field = (pct / 100.0).clamp(-1.0, 1.0);
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
 }
 
 fn render_ane_sharpen_card(
