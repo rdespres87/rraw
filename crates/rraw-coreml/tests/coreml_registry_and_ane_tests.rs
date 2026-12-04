@@ -250,3 +250,66 @@ fn plan_rgb_tiles_snaps_border_tiles_without_padding() {
     assert!(tiles.iter().any(|t| t.origin_x + geom.tile_size == 1600));
     assert!(tiles.iter().any(|t| t.origin_y + geom.tile_size == 1067));
 }
+
+#[test]
+fn registry_discovers_sharpen_rgb_with_sha256() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = temp_test_dir("sharpen_rgb_ok")?;
+    let model_dir = dir.join("sharpen_rgb.mlmodelc");
+    fs::create_dir_all(&model_dir)?;
+    let mil_bytes = b"fake-sharpen-mil";
+    fs::write(model_dir.join("model.mil"), mil_bytes)?;
+    let sha = sha256_hex(mil_bytes);
+    let manifest = format!(r#"{{"sharpen_rgb":{{"sha256":"{sha}"}}}}"#);
+    fs::write(dir.join("models_manifest.json"), &manifest)?;
+
+    let registry = CoreMlModelRegistry::discover_from_dirs(std::slice::from_ref(&dir));
+    let status = registry.status(CoreMlModelKind::SharpenRgb);
+    assert!(matches!(
+        status,
+        ModelLoadStatus::Loaded { sha256: Some(ref s), .. } if s == &sha
+    ));
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn run_rgb_sharpen_boosts_blurred_edge_and_preserves_flat_field(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = CoreMlModelRegistry::discover_from_dirs(&[]);
+    let engine = CoreMlEngine::with_registry(registry);
+
+    let w = 64_usize;
+    let h = 48_usize;
+    let mut img = vec![[0.0_f32; 3]; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let v = if x < 31 {
+                0.2
+            } else if x == 31 {
+                0.4
+            } else if x == 32 {
+                0.6
+            } else {
+                0.8
+            };
+            img[y * w + x] = [v, v, v];
+        }
+    }
+
+    let out = engine.run_rgb_sharpen(&img, w, h)?;
+    assert_eq!(out.len(), w * h);
+    assert!(out
+        .iter()
+        .all(|px| px.iter().all(|v| v.is_finite() && *v >= 0.0)));
+    assert!((out[24 * w][0] - 0.2).abs() < 1e-4);
+
+    let in_step = img[24 * w + 33][0] - img[24 * w + 30][0];
+    let out_step = out[24 * w + 33][0] - out[24 * w + 30][0];
+    assert!(
+        out_step > in_step,
+        "expected sharpened edge step ({out_step}) > input step ({in_step})"
+    );
+    assert!(engine.run_rgb_sharpen(&[], 0, 10).is_err());
+    Ok(())
+}

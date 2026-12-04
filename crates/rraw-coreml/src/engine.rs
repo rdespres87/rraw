@@ -279,6 +279,34 @@ impl CoreMlEngine {
         Ok(merge_rgb_planes(&dr, &dg, &db))
     }
 
+    /// Executes 3-channel RGB neural sharpening/deblurring (`[1, 3, 504, 504]`, e.g. NAFNet-REDS/Restormer)
+    /// with automatic `504x504` (`stride=456`, `48px` `cos^2` overlap) tiling across arbitrary
+    /// resolutions, or falls back to luminance-preserving unsharp residual sharpening.
+    pub fn run_rgb_sharpen(
+        &self,
+        rgb: &[[f32; 3]],
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<[f32; 3]>, AiError> {
+        let total = width
+            .checked_mul(height)
+            .ok_or_else(|| AiError::InvalidInput("RGB dimensions overflow usize".to_string()))?;
+        if width == 0 || height == 0 || rgb.len() != total {
+            return Err(AiError::InvalidInput(format!(
+                "RGB dimension mismatch: expected {width}x{height}={total}, got {}",
+                rgb.len()
+            )));
+        }
+
+        if let Some(model_path) = self.registry.loaded_path(CoreMlModelKind::SharpenRgb) {
+            if let Some(out) = self.run_tiled_rgb_ane(model_path, rgb, width, height) {
+                return Ok(out);
+            }
+        }
+
+        Ok(run_luma_unsharp_fallback(rgb, width, height))
+    }
+
     fn run_tiled_1ch_ane(
         &self,
         model_path: &Path,
@@ -488,6 +516,67 @@ fn run_multiscale_atrous_denoise(src: &[f32], width: usize, height: usize) -> Ve
     }
 
     current
+}
+
+fn run_luma_unsharp_fallback(rgb: &[[f32; 3]], width: usize, height: usize) -> Vec<[f32; 3]> {
+    let total = width.saturating_mul(height);
+    let y: Vec<f32> = rgb
+        .iter()
+        .map(|px| {
+            let r = if px[0].is_finite() {
+                px[0].max(0.0)
+            } else {
+                0.0
+            };
+            let g = if px[1].is_finite() {
+                px[1].max(0.0)
+            } else {
+                0.0
+            };
+            let b = if px[2].is_finite() {
+                px[2].max(0.0)
+            } else {
+                0.0
+            };
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        })
+        .collect();
+
+    let mut blur_y = vec![0.0_f32; total];
+    blur_y
+        .par_chunks_mut(width)
+        .enumerate()
+        .for_each(|(row, dst_row)| {
+            for (col, dst) in dst_row.iter_mut().enumerate() {
+                let mut sum = 0.0_f32;
+                for dy in -1_isize..=1 {
+                    for dx in -1_isize..=1 {
+                        let ny = (row as isize + dy).clamp(0, height as isize - 1) as usize;
+                        let nx = (col as isize + dx).clamp(0, width as isize - 1) as usize;
+                        let w = match (dy, dx) {
+                            (0, 0) => 4.0,
+                            (0, _) | (_, 0) => 2.0,
+                            _ => 1.0,
+                        };
+                        sum += w * y[ny * width + nx];
+                    }
+                }
+                *dst = sum / 16.0;
+            }
+        });
+
+    rgb.iter()
+        .enumerate()
+        .map(|(idx, px)| {
+            let delta = 0.55 * (y[idx] - blur_y[idx]);
+            let san = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+            [
+                (san(px[0]) + delta).max(0.0),
+                (san(px[1]) + delta).max(0.0),
+                (san(px[2]) + delta).max(0.0),
+            ]
+        })
+        .collect()
 }
 
 /// Plans full-coverage `tile_size x tile_size` regions for demosaiced RGB images.

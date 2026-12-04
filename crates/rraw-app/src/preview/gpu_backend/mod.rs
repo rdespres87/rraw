@@ -69,6 +69,12 @@ pub fn gpu_fallback_reason(
         return Some("ANE neural denoise");
     }
 
+    if grading.denoise_sharpen.ane_neural_sharpen
+        && grading.denoise_sharpen.ane_sharpen_strength > 1e-4
+    {
+        return Some("ANE neural sharpen");
+    }
+
     if grading.denoise_sharpen.classical_denoise_enabled
         && (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0) > 1e-4
     {

@@ -24,14 +24,25 @@ fn test_denoise_sharpen_ane_params() {
     };
     assert!(active.is_active());
 
+    let active_sharpen = DenoiseSharpenParams {
+        ane_neural_sharpen: true,
+        ..Default::default()
+    };
+    assert!(active_sharpen.is_active());
+    assert!(!params.ane_neural_sharpen);
+    assert!((params.ane_sharpen_strength - 50.0).abs() < 1e-4);
+
     let reset = DenoiseSharpenParams::untouched_raw();
     assert!(!reset.ane_neural_denoise);
+    assert!(!reset.ane_neural_sharpen);
     assert!(!reset.classical_denoise_enabled);
     assert!(params.classical_denoise_enabled);
 
     let legacy_json = r#"{"wavelet_denoise_sigma":1.0,"capture_sharpening_amount":0.5}"#;
     let parsed: DenoiseSharpenParams = serde_json::from_str(legacy_json).unwrap_or_default();
     assert!(parsed.classical_denoise_enabled);
+    assert!(!parsed.ane_neural_sharpen);
+    assert!((parsed.ane_sharpen_strength - 50.0).abs() < 1e-4);
 }
 
 #[test]
@@ -93,6 +104,9 @@ fn test_i18n_ane_keys_completeness() {
         Key::DetailAneDenoise,
         Key::DetailAneDenoiseTooltip,
         Key::DetailAneStrength,
+        Key::DetailAneSharpen,
+        Key::DetailAneSharpenStrength,
+        Key::DetailAneSharpenTooltip,
         Key::DetailAneBadgeActive,
         Key::DetailAneBadgeFallback,
         Key::DetailAneStatusTile,

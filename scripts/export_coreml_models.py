@@ -54,6 +54,27 @@ class DefaultSmoothTileDenoiser(nn.Module):
         return 0.65 * x + 0.35 * self.blur(x)
 
 
+class DefaultTileSharpener(nn.Module):
+    """Deterministic 3x3 unsharp-residual sharpener when no external weights are supplied."""
+
+    def __init__(self, in_channels: int = 3) -> None:
+        super().__init__()
+        self.blur = nn.Conv2d(
+            in_channels,
+            in_channels,
+            kernel_size=3,
+            padding=1,
+            groups=in_channels,
+            bias=False,
+        )
+        k = torch.tensor([[1.0, 2.0, 1.0], [2.0, 4.0, 2.0], [1.0, 2.0, 1.0]]) / 16.0
+        self.blur.weight.data = k.view(1, 1, 3, 3).repeat(in_channels, 1, 1, 1)
+        self.blur.weight.requires_grad_(False)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.clamp(x + 0.35 * (x - self.blur(x)), min=0.0)
+
+
 class ResidualTileDenoiser(nn.Module):
     """Lightweight residual CNN for 504x504 stabilized single-plane or RGB tiles."""
 
@@ -132,7 +153,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export and compile CoreML denoisers for Rraw")
     parser.add_argument(
         "--model",
-        choices=["cfa", "rgb", "all"],
+        choices=["cfa", "rgb", "sharpen", "all"],
         default="all",
         help="Which model(s) to export (default: all)",
     )
@@ -148,9 +169,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--arch",
-        choices=["default", "nafnet-sidd"],
+        choices=["default", "nafnet-sidd", "nafnet-reds"],
         default="default",
-        help="RGB denoiser architecture (default: 3x3 smooth residual; nafnet-sidd: megvii-research/NAFNet)",
+        help="RGB model architecture (default: 3x3 residual; nafnet-sidd / nafnet-reds: megvii-research/NAFNet)",
     )
     parser.add_argument(
         "--nafnet-repo",
@@ -166,8 +187,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.arch == "nafnet-sidd" and args.model == "cfa":
-        raise SystemExit("NAFNet-SIDD only supports RGB (--model rgb or all).")
+    if args.arch in ("nafnet-sidd", "nafnet-reds") and args.model == "cfa":
+        raise SystemExit("NAFNet only supports RGB (--model rgb, sharpen, or all).")
 
     out_dir = Path(args.out_dir).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -217,6 +238,31 @@ def main() -> None:
         else:
             rgb_model = DefaultSmoothTileDenoiser(in_channels=3)
         export_and_compile(rgb_model, "denoise_rgb", (1, 3, 504, 504), out_dir, manifest)
+
+    if args.model in ("sharpen", "all"):
+        if args.arch == "nafnet-reds":
+            nafnet_repo = Path(args.nafnet_repo).expanduser()
+            weights_path = (
+                Path(args.weights).expanduser()
+                if args.weights
+                else nafnet_repo
+                / "experiments"
+                / "pretrained_models"
+                / f"NAFNet-REDS-width{args.nafnet_width}.pth"
+            )
+            import sys
+
+            scripts_dir = str(Path(__file__).resolve().parent)
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            from nafnet_coreml import build_nafnet_reds_wrapper
+
+            sharpen_model: nn.Module = build_nafnet_reds_wrapper(
+                nafnet_repo, weights_path, width=args.nafnet_width
+            )
+        else:
+            sharpen_model = DefaultTileSharpener(in_channels=3)
+        export_and_compile(sharpen_model, "sharpen_rgb", (1, 3, 504, 504), out_dir, manifest)
 
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Manifest: {manifest_path}")

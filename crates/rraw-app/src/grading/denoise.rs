@@ -71,6 +71,10 @@ pub struct DenoiseSharpenParams {
     pub ane_neural_denoise: bool,
     #[serde(default = "default_ane_strength")]
     pub ane_denoise_strength: f32,
+    #[serde(default)]
+    pub ane_neural_sharpen: bool,
+    #[serde(default = "default_ane_strength")]
+    pub ane_sharpen_strength: f32,
     #[serde(default = "default_classical_denoise_enabled")]
     pub classical_denoise_enabled: bool,
     #[serde(default)]
@@ -86,6 +90,8 @@ impl Default for DenoiseSharpenParams {
             capture_sharpening_amount: 0.5,
             ane_neural_denoise: false,
             ane_denoise_strength: 50.0,
+            ane_neural_sharpen: false,
+            ane_sharpen_strength: 50.0,
             classical_denoise_enabled: true,
             demosaic_algorithm: DemosaicAlgorithm::FastHamiltonAdams,
         }
@@ -103,6 +109,8 @@ impl DenoiseSharpenParams {
             capture_sharpening_amount: 0.0,
             ane_neural_denoise: false,
             ane_denoise_strength: 0.0,
+            ane_neural_sharpen: false,
+            ane_sharpen_strength: 0.0,
             classical_denoise_enabled: false,
             demosaic_algorithm: DemosaicAlgorithm::FastHamiltonAdams,
         }
@@ -117,6 +125,7 @@ impl DenoiseSharpenParams {
             || self.luma_denoise.abs() > 1e-4
             || (self.capture_sharpening_amount - 0.5).abs() > 1e-4
             || self.ane_neural_denoise
+            || self.ane_neural_sharpen
             || self.demosaic_algorithm != DemosaicAlgorithm::default()
     }
 }

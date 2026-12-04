@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for ANE Deblur / Sharpening Model & `RangeMask` (`v0.7.0` roadmap)**:
-  - **Verified Baseline**: **836 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: High-Precision Demosaicing (`RCD` for Bayer & `Markesteijn 3-Pass` for Fujifilm X-Trans) in `rraw-core/src/demosaic/{mod,rcd,xtrans_3pass}.rs`, `DemosaicAlgorithm` in `DenoiseSharpenParams`, asynchronous `demosaic_epoch` cache invalidation in `rraw-app`, export/timelapse parity, UI selector + 1-click toggle in `detail_denoise.rs` (`en`/`fr`/`es` i18n), and `rraw-cli --demosaic`.
-  - **Preceding**: Chroma-first luma-preserving ANE blend (`242dfa4`) + `mutants.out/` gitignore cleanup (`e49b3b5`).
+- **Ready for `RangeMask` & Next Roadmap Features (`v0.7.0`+)**:
+  - **Verified Baseline**: **839 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: CoreML ANE Neural Sharpening / Deblurring (`CoreMlModelKind::SharpenRgb`, `run_rgb_sharpen` with `504×504` tiled ANE inference + Rayon luma-unsharp fallback, `ane_neural_sharpen` / `ane_sharpen_strength` in `DenoiseSharpenParams`, chroma-preserving `blend_ane_rgb_luma_sharpen` in `preprocess_base_samples`, UI card in `detail_denoise.rs` with `en`/`fr`/`es` i18n, and `nafnet-reds` / `DefaultTileSharpener` CoreML export in `scripts/`).
+  - **Preceding**: High-Precision Demosaicing (`fc13135`: `RCD` Bayer & `Markesteijn 3-Pass` X-Trans), chroma-first luma-preserving ANE blend (`242dfa4`), `mutants.out/` gitignore cleanup (`e49b3b5`).
 
 ---
 

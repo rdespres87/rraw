@@ -839,3 +839,99 @@ pub(super) fn apply_ane_neural_denoise_rgb(
         }
     }
 }
+
+static ANE_SHARPEN_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<AneDenoiseCache>>> =
+    std::sync::OnceLock::new();
+
+fn get_or_compute_ane_sharpen_rgb(
+    samples: &[[f32; 3]],
+    width: usize,
+    height: usize,
+) -> Option<Vec<[f32; 3]>> {
+    let fp = sample_rgb_fingerprint(samples);
+    let cache = ANE_SHARPEN_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(c) = &*guard {
+            if c.width == width && c.height == height && c.fingerprint == fp {
+                return Some(c.denoised.clone());
+            }
+        }
+    }
+
+    let engine = rraw_coreml::CoreMlEngine::new();
+    let sharpened = engine.run_rgb_sharpen(samples, width, height).ok()?;
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(AneDenoiseCache {
+            width,
+            height,
+            fingerprint: fp,
+            denoised: sharpened.clone(),
+        });
+    }
+    Some(sharpened)
+}
+
+/// Transfers neural luminance sharpening while preserving original chrominance.
+pub(super) fn blend_ane_rgb_luma_sharpen(
+    orig: [f32; 3],
+    sharpened: [f32; 3],
+    strength: f32,
+) -> [f32; 3] {
+    let s = if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let san = |v: f32| if v.is_finite() && v >= 0.0 { v } else { 0.0 };
+    let o = [san(orig[0]), san(orig[1]), san(orig[2])];
+    let sh = [
+        if sharpened[0].is_finite() {
+            sharpened[0].max(0.0)
+        } else {
+            o[0]
+        },
+        if sharpened[1].is_finite() {
+            sharpened[1].max(0.0)
+        } else {
+            o[1]
+        },
+        if sharpened[2].is_finite() {
+            sharpened[2].max(0.0)
+        } else {
+            o[2]
+        },
+    ];
+    let orig_y = 0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2];
+    let sharp_y = 0.2126 * sh[0] + 0.7152 * sh[1] + 0.0722 * sh[2];
+    let delta_y = (sharp_y - orig_y) * s;
+    [
+        (o[0] + delta_y).max(0.0),
+        (o[1] + delta_y).max(0.0),
+        (o[2] + delta_y).max(0.0),
+    ]
+}
+
+/// Applies Apple Neural Engine / CoreML deblurring & sharpening to linear RGB samples.
+pub(super) fn apply_ane_neural_sharpen_rgb(
+    samples: &mut [[f32; 3]],
+    width: usize,
+    height: usize,
+    strength: f32,
+) {
+    if width == 0
+        || height == 0
+        || samples.is_empty()
+        || samples.len() != width.saturating_mul(height)
+        || strength <= 1e-4
+    {
+        return;
+    }
+
+    if let Some(sharpened_rgb) = get_or_compute_ane_sharpen_rgb(samples, width, height) {
+        for (sample, &sharpened) in samples.iter_mut().zip(sharpened_rgb.iter()) {
+            *sample = blend_ane_rgb_luma_sharpen(*sample, sharpened, strength);
+        }
+    }
+}

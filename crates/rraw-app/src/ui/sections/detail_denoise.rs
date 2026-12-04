@@ -127,6 +127,8 @@ pub fn render(
         });
 
     ui.add_space(6.0);
+    render_ane_sharpen_card(ui, denoise_sharpen, cur_lang, &caps, &engine, &mut out);
+    ui.add_space(6.0);
 
     egui::Frame::group(ui.style())
         .fill(egui::Color32::from_rgb(26, 32, 40))
@@ -203,6 +205,76 @@ pub fn render(
         });
 
     out
+}
+
+fn render_ane_sharpen_card(
+    ui: &mut Ui,
+    denoise_sharpen: &mut DenoiseSharpenParams,
+    cur_lang: Language,
+    caps: &rraw_coreml::CoreMlHardwareCapabilities,
+    engine: &rraw_coreml::CoreMlEngine,
+    out: &mut SectionOutput,
+) {
+    let t = |key: Key| key.translate(cur_lang);
+    egui::Frame::group(ui.style())
+        .fill(egui::Color32::from_rgb(26, 32, 40))
+        .inner_margin(6.0)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let resp = ui
+                    .checkbox(
+                        &mut denoise_sharpen.ane_neural_sharpen,
+                        egui::RichText::new(t(Key::DetailAneSharpen)).strong(),
+                    )
+                    .on_hover_text(t(Key::DetailAneSharpenTooltip));
+                if resp.changed() {
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let status = engine.model_status(rraw_coreml::CoreMlModelKind::SharpenRgb);
+                    let (color, key, hover) = match (caps.has_ane, status) {
+                        (true, rraw_coreml::ModelLoadStatus::Loaded { path, .. }) => (
+                            egui::Color32::from_rgb(90, 220, 140),
+                            Key::DetailAneBadgeActive,
+                            path.display().to_string(),
+                        ),
+                        (_, rraw_coreml::ModelLoadStatus::ValidationFailed(reason)) => (
+                            egui::Color32::from_rgb(235, 170, 60),
+                            Key::DetailAneBadgeFallback,
+                            reason.clone(),
+                        ),
+                        _ => (
+                            egui::Color32::GRAY,
+                            Key::DetailAneBadgeFallback,
+                            "~/Library/Application Support/rraw/models/sharpen_rgb.mlmodelc"
+                                .to_string(),
+                        ),
+                    };
+                    ui.label(egui::RichText::new(t(key)).color(color).small())
+                        .on_hover_text(hover);
+                });
+            });
+
+            ui.add_enabled_ui(denoise_sharpen.ane_neural_sharpen, |ui| {
+                ui.add_space(3.0);
+                ui.horizontal(|ui| {
+                    ui.label(t(Key::DetailAneSharpenStrength));
+                    let resp = ui.add(
+                        egui::Slider::new(&mut denoise_sharpen.ane_sharpen_strength, 0.0..=100.0)
+                            .show_value(true)
+                            .suffix("%"),
+                    );
+                    if resp.changed() {
+                        out.mark_custom_preset = true;
+                        out.needs_preview_update = true;
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+        });
 }
 
 fn render_demosaic_card(

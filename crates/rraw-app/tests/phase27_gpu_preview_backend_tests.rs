@@ -104,6 +104,11 @@ fn can_use_gpu_fast_path_accepts_standard_grading_and_rejects_cpu_only_modes() {
     ane_denoised.denoise_sharpen.ane_denoise_strength = 50.0;
     assert!(!can_use_gpu_fast_path(&base, &ane_denoised));
 
+    let mut ane_sharpened = grading.clone();
+    ane_sharpened.denoise_sharpen.ane_neural_sharpen = true;
+    ane_sharpened.denoise_sharpen.ane_sharpen_strength = 50.0;
+    assert!(!can_use_gpu_fast_path(&base, &ane_sharpened));
+
     let mut sharpened = grading.clone();
     sharpened.denoise_sharpen.capture_sharpening_amount = 1.2;
     assert!(!can_use_gpu_fast_path(&base, &sharpened));

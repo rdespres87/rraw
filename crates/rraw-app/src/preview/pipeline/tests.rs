@@ -194,3 +194,26 @@ fn ane_chroma_first_blend_preserves_luma_detail_over_uniform_blend() {
     let nf = super::eval::blend_ane_rgb_chroma_first([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
     assert!(nf.iter().all(|c| c.is_finite()), "got {nf:?}");
 }
+
+#[test]
+fn ane_luma_sharpen_blend_transfers_luma_and_preserves_chroma() {
+    let orig = [0.60_f32, 0.40, 0.25];
+    let sharpened = [0.80_f32, 0.55, 0.40];
+    let out = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 1.0);
+    let orig_rg = orig[0] - orig[1];
+    let out_rg = out[0] - out[1];
+    assert!(
+        (orig_rg - out_rg).abs() < 1e-5,
+        "chroma R-G shifted: {orig_rg} -> {out_rg}"
+    );
+    assert!(out[0] > orig[0] && out[1] > orig[1] && out[2] > orig[2]);
+
+    let zero = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 0.0);
+    assert!(zero
+        .iter()
+        .zip(orig.iter())
+        .all(|(a, b)| (a - b).abs() < 1e-6));
+
+    let nf = super::eval::blend_ane_rgb_luma_sharpen([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
+    assert!(nf.iter().all(|c| c.is_finite()));
+}

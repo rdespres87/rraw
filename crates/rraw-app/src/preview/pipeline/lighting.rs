@@ -2,7 +2,7 @@ use crate::state::*;
 
 use super::super::types::BaseRgbPreview;
 use super::clip_saturated_sensor_highlights;
-use super::eval::apply_ane_neural_denoise_rgb;
+use super::eval::{apply_ane_neural_denoise_rgb, apply_ane_neural_sharpen_rgb};
 
 pub(super) fn preprocess_base_samples(
     base: &BaseRgbPreview,
@@ -37,8 +37,11 @@ pub(super) fn preprocess_base_samples(
     let show_defringe_mask = allow_defringe_mask && grading.optics.defringe_preview_mask;
     let sharpen_excess = (grading.denoise_sharpen.capture_sharpening_amount - 0.5).max(0.0);
     let need_sharpen = !show_defringe_mask && sharpen_excess > 1e-4;
+    let need_ane_sharpen = !show_defringe_mask
+        && grading.denoise_sharpen.ane_neural_sharpen
+        && grading.denoise_sharpen.ane_sharpen_strength > 1e-4;
 
-    if !(need_denoise || need_defringe || show_defringe_mask || need_sharpen) {
+    if !(need_denoise || need_defringe || show_defringe_mask || need_sharpen || need_ane_sharpen) {
         return None;
     }
 
@@ -82,6 +85,10 @@ pub(super) fn preprocess_base_samples(
                 }
             }
         }
+    }
+    if need_ane_sharpen && preview_w > 0 && preview_h > 0 {
+        let str_f = (grading.denoise_sharpen.ane_sharpen_strength / 100.0).clamp(0.0, 1.0);
+        apply_ane_neural_sharpen_rgb(&mut s, preview_w, preview_h, str_f);
     }
     if show_defringe_mask {
         rraw_optics::defringe_mask_rgb(&mut s, preview_w, preview_h, &defringe_cfg);

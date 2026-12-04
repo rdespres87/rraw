@@ -19,6 +19,7 @@ const MAX_BUNDLE_SIZE: u64 = 256 * 1024 * 1024;
 pub enum CoreMlModelKind {
     DenoiseCfa,
     DenoiseRgb,
+    SharpenRgb,
     SemanticSegmenter,
     SamSegmenter,
     ContextualInpaint,
@@ -27,9 +28,10 @@ pub enum CoreMlModelKind {
 
 impl CoreMlModelKind {
     /// All supported model kinds.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::DenoiseCfa,
         Self::DenoiseRgb,
+        Self::SharpenRgb,
         Self::SemanticSegmenter,
         Self::SamSegmenter,
         Self::ContextualInpaint,
@@ -42,6 +44,7 @@ impl CoreMlModelKind {
         match self {
             Self::DenoiseCfa => "denoise_cfa",
             Self::DenoiseRgb => "denoise_rgb",
+            Self::SharpenRgb => "sharpen_rgb",
             Self::SemanticSegmenter => "semantic_segmenter",
             Self::SamSegmenter => "sam_segmenter",
             Self::ContextualInpaint => "contextual_inpaint",
@@ -55,6 +58,7 @@ impl CoreMlModelKind {
         match self {
             Self::DenoiseCfa => "denoise_cfa.mlmodelc",
             Self::DenoiseRgb => "denoise_rgb.mlmodelc",
+            Self::SharpenRgb => "sharpen_rgb.mlmodelc",
             Self::SemanticSegmenter => "semantic_segmenter.mlmodelc",
             Self::SamSegmenter => "sam_segmenter.mlmodelc",
             Self::ContextualInpaint => "contextual_inpaint.mlmodelc",

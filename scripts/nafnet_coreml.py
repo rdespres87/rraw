@@ -51,24 +51,15 @@ class LinearSrgbNAFNetWrapper(nn.Module):
         return torch.pow(srgb_out, 2.2) + excess
 
 
-def build_nafnet_sidd_wrapper(
+def _build_nafnet_wrapper(
     nafnet_repo: Path,
     weights_path: Path,
-    width: int = 32,
+    width: int,
+    middle_blk_num: int,
+    enc_blk_nums: list[int],
+    dec_blk_nums: list[int],
 ) -> nn.Module:
-    """Build a trace-ready NAFNet-SIDD wrapper for Rraw's [1,3,504,504] CoreML pipeline.
-
-    Args:
-        nafnet_repo: Path to a local clone of megvii-research/NAFNet.
-        weights_path: Path to the NAFNet-SIDD checkpoint (.pth).
-        width: Channel width of the NAFNet backbone (default 32).
-
-    Returns:
-        A ``LinearSrgbNAFNetWrapper`` module ready for ``torch.jit.trace``.
-
-    Raises:
-        FileNotFoundError: If the repo directory or weights file is missing.
-    """
+    """Build a trace-ready NAFNet wrapper for Rraw's [1,3,504,504] CoreML pipeline."""
     if not nafnet_repo.is_dir():
         raise FileNotFoundError(f"NAFNet repo directory not found: {nafnet_repo}")
     if not weights_path.is_file():
@@ -102,9 +93,9 @@ def build_nafnet_sidd_wrapper(
     net = NAFNet(
         img_channel=3,
         width=width,
-        middle_blk_num=12,
-        enc_blk_nums=[2, 2, 4, 8],
-        dec_blk_nums=[2, 2, 2, 2],
+        middle_blk_num=middle_blk_num,
+        enc_blk_nums=enc_blk_nums,
+        dec_blk_nums=dec_blk_nums,
     )
 
     ckpt: dict[str, Any] = torch.load(
@@ -114,3 +105,35 @@ def build_nafnet_sidd_wrapper(
     net.load_state_dict(state_dict, strict=True)
 
     return LinearSrgbNAFNetWrapper(net)
+
+
+def build_nafnet_sidd_wrapper(
+    nafnet_repo: Path,
+    weights_path: Path,
+    width: int = 32,
+) -> nn.Module:
+    """Build a trace-ready NAFNet-SIDD denoiser wrapper."""
+    return _build_nafnet_wrapper(
+        nafnet_repo=nafnet_repo,
+        weights_path=weights_path,
+        width=width,
+        middle_blk_num=12,
+        enc_blk_nums=[2, 2, 4, 8],
+        dec_blk_nums=[2, 2, 2, 2],
+    )
+
+
+def build_nafnet_reds_wrapper(
+    nafnet_repo: Path,
+    weights_path: Path,
+    width: int = 64,
+) -> nn.Module:
+    """Build a trace-ready NAFNet-REDS deblurring/sharpening wrapper."""
+    return _build_nafnet_wrapper(
+        nafnet_repo=nafnet_repo,
+        weights_path=weights_path,
+        width=width,
+        middle_blk_num=1,
+        enc_blk_nums=[1, 1, 1, 28],
+        dec_blk_nums=[1, 1, 1, 1],
+    )
