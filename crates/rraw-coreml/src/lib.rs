@@ -23,7 +23,7 @@ pub mod segmentation;
 
 pub use denoiser::AneRawDenoiser;
 pub use descriptor::{CoreMlError, CoreMlModelDescriptor};
-pub use engine::{AneConcurrencyLimiter, AnePermit, CoreMlEngine};
+pub use engine::{plan_rgb_tiles, AneConcurrencyLimiter, AnePermit, CoreMlEngine};
 pub use hardware::{CoreMlComputeUnits, CoreMlHardwareCapabilities};
 pub use inpaint::AneContextualInpainter;
 pub use person_head::AnePersonSegmenter;

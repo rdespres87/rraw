@@ -238,3 +238,15 @@ fn install_models_from_dir_verifies_sha256_and_copies() -> Result<(), Box<dyn st
     let _ = fs::remove_dir_all(&dst);
     Ok(())
 }
+
+#[test]
+fn plan_rgb_tiles_snaps_border_tiles_without_padding() {
+    let geom = rraw_core::TileGeometry::default();
+    let tiles = rraw_coreml::plan_rgb_tiles(1600, 1067, geom);
+    assert!(!tiles.is_empty());
+    assert!(tiles.iter().all(|t| t.pad_right == 0 && t.pad_bottom == 0));
+    assert!(tiles.iter().all(|t| t.origin_x + geom.tile_size <= 1600));
+    assert!(tiles.iter().all(|t| t.origin_y + geom.tile_size <= 1067));
+    assert!(tiles.iter().any(|t| t.origin_x + geom.tile_size == 1600));
+    assert!(tiles.iter().any(|t| t.origin_y + geom.tile_size == 1067));
+}

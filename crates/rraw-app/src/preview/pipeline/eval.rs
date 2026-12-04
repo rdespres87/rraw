@@ -623,6 +623,69 @@ impl<'a> PreparedGradingFrame<'a> {
     }
 }
 
+struct AneDenoiseCache {
+    width: usize,
+    height: usize,
+    fingerprint: u64,
+    denoised: Vec<[f32; 3]>,
+}
+
+static ANE_DENOISE_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<AneDenoiseCache>>> =
+    std::sync::OnceLock::new();
+
+fn sample_rgb_fingerprint(samples: &[[f32; 3]]) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0001_0000_01b3;
+    let mut h = FNV_OFFSET ^ (samples.len() as u64).wrapping_mul(FNV_PRIME);
+    let n = samples.len();
+    let step = if n > 64 { n / 64 } else { 1 };
+    let count = n.div_ceil(step).min(64);
+    for i in 0..count {
+        let idx = i * step;
+        if idx >= n {
+            break;
+        }
+        for &v in &samples[idx] {
+            h ^= v.to_bits() as u64;
+            h = h.wrapping_mul(FNV_PRIME);
+        }
+    }
+    h
+}
+
+fn get_or_compute_ane_rgb(
+    samples: &[[f32; 3]],
+    width: usize,
+    height: usize,
+) -> Option<Vec<[f32; 3]>> {
+    let fp = sample_rgb_fingerprint(samples);
+    let cache = ANE_DENOISE_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(c) = &*guard {
+            if c.width == width && c.height == height && c.fingerprint == fp {
+                return Some(c.denoised.clone());
+            }
+        }
+    }
+
+    let engine = rraw_coreml::CoreMlEngine::new();
+    if !engine.has_loaded_model(rraw_coreml::CoreMlModelKind::DenoiseRgb) {
+        return None;
+    }
+    let denoised = engine.run_rgb_denoise(samples, width, height).ok()?;
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(AneDenoiseCache {
+            width,
+            height,
+            fingerprint: fp,
+            denoised: denoised.clone(),
+        });
+    }
+    Some(denoised)
+}
+
 /// Applies Apple Neural Engine / CoreML structure-preserving luminance denoising to linear RGB samples.
 pub(super) fn apply_ane_neural_denoise_rgb(
     samples: &mut [[f32; 3]],
@@ -638,6 +701,22 @@ pub(super) fn apply_ane_neural_denoise_rgb(
     {
         return;
     }
+
+    if let Some(denoised_rgb) = get_or_compute_ane_rgb(samples, width, height) {
+        for (sample, &[dr, dg, db]) in samples.iter_mut().zip(denoised_rgb.iter()) {
+            for (ch, d_val) in sample.iter_mut().zip([dr, dg, db]) {
+                let orig = if ch.is_finite() { (*ch).max(0.0) } else { 0.0 };
+                let safe_d = if d_val.is_finite() {
+                    d_val.max(0.0)
+                } else {
+                    orig
+                };
+                *ch = (orig + (safe_d - orig) * strength).max(0.0);
+            }
+        }
+        return;
+    }
+
     let count = samples.len();
     let mut luma = Vec::with_capacity(count);
     for &[r, g, b] in samples.iter() {
@@ -645,24 +724,6 @@ pub(super) fn apply_ane_neural_denoise_rgb(
         let g_v = if g.is_finite() { g.max(0.0) } else { 0.0 };
         let b_v = if b.is_finite() { b.max(0.0) } else { 0.0 };
         luma.push(0.2126 * r_v + 0.7152 * g_v + 0.0722 * b_v);
-    }
-
-    let engine = rraw_coreml::CoreMlEngine::new();
-    if engine.has_loaded_model(rraw_coreml::CoreMlModelKind::DenoiseRgb) {
-        if let Ok(denoised_rgb) = engine.run_rgb_denoise(samples, width, height) {
-            for (sample, &[dr, dg, db]) in samples.iter_mut().zip(denoised_rgb.iter()) {
-                for (ch, d_val) in sample.iter_mut().zip([dr, dg, db]) {
-                    let orig = if ch.is_finite() { (*ch).max(0.0) } else { 0.0 };
-                    let safe_d = if d_val.is_finite() {
-                        d_val.max(0.0)
-                    } else {
-                        orig
-                    };
-                    *ch = (orig + (safe_d - orig) * strength).max(0.0);
-                }
-            }
-            return;
-        }
     }
 
     let mut cb = Vec::with_capacity(count);
@@ -673,6 +734,7 @@ pub(super) fn apply_ane_neural_denoise_rgb(
         cb.push(if b.is_finite() { b.max(0.0) - l } else { 0.0 });
     }
 
+    let engine = rraw_coreml::CoreMlEngine::new();
     let denoised_luma = engine.run_tile_denoise(&luma, width, height);
     let denoised_cr = engine.run_tile_denoise(&cr, width, height);
     let denoised_cb = engine.run_tile_denoise(&cb, width, height);

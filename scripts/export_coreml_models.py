@@ -146,7 +146,28 @@ def main() -> None:
         default=None,
         help="Optional PyTorch .pth state_dict checkpoint to load (strict=False)",
     )
+    parser.add_argument(
+        "--arch",
+        choices=["default", "nafnet-sidd"],
+        default="default",
+        help="RGB denoiser architecture (default: 3x3 smooth residual; nafnet-sidd: megvii-research/NAFNet)",
+    )
+    parser.add_argument(
+        "--nafnet-repo",
+        default=str(Path(__file__).resolve().parent.parent.parent / "NAFNet"),
+        help="Path to local megvii-research/NAFNet clone (used with --arch nafnet-sidd)",
+    )
+    parser.add_argument(
+        "--nafnet-width",
+        type=int,
+        choices=[32, 64],
+        default=32,
+        help="NAFNet-SIDD channel width (32 or 64, default: 32)",
+    )
     args = parser.parse_args()
+
+    if args.arch == "nafnet-sidd" and args.model == "cfa":
+        raise SystemExit("NAFNet-SIDD only supports RGB (--model rgb or all).")
 
     out_dir = Path(args.out_dir).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -169,8 +190,28 @@ def main() -> None:
         export_and_compile(cfa_model, "denoise_cfa", (1, 1, 504, 504), out_dir, manifest)
 
     if args.model in ("rgb", "all"):
-        if args.weights and args.model in ("rgb", "all"):
-            rgb_model: nn.Module = ResidualTileDenoiser(in_channels=3)
+        if args.arch == "nafnet-sidd":
+            nafnet_repo = Path(args.nafnet_repo).expanduser()
+            weights_path = (
+                Path(args.weights).expanduser()
+                if args.weights
+                else nafnet_repo
+                / "experiments"
+                / "pretrained_models"
+                / f"NAFNet-SIDD-width{args.nafnet_width}.pth"
+            )
+            import sys
+
+            scripts_dir = str(Path(__file__).resolve().parent)
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            from nafnet_coreml import build_nafnet_sidd_wrapper
+
+            rgb_model: nn.Module = build_nafnet_sidd_wrapper(
+                nafnet_repo, weights_path, width=args.nafnet_width
+            )
+        elif args.weights and args.model in ("rgb", "all"):
+            rgb_model = ResidualTileDenoiser(in_channels=3)
             ckpt = torch.load(args.weights, map_location="cpu", weights_only=True)
             rgb_model.load_state_dict(ckpt, strict=False)
         else:

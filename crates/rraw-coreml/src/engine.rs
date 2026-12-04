@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use rraw_ai::{
     plan_phase_preserving_tiles, CoreMlPersonSegmenter, CoreMlSamSegmenter,
     CoreMlSemanticSegmenter, PersonMaskSet, PersonSegmenter, SamMaskResult, SamSegmenter,
-    SemanticMaskSet, SemanticSegmenter, TileBlender, TileSlicer,
+    SemanticMaskSet, SemanticSegmenter, TileBlender, TileRegion, TileSlicer,
 };
 use rraw_core::{AiError, BayerOrigin, CfaPattern, TileGeometry};
 
@@ -326,11 +326,8 @@ impl CoreMlEngine {
         height: usize,
     ) -> Option<Vec<[f32; 3]>> {
         let geom = TileGeometry::default();
-        let tiles =
-            plan_phase_preserving_tiles(width, height, &CfaPattern::Bayer(BayerOrigin::Rggb), geom)
-                .ok()?;
+        let tiles = plan_rgb_tiles(width, height, geom);
         let (r, g, b) = split_rgb_planes(rgb);
-        let slicer = TileSlicer::new(geom);
         let mut blender_r = TileBlender::new(width, height, geom);
         let mut blender_g = TileBlender::new(width, height, geom);
         let mut blender_b = TileBlender::new(width, height, geom);
@@ -338,9 +335,9 @@ impl CoreMlEngine {
         let mut nchw = Vec::with_capacity(3 * tile_len);
 
         for region in &tiles {
-            let tr = slicer.extract_tile(&r, width, height, region);
-            let tg = slicer.extract_tile(&g, width, height, region);
-            let tb = slicer.extract_tile(&b, width, height, region);
+            let tr = extract_rgb_tile_clamped(&r, width, height, region, geom.tile_size);
+            let tg = extract_rgb_tile_clamped(&g, width, height, region, geom.tile_size);
+            let tb = extract_rgb_tile_clamped(&b, width, height, region, geom.tile_size);
             if tr.len() != tile_len || tg.len() != tile_len || tb.len() != tile_len {
                 return None;
             }
@@ -491,4 +488,71 @@ fn run_multiscale_atrous_denoise(src: &[f32], width: usize, height: usize) -> Ve
     }
 
     current
+}
+
+/// Plans full-coverage `tile_size x tile_size` regions for demosaiced RGB images.
+///
+/// When `width >= tile_size` / `height >= tile_size`, the final tile snaps to
+/// `dim - tile_size` so every tile contains 100% real pixels with zero synthetic padding.
+#[must_use]
+pub fn plan_rgb_tiles(width: usize, height: usize, geometry: TileGeometry) -> Vec<TileRegion> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let xs = axis_origins(width, geometry.tile_size, geometry.stride());
+    let ys = axis_origins(height, geometry.tile_size, geometry.stride());
+    ys.iter()
+        .flat_map(|&(oy, vy, py)| {
+            xs.iter().map(move |&(ox, vx, px)| TileRegion {
+                origin_x: ox,
+                origin_y: oy,
+                valid_width: vx,
+                valid_height: vy,
+                pad_right: px,
+                pad_bottom: py,
+            })
+        })
+        .collect()
+}
+
+fn axis_origins(dim: usize, tile_size: usize, stride: usize) -> Vec<(usize, usize, usize)> {
+    if dim <= tile_size {
+        return vec![(0, dim, tile_size - dim)];
+    }
+    let mut out = Vec::new();
+    let mut pos = 0_usize;
+    while pos.saturating_add(tile_size) < dim {
+        out.push((pos, tile_size, 0));
+        pos = pos.saturating_add(stride.max(1));
+    }
+    out.push((dim - tile_size, tile_size, 0));
+    out
+}
+
+fn extract_rgb_tile_clamped(
+    plane: &[f32],
+    width: usize,
+    height: usize,
+    region: &TileRegion,
+    tile_size: usize,
+) -> Vec<f32> {
+    let mut tile = vec![0.0_f32; tile_size.saturating_mul(tile_size)];
+    if region.origin_x.saturating_add(tile_size) <= width
+        && region.origin_y.saturating_add(tile_size) <= height
+    {
+        for ty in 0..tile_size {
+            let src = (region.origin_y + ty) * width + region.origin_x;
+            tile[ty * tile_size..(ty + 1) * tile_size]
+                .copy_from_slice(&plane[src..src + tile_size]);
+        }
+    } else {
+        for ty in 0..tile_size {
+            let py = (region.origin_y + ty).min(height.saturating_sub(1));
+            for tx in 0..tile_size {
+                let px = (region.origin_x + tx).min(width.saturating_sub(1));
+                tile[ty * tile_size + tx] = plane[py * width + px];
+            }
+        }
+    }
+    tile
 }
