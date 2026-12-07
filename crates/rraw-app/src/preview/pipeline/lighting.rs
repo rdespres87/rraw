@@ -1,8 +1,8 @@
 use crate::state::*;
 
 use super::super::types::BaseRgbPreview;
+use super::ane_cache::{apply_ane_neural_denoise_rgb, apply_ane_neural_sharpen_rgb};
 use super::clip_saturated_sensor_highlights;
-use super::eval::{apply_ane_neural_denoise_rgb, apply_ane_neural_sharpen_rgb};
 
 pub(super) fn preprocess_base_samples(
     base: &BaseRgbPreview,

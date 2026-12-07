@@ -11,6 +11,7 @@ pub use super::render::{
     render_preview_from_base, render_preview_from_base_profiled, ExportRasterBuffer,
 };
 
+mod ane_cache;
 mod eval;
 mod lighting;
 #[cfg(test)]

@@ -172,7 +172,7 @@ fn semantic_mask_overlay_follows_horizontal_flip() -> Result<(), rraw_core::Core
 
 #[test]
 fn ane_chroma_first_blend_suppresses_color_noise_at_full_strength() {
-    let out = super::eval::blend_ane_rgb_chroma_first([0.70, 0.40, 0.50], [0.4710; 3], 1.0);
+    let out = super::ane_cache::blend_ane_rgb_chroma_first([0.70, 0.40, 0.50], [0.4710; 3], 1.0);
     for i in 0..3 {
         for j in (i + 1)..3 {
             assert!(
@@ -187,11 +187,11 @@ fn ane_chroma_first_blend_suppresses_color_noise_at_full_strength() {
 
 #[test]
 fn ane_chroma_first_blend_preserves_luma_detail_over_uniform_blend() {
-    let out = super::eval::blend_ane_rgb_chroma_first([0.60; 3], [0.20; 3], 1.0);
+    let out = super::ane_cache::blend_ane_rgb_chroma_first([0.60; 3], [0.20; 3], 1.0);
     assert!(out.iter().all(|c| *c > 0.30 && *c < 0.50), "got {out:?}");
-    let zero = super::eval::blend_ane_rgb_chroma_first([0.60; 3], [0.20; 3], 0.0);
+    let zero = super::ane_cache::blend_ane_rgb_chroma_first([0.60; 3], [0.20; 3], 0.0);
     assert!(zero.iter().all(|c| (c - 0.60).abs() < 1e-6), "got {zero:?}");
-    let nf = super::eval::blend_ane_rgb_chroma_first([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
+    let nf = super::ane_cache::blend_ane_rgb_chroma_first([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
     assert!(nf.iter().all(|c| c.is_finite()), "got {nf:?}");
 }
 
@@ -199,7 +199,7 @@ fn ane_chroma_first_blend_preserves_luma_detail_over_uniform_blend() {
 fn ane_luma_sharpen_blend_transfers_luma_and_preserves_chroma() {
     let orig = [0.60_f32, 0.40, 0.25];
     let sharpened = [0.80_f32, 0.55, 0.40];
-    let out = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 1.0);
+    let out = super::ane_cache::blend_ane_rgb_luma_sharpen(orig, sharpened, 1.0);
     let orig_ratio = orig[1] / orig[0];
     let out_ratio = out[1] / out[0];
     assert!(
@@ -211,16 +211,16 @@ fn ane_luma_sharpen_blend_transfers_luma_and_preserves_chroma() {
     // Regression: dark-edge undershoot on green-heavy camera-space pixels must not clip R/B to 0.
     let cam_orig = [0.05_f32, 0.10, 0.05];
     let cam_sharp = [0.01_f32, 0.02, 0.01];
-    let cam_out = super::eval::blend_ane_rgb_luma_sharpen(cam_orig, cam_sharp, 1.0);
+    let cam_out = super::ane_cache::blend_ane_rgb_luma_sharpen(cam_orig, cam_sharp, 1.0);
     assert!(cam_out[0] > 0.0 && cam_out[2] > 0.0);
     assert!((cam_out[1] / cam_out[0] - 2.0).abs() < 1e-4);
 
-    let zero = super::eval::blend_ane_rgb_luma_sharpen(orig, sharpened, 0.0);
+    let zero = super::ane_cache::blend_ane_rgb_luma_sharpen(orig, sharpened, 0.0);
     assert!(zero
         .iter()
         .zip(orig.iter())
         .all(|(a, b)| (a - b).abs() < 1e-6));
 
-    let nf = super::eval::blend_ane_rgb_luma_sharpen([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
+    let nf = super::ane_cache::blend_ane_rgb_luma_sharpen([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
     assert!(nf.iter().all(|c| c.is_finite()));
 }
