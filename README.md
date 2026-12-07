@@ -170,6 +170,18 @@ The resulting artifacts in `target/dist/`:
 
 ---
 
+## CoreML / ANE AI Models & Contour Masking
+
+- **Centralized AI Models Manager (`🧠 AI Models` in the bottom status bar)**:
+  - Displays live status (`⚡ ANE Active` vs `⚙ CPU Fallback`) for all four dedicated roles: **RAW/RGB Denoising** (`denoise_cfa.mlmodelc` / `denoise_rgb.mlmodelc`), **AI Sharpening** (`sharpen_rgb.mlmodelc`), **Scene Segmentation** (`semantic_segmenter.mlmodelc`), and **Interactive Contour Selection** (`sam_segmenter.mlmodelc`).
+  - Provides a single **Open Models Folder** button (`~/Library/Application Support/rraw/models/`) and **Refresh Status**.
+- **AI & Contour Masks Workflow**:
+  - **1-Click Semantic & Person Masks**: Click **Subject**, **Sky**, **Background**, **Portrait**, or granular person regions (**Face**, **Skin**, **Eyes**, **Hair**, **Clothing**) to isolate zones automatically on ANE.
+  - **Interactive SAM / Freehand Lasso**: Click **+ Draw Lasso**, then draw a rough contour (`✏️`) and/or place **Left-click** (`+` green) include points and **Alt+click / Right-click** (`-` red) exclude points. The CoreML segmenter snaps the mask to object edges with joint-bilateral contour refinement.
+  - **Range Mask (`Shift + R`)**: Creates an ACEScg luminance/hue/chroma qualifier with live eyedropper and ruby overlay (`O`).
+
+---
+
 ## Build, Lint & Test Commands
 
 ```bash

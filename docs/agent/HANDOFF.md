@@ -3,9 +3,9 @@
 ## Next Actionable Objective (Immediate Priority)
 
 - **Ready for `Color Wheels` & `Tone Equalizer` (`Lot 7.4`, `v0.7.0`+)**:
-  - **Verified Baseline**: **845 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: Standalone ACEScg `RangeMask` (`LocalMaskKind::RangeMask`, `effective_weight`, `stage6_masks.wgsl` `param_mode.w` invert parity, `🎯 Range Mask` button + `Shift+R` shortcut with auto-eyedropper + Undo/Redo + `en`/`fr`/`es` i18n + headless GPU/CPU tests).
-  - **Preceding**: Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`).
+  - **Verified Baseline**: **846 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: CoreML ANE AI Mask Segmentation (`semantic_segmenter.mlmodelc` + `sam_segmenter.mlmodelc` with Rec.709 joint-bilateral edge refinement and CPU fallback), centralized `ActiveModalDialog::Models` manager with clickable status badges, persisted `"section_masks_ai_guide"` inline user guide (`en`/`fr`/`es`), and pretrained `DeepLabV3_MobileNet_V3_Large` CoreML exporter (`scripts/mask_models_coreml.py`).
+  - **Preceding**: Standalone ACEScg `RangeMask` (`4cbd5be`), Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`).
 
 ---
 
