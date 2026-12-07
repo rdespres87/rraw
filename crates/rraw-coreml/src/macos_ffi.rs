@@ -22,35 +22,54 @@ mod ffi_impl {
     const ML_MULTI_ARRAY_FLOAT16: isize = 65_552;
     const ML_MULTI_ARRAY_FLOAT32: isize = 65_568;
 
+    fn read_usize_nsarray(
+        arr: *mut AnyObject,
+        label: &str,
+        ndim: usize,
+    ) -> Result<Vec<usize>, CoreMlError> {
+        if arr.is_null() {
+            return Err(CoreMlError::PredictionFailed(format!(
+                "MLMultiArray {label} is null"
+            )));
+        }
+        // SAFETY: `arr` is a valid non-null NSArray<NSNumber*>.
+        let len: usize = unsafe { msg_send![arr, count] };
+        if len != ndim {
+            return Err(CoreMlError::PredictionFailed(format!(
+                "MLMultiArray {label} rank mismatch: expected {ndim}, got {len}"
+            )));
+        }
+        let mut values = Vec::with_capacity(ndim);
+        for idx in 0..ndim {
+            // SAFETY: `idx < len` was checked above.
+            let num: *mut AnyObject = unsafe { msg_send![arr, objectAtIndex: idx] };
+            if num.is_null() {
+                return Err(CoreMlError::PredictionFailed(format!(
+                    "MLMultiArray {label} entry {idx} is null"
+                )));
+            }
+            // SAFETY: `num` is a valid non-null NSNumber.
+            let v: isize = unsafe { msg_send![num, integerValue] };
+            if v < 0 {
+                return Err(CoreMlError::PredictionFailed(format!(
+                    "negative MLMultiArray {label} entry"
+                )));
+            }
+            values.push(v as usize);
+        }
+        Ok(values)
+    }
+
     fn read_strides(ma: *mut AnyObject, ndim: usize) -> Result<Vec<usize>, CoreMlError> {
         // SAFETY: `ma` is a valid MLMultiArray; `strides` returns an NSArray<NSNumber*>.
         let strides_arr: *mut AnyObject = unsafe { msg_send![ma, strides] };
-        if strides_arr.is_null() {
-            return Err(CoreMlError::PredictionFailed(
-                "MLMultiArray strides is null".to_string(),
-            ));
-        }
-        // SAFETY: `strides_arr` is a valid NSArray.
-        let len: usize = unsafe { msg_send![strides_arr, count] };
-        if len != ndim {
-            return Err(CoreMlError::PredictionFailed(format!(
-                "MLMultiArray strides rank mismatch: expected {ndim}, got {len}"
-            )));
-        }
-        let mut strides = Vec::with_capacity(ndim);
-        for idx in 0..ndim {
-            // SAFETY: `idx < len` was checked above.
-            let num: *mut AnyObject = unsafe { msg_send![strides_arr, objectAtIndex: idx] };
-            // SAFETY: `num` is a valid NSNumber.
-            let s: isize = unsafe { msg_send![num, integerValue] };
-            if s < 0 {
-                return Err(CoreMlError::PredictionFailed(
-                    "negative MLMultiArray stride".to_string(),
-                ));
-            }
-            strides.push(s as usize);
-        }
-        Ok(strides)
+        read_usize_nsarray(strides_arr, "strides", ndim)
+    }
+
+    fn read_shape(ma: *mut AnyObject, ndim: usize) -> Result<Vec<usize>, CoreMlError> {
+        // SAFETY: `ma` is a valid MLMultiArray; `shape` returns an NSArray<NSNumber*>.
+        let shape_arr: *mut AnyObject = unsafe { msg_send![ma, shape] };
+        read_usize_nsarray(shape_arr, "shape", ndim)
     }
 
     fn is_compact_row_major(shape: &[usize], strides: &[usize]) -> bool {
@@ -64,25 +83,24 @@ mod ffi_impl {
         true
     }
 
-    fn strided_offset(indices: &[usize], strides: &[usize]) -> usize {
-        indices
-            .iter()
-            .zip(strides.iter())
-            .fold(0_usize, |acc, (&i, &s)| acc + i * s)
-    }
-
-    fn copy_to_strided_f32(dst: *mut f32, src: &[f32], shape: &[usize], strides: &[usize]) {
+    fn copy_to_strided_f32(
+        dst: *mut f32,
+        src: &[f32],
+        shape: &[usize],
+        strides: &[usize],
+    ) -> Result<(), CoreMlError> {
+        super::validate_strided_bounds(shape, strides, src.len())?;
         if is_compact_row_major(shape, strides) {
             // SAFETY: `src.len()` matches compact `shape` and `dst` is valid for `src.len()` elements.
             unsafe {
                 std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
             }
-            return;
+            return Ok(());
         }
         let mut idx = vec![0_usize; shape.len()];
         for &val in src {
-            let off = strided_offset(&idx, strides);
-            // SAFETY: `off` is within the strided MLMultiArray allocation.
+            let off = super::strided_offset(&idx, strides)?;
+            // SAFETY: `off` was bounds-checked by `validate_strided_bounds` and `strided_offset`.
             unsafe {
                 *dst.add(off) = val;
             }
@@ -94,6 +112,7 @@ mod ffi_impl {
                 idx[d] = 0;
             }
         }
+        Ok(())
     }
 
     fn copy_from_strided(
@@ -102,7 +121,9 @@ mod ffi_impl {
         shape: &[usize],
         strides: &[usize],
         out: &mut [f32],
+        buf_len: usize,
     ) -> Result<(), CoreMlError> {
+        super::validate_strided_bounds(shape, strides, buf_len)?;
         let compact = is_compact_row_major(shape, strides);
         match dtype {
             ML_MULTI_ARRAY_FLOAT32 => {
@@ -115,8 +136,8 @@ mod ffi_impl {
                 } else {
                     let mut idx = vec![0_usize; shape.len()];
                     for dst in out.iter_mut() {
-                        let off = strided_offset(&idx, strides);
-                        // SAFETY: `off` is within the strided MLMultiArray allocation.
+                        let off = super::strided_offset(&idx, strides)?;
+                        // SAFETY: `off` was bounds-checked by `validate_strided_bounds`.
                         *dst = unsafe { *ptr.add(off) };
                         for d in (0..shape.len()).rev() {
                             idx[d] += 1;
@@ -139,8 +160,8 @@ mod ffi_impl {
                 } else {
                     let mut idx = vec![0_usize; shape.len()];
                     for dst in out.iter_mut() {
-                        let off = strided_offset(&idx, strides);
-                        // SAFETY: `off` is within the strided MLMultiArray allocation.
+                        let off = super::strided_offset(&idx, strides)?;
+                        // SAFETY: `off` was bounds-checked by `validate_strided_bounds`.
                         let bits = unsafe { *ptr.add(off) };
                         *dst = f16_bits_to_f32(bits);
                         for d in (0..shape.len()).rev() {
@@ -375,14 +396,32 @@ mod ffi_impl {
             // SAFETY: `NSMutableArray` `alloc`/`init`/`autorelease` is valid in Foundation.
             let shape_arr: *mut AnyObject = unsafe {
                 let obj: *mut AnyObject = msg_send![arr_cls, alloc];
-                let obj: *mut AnyObject = msg_send![obj, init];
-                msg_send![obj, autorelease]
+                let obj: *mut AnyObject = if obj.is_null() {
+                    obj
+                } else {
+                    msg_send![obj, init]
+                };
+                if obj.is_null() {
+                    obj
+                } else {
+                    msg_send![obj, autorelease]
+                }
             };
+            if shape_arr.is_null() {
+                return Err(CoreMlError::PredictionFailed(
+                    "NSMutableArray alloc/init returned null".to_string(),
+                ));
+            }
             for &dim in shape {
                 // SAFETY: `NSNumber numberWithUnsignedLongLong:` returns an autoreleased NSNumber.
                 let num: *mut AnyObject =
                     unsafe { msg_send![num_cls, numberWithUnsignedLongLong: dim as u64] };
-                // SAFETY: `shape_arr` and `num` are valid Objective-C objects.
+                if num.is_null() {
+                    return Err(CoreMlError::PredictionFailed(
+                        "NSNumber creation returned null".to_string(),
+                    ));
+                }
+                // SAFETY: `shape_arr` and `num` are valid non-null Objective-C objects.
                 unsafe {
                     let _: () = msg_send![shape_arr, addObject: num];
                 }
@@ -418,13 +457,18 @@ mod ffi_impl {
                 ));
             }
             let in_strides = read_strides(ma, shape.len())?;
-            copy_to_strided_f32(data_ptr, input_data, shape, &in_strides);
+            copy_to_strided_f32(data_ptr, input_data, shape, &in_strides)?;
 
             let in_ns = nsstring(req.input_name)?;
             let dict_cls = get_class(c"NSDictionary")?;
             // SAFETY: `dictionaryWithObject:forKey:` creates an autoreleased dictionary.
             let dict: *mut AnyObject =
                 unsafe { msg_send![dict_cls, dictionaryWithObject: ma, forKey: in_ns] };
+            if dict.is_null() {
+                return Err(CoreMlError::PredictionFailed(
+                    "NSDictionary creation returned null".to_string(),
+                ));
+            }
             let fp_cls = get_class(c"MLDictionaryFeatureProvider")?;
             let mut err_fp: *mut AnyObject = std::ptr::null_mut();
             // SAFETY: `initWithDictionary:error:` constructs an autoreleased feature provider.
@@ -485,9 +529,23 @@ mod ffi_impl {
                     "output MLMultiArray count mismatch: expected {expected_out_len}, got {count_usize}"
                 )));
             }
+            let actual_out_shape = read_shape(out_ma, out_shape.len())?;
+            if actual_out_shape != out_shape {
+                return Err(CoreMlError::InvalidTensorShape {
+                    expected: out_shape.to_vec(),
+                    actual: actual_out_shape,
+                });
+            }
             let out_strides = read_strides(out_ma, out_shape.len())?;
             let mut out = vec![0.0_f32; count_usize];
-            copy_from_strided(out_ptr_raw, dtype, out_shape, &out_strides, &mut out)?;
+            copy_from_strided(
+                out_ptr_raw,
+                dtype,
+                out_shape,
+                &out_strides,
+                &mut out,
+                count_usize,
+            )?;
             Ok(out)
         })
     }
@@ -544,3 +602,80 @@ mod ffi_impl {
 pub(crate) use ffi_impl::{
     predict_f32_tensor, predict_f32_tensor_shaped, verify_model_loadable, TensorPredictRequest,
 };
+
+/// Computes a flat element offset from per-dimension indices and strides with overflow checks.
+pub(crate) fn strided_offset(
+    indices: &[usize],
+    strides: &[usize],
+) -> Result<usize, crate::descriptor::CoreMlError> {
+    if indices.len() != strides.len() {
+        return Err(crate::descriptor::CoreMlError::PredictionFailed(
+            "indices/strides length mismatch".to_string(),
+        ));
+    }
+    let mut offset = 0_usize;
+    for (&idx, &stride) in indices.iter().zip(strides.iter()) {
+        let term = idx.checked_mul(stride).ok_or_else(|| {
+            crate::descriptor::CoreMlError::PredictionFailed(
+                "stride multiplication overflow".to_string(),
+            )
+        })?;
+        offset = offset.checked_add(term).ok_or_else(|| {
+            crate::descriptor::CoreMlError::PredictionFailed("offset addition overflow".to_string())
+        })?;
+    }
+    Ok(offset)
+}
+
+/// Validates that the maximum addressable strided offset fits within `buf_len`.
+pub(crate) fn validate_strided_bounds(
+    shape: &[usize],
+    strides: &[usize],
+    buf_len: usize,
+) -> Result<(), crate::descriptor::CoreMlError> {
+    if shape.len() != strides.len() {
+        return Err(crate::descriptor::CoreMlError::PredictionFailed(
+            "shape/strides length mismatch".to_string(),
+        ));
+    }
+    let mut max_offset = 0_usize;
+    for (&dim, &stride) in shape.iter().zip(strides.iter()) {
+        if dim == 0 {
+            continue;
+        }
+        let term = (dim - 1).checked_mul(stride).ok_or_else(|| {
+            crate::descriptor::CoreMlError::PredictionFailed(
+                "stride multiplication overflow".to_string(),
+            )
+        })?;
+        max_offset = max_offset.checked_add(term).ok_or_else(|| {
+            crate::descriptor::CoreMlError::PredictionFailed("offset addition overflow".to_string())
+        })?;
+    }
+    if buf_len > 0 && max_offset >= buf_len {
+        return Err(crate::descriptor::CoreMlError::PredictionFailed(format!(
+            "strided offset {max_offset} exceeds buffer length {buf_len}"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{strided_offset, validate_strided_bounds};
+
+    #[test]
+    fn strided_offset_rejects_overflow() {
+        assert!(strided_offset(&[usize::MAX, 1], &[usize::MAX, 1]).is_err());
+    }
+
+    #[test]
+    fn validate_rejects_strides_exceeding_buf() {
+        assert!(validate_strided_bounds(&[4, 4], &[16, 1], 16).is_err());
+    }
+
+    #[test]
+    fn validate_accepts_valid_padded_strides() {
+        assert!(validate_strided_bounds(&[4, 4], &[8, 1], 32).is_ok());
+    }
+}
