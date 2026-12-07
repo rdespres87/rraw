@@ -15,6 +15,7 @@ pub mod grid;
 pub mod histogram;
 pub mod history;
 pub mod inspector;
+pub mod models_modal;
 pub mod presets;
 pub mod sections;
 pub mod selective_paste;

@@ -279,14 +279,6 @@ pub(super) fn render_ai_semantic_masks_section(
 
     ui.separator();
     ui.label(egui::RichText::new(t(Key::InspectorAiMasksTitle)).strong());
-    let caps = rraw_coreml::CoreMlHardwareCapabilities::detect();
-    if caps.has_ane {
-        ui.label(
-            egui::RichText::new(t(Key::MaskAiHardwareAne))
-                .small()
-                .color(Color32::from_rgb(90, 220, 140)),
-        );
-    }
     ui.label(
         egui::RichText::new(t(Key::InspectorAiMasksSubtitle))
             .small()

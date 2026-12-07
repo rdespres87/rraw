@@ -52,6 +52,10 @@ impl RrawApp {
             self.export
                 .close_dialog(crate::controllers::export::ActiveModalDialog::About);
             true
+        } else if self.export.show_models_dialog {
+            self.export
+                .close_dialog(crate::controllers::export::ActiveModalDialog::Models);
+            true
         } else if self.export.show_shortcuts_dialog {
             self.export
                 .close_dialog(crate::controllers::export::ActiveModalDialog::Shortcuts);

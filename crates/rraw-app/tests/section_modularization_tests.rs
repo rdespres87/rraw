@@ -168,6 +168,8 @@ fn test_masks_section_least_privilege() {
         let mut show_lasso_overlay = None;
         let mut active_lasso_idx = None;
         let mut active_parametric_picker = None;
+        let mut guide_open = true;
+        let mut layout_changed = false;
 
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
@@ -181,6 +183,8 @@ fn test_masks_section_least_privilege() {
             show_lasso_mask_overlay: &mut show_lasso_overlay,
             active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
+            masks_ai_guide_open: &mut guide_open,
+            layout_changed: &mut layout_changed,
             language: Language::Fr,
         };
         let out = masks::render(ui, &mut mask_ctx);
@@ -245,6 +249,8 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
         let mut lasso_masks = Vec::new();
         let mut show_lasso_overlay = None;
         let mut active_lasso_idx = None;
+        let mut guide_open = true;
+        let mut layout_changed = false;
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
             show_local_mask_overlay: &mut show_local_overlay,
@@ -257,6 +263,8 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
             show_lasso_mask_overlay: &mut show_lasso_overlay,
             active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
+            masks_ai_guide_open: &mut guide_open,
+            layout_changed: &mut layout_changed,
             language: Language::En,
         };
         masks::render(ui, &mut mask_ctx);
@@ -272,6 +280,8 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
         let mut lasso_masks = Vec::new();
         let mut show_lasso_overlay = None;
         let mut active_lasso_idx = None;
+        let mut guide_open = true;
+        let mut layout_changed = false;
         let mut mask_ctx = masks::MaskUiContext {
             local_masks: &mut local_masks,
             show_local_mask_overlay: &mut show_local_overlay,
@@ -284,6 +294,8 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
             show_lasso_mask_overlay: &mut show_lasso_overlay,
             active_lasso_mask_idx: &mut active_lasso_idx,
             active_parametric_picker: &mut active_parametric_picker,
+            masks_ai_guide_open: &mut guide_open,
+            layout_changed: &mut layout_changed,
             language: Language::Fr,
         };
         masks::render(ui, &mut mask_ctx);

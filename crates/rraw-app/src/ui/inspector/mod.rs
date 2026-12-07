@@ -240,10 +240,12 @@ impl RrawApp {
                 );
                 state.set_open(persisted_open);
                 let is_section_open = state.is_open();
-                if section == DarkroomSection::AiSemanticMasks && !is_section_open {
+                if matches!(section, DarkroomSection::LocalMasks) && !is_section_open {
                     self.session.grading.masks.active_brush_mask_idx = None;
-                    self.session.grading.masks.active_lasso_mask_idx = None;
                     self.session.grading.masks.active_parametric_picker = None;
+                }
+                if matches!(section, DarkroomSection::AiSemanticMasks) && !is_section_open {
+                    self.session.grading.masks.active_lasso_mask_idx = None;
                 }
 
                 state
@@ -277,10 +279,17 @@ impl RrawApp {
                                     DarkroomSection::Spots => {
                                         self.session.grading.masks.spot_tool_active = false;
                                     }
-                                    DarkroomSection::AiSemanticMasks => {
+                                    DarkroomSection::LocalMasks => {
                                         self.session.grading.masks.active_brush_mask_idx = None;
-                                        self.session.grading.masks.active_lasso_mask_idx = None;
                                         self.session.grading.masks.active_parametric_picker = None;
+                                        self.session.grading.masks.show_local_mask_overlay = None;
+                                    }
+                                    DarkroomSection::AiSemanticMasks => {
+                                        self.session.grading.masks.active_lasso_mask_idx = None;
+                                        self.session.grading.masks.show_semantic_mask_overlay =
+                                            None;
+                                        self.session.grading.masks.show_person_mask_overlay = None;
+                                        self.session.grading.masks.show_lasso_mask_overlay = None;
                                     }
                                     _ => {}
                                 }

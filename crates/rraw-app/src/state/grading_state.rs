@@ -87,6 +87,8 @@ pub struct SectionToggles {
     #[serde(default = "default_true_bool")]
     pub spots: bool,
     #[serde(default = "default_true_bool")]
+    pub local_masks: bool,
+    #[serde(default = "default_true_bool")]
     pub masks: bool,
 }
 
@@ -101,6 +103,7 @@ impl Default for SectionToggles {
             optics: true,
             effects: true,
             spots: true,
+            local_masks: true,
             masks: true,
         }
     }
@@ -119,6 +122,7 @@ impl SectionToggles {
             optics: false,
             effects: false,
             spots: false,
+            local_masks: false,
             masks: false,
         }
     }
@@ -186,6 +190,7 @@ impl DarkroomGradingState {
             DarkroomSection::OpticalCorrections => self.section_toggles.optics,
             DarkroomSection::Effects => self.section_toggles.effects,
             DarkroomSection::Spots => self.section_toggles.spots,
+            DarkroomSection::LocalMasks => self.section_toggles.local_masks,
             DarkroomSection::AiSemanticMasks => self.section_toggles.masks,
             DarkroomSection::Timelapse | DarkroomSection::LegacyOther => true,
         }
@@ -206,6 +211,7 @@ impl DarkroomGradingState {
             DarkroomSection::OpticalCorrections => self.section_toggles.optics = enabled,
             DarkroomSection::Effects => self.section_toggles.effects = enabled,
             DarkroomSection::Spots => self.section_toggles.spots = enabled,
+            DarkroomSection::LocalMasks => self.section_toggles.local_masks = enabled,
             DarkroomSection::AiSemanticMasks => self.section_toggles.masks = enabled,
             DarkroomSection::Timelapse | DarkroomSection::LegacyOther => {}
         }
@@ -253,8 +259,10 @@ impl DarkroomGradingState {
         if !self.section_toggles.spots {
             out.masks.spots.clear();
         }
-        if !self.section_toggles.masks {
+        if !self.section_toggles.local_masks {
             out.masks.local_masks.clear();
+        }
+        if !self.section_toggles.masks {
             out.masks.semantic_masks.clear();
             out.masks.person_masks.clear();
             out.masks.lasso_masks.clear();
@@ -599,6 +607,7 @@ impl GradingRecipeClipboard {
         if mask.masks {
             grading.masks = self.snapshot.masks.clone();
             grading.section_toggles.spots = self.snapshot.section_toggles.spots;
+            grading.section_toggles.local_masks = self.snapshot.section_toggles.local_masks;
             grading.section_toggles.masks = self.snapshot.section_toggles.masks;
         }
     }

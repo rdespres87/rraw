@@ -12,6 +12,8 @@ pub enum ActiveModalDialog {
     Shortcuts,
     /// Application "About" version modal.
     About,
+    /// CoreML / Apple Neural Engine AI models status & folder manager modal.
+    Models,
 }
 
 /// Timelapse-specific sequence export parameters (frame rate, temporal deflicker, Holy Grail ramping).
@@ -265,6 +267,8 @@ pub struct ExportBatchController {
     pub show_shortcuts_dialog: bool,
     /// Whether the "About" version dialog is open.
     pub show_about_dialog: bool,
+    /// Whether the AI Models manager dialog is open.
+    pub show_models_dialog: bool,
     /// User-selected export format, destination, scaling, and timelapse settings.
     pub config: ExportBatchConfig,
     /// Asynchronous background export progress and completion status.
@@ -286,6 +290,7 @@ impl ExportBatchController {
             show_export_dialog: false,
             show_shortcuts_dialog: false,
             show_about_dialog: false,
+            show_models_dialog: false,
             config: ExportBatchConfig::default(),
             stats: ExportRuntimeStats::default(),
         }
@@ -297,6 +302,7 @@ impl ExportBatchController {
         self.show_export_dialog = dialog == ActiveModalDialog::Export;
         self.show_shortcuts_dialog = dialog == ActiveModalDialog::Shortcuts;
         self.show_about_dialog = dialog == ActiveModalDialog::About;
+        self.show_models_dialog = dialog == ActiveModalDialog::Models;
     }
 
     /// Toggles the requested modal dialog exclusively.
@@ -313,6 +319,8 @@ impl ExportBatchController {
     pub fn active_modal_dialog(&self) -> Option<ActiveModalDialog> {
         if self.show_about_dialog {
             Some(ActiveModalDialog::About)
+        } else if self.show_models_dialog {
+            Some(ActiveModalDialog::Models)
         } else if self.show_shortcuts_dialog {
             Some(ActiveModalDialog::Shortcuts)
         } else if self.show_export_dialog {
@@ -352,6 +360,7 @@ impl ExportBatchController {
             ActiveModalDialog::Export => self.show_export_dialog = false,
             ActiveModalDialog::Shortcuts => self.show_shortcuts_dialog = false,
             ActiveModalDialog::About => self.show_about_dialog = false,
+            ActiveModalDialog::Models => self.show_models_dialog = false,
         }
         self.active_dialog = self.active_modal_dialog();
     }
@@ -362,6 +371,7 @@ impl ExportBatchController {
         self.show_export_dialog = false;
         self.show_shortcuts_dialog = false;
         self.show_about_dialog = false;
+        self.show_models_dialog = false;
     }
 }
 

@@ -71,9 +71,9 @@ impl RrawApp {
             }
             DarkroomSection::Effects => self.session.grading.effects.is_active(),
             DarkroomSection::Spots => !self.session.grading.masks.spots.is_empty(),
+            DarkroomSection::LocalMasks => !self.session.grading.masks.local_masks.is_empty(),
             DarkroomSection::AiSemanticMasks => {
                 !self.session.grading.masks.semantic_masks.is_empty()
-                    || !self.session.grading.masks.local_masks.is_empty()
                     || !self.session.grading.masks.person_masks.is_empty()
                     || !self.session.grading.masks.lasso_masks.is_empty()
             }
@@ -84,7 +84,10 @@ impl RrawApp {
 
     /// Resets all parameters of a specific darkroom section back to standard defaults.
     pub fn reset_section(&mut self, section: DarkroomSection) {
-        if section != DarkroomSection::AiSemanticMasks {
+        if !matches!(
+            section,
+            DarkroomSection::LocalMasks | DarkroomSection::AiSemanticMasks
+        ) {
             self.session.grading.masks.active_brush_mask_idx = None;
             self.session.grading.masks.active_lasso_mask_idx = None;
         }
@@ -167,15 +170,17 @@ impl RrawApp {
                 self.session.grading.masks.active_spot_idx = None;
                 self.session.grading.masks.spot_tool_active = false;
             }
-            DarkroomSection::AiSemanticMasks => {
-                self.session.grading.masks.semantic_masks.clear();
+            DarkroomSection::LocalMasks => {
                 self.session.grading.masks.local_masks.clear();
-                self.session.grading.masks.person_masks.clear();
-                self.session.grading.masks.lasso_masks.clear();
                 self.session.grading.masks.active_brush_mask_idx = None;
-                self.session.grading.masks.active_lasso_mask_idx = None;
                 self.session.grading.masks.active_parametric_picker = None;
                 self.session.grading.masks.show_local_mask_overlay = None;
+            }
+            DarkroomSection::AiSemanticMasks => {
+                self.session.grading.masks.semantic_masks.clear();
+                self.session.grading.masks.person_masks.clear();
+                self.session.grading.masks.lasso_masks.clear();
+                self.session.grading.masks.active_lasso_mask_idx = None;
                 self.session.grading.masks.show_semantic_mask_overlay = None;
                 self.session.grading.masks.show_person_mask_overlay = None;
                 self.session.grading.masks.show_lasso_mask_overlay = None;
@@ -232,35 +237,57 @@ impl RrawApp {
                 };
                 sections::spots::render(ui, &mut spot_ctx)
             }),
-            DarkroomSection::AiSemanticMasks => self.with_canvas_tool_reconcile(|app| {
-                let mut mask_ctx = sections::masks::MaskUiContext {
-                    local_masks: &mut app.session.grading.masks.local_masks,
-                    show_local_mask_overlay: &mut app.session.grading.masks.show_local_mask_overlay,
-                    active_brush_mask_idx: &mut app.session.grading.masks.active_brush_mask_idx,
-                    semantic_masks: &mut app.session.grading.masks.semantic_masks,
-                    show_semantic_mask_overlay: &mut app
-                        .session
-                        .grading
-                        .masks
-                        .show_semantic_mask_overlay,
-                    person_masks: &mut app.session.grading.masks.person_masks,
-                    show_person_mask_overlay: &mut app
-                        .session
-                        .grading
-                        .masks
-                        .show_person_mask_overlay,
-                    lasso_masks: &mut app.session.grading.masks.lasso_masks,
-                    show_lasso_mask_overlay: &mut app.session.grading.masks.show_lasso_mask_overlay,
-                    active_lasso_mask_idx: &mut app.session.grading.masks.active_lasso_mask_idx,
-                    active_parametric_picker: &mut app
-                        .session
-                        .grading
-                        .masks
-                        .active_parametric_picker,
-                    language: cur_lang,
-                };
-                sections::masks::render(ui, &mut mask_ctx)
-            }),
+            DarkroomSection::LocalMasks | DarkroomSection::AiSemanticMasks => {
+                let mut layout_changed = false;
+                let is_local = section == DarkroomSection::LocalMasks;
+                let out = self.with_canvas_tool_reconcile(|app| {
+                    let mut mask_ctx = sections::masks::MaskUiContext {
+                        local_masks: &mut app.session.grading.masks.local_masks,
+                        show_local_mask_overlay: &mut app
+                            .session
+                            .grading
+                            .masks
+                            .show_local_mask_overlay,
+                        active_brush_mask_idx: &mut app.session.grading.masks.active_brush_mask_idx,
+                        semantic_masks: &mut app.session.grading.masks.semantic_masks,
+                        show_semantic_mask_overlay: &mut app
+                            .session
+                            .grading
+                            .masks
+                            .show_semantic_mask_overlay,
+                        person_masks: &mut app.session.grading.masks.person_masks,
+                        show_person_mask_overlay: &mut app
+                            .session
+                            .grading
+                            .masks
+                            .show_person_mask_overlay,
+                        lasso_masks: &mut app.session.grading.masks.lasso_masks,
+                        show_lasso_mask_overlay: &mut app
+                            .session
+                            .grading
+                            .masks
+                            .show_lasso_mask_overlay,
+                        active_lasso_mask_idx: &mut app.session.grading.masks.active_lasso_mask_idx,
+                        active_parametric_picker: &mut app
+                            .session
+                            .grading
+                            .masks
+                            .active_parametric_picker,
+                        masks_ai_guide_open: &mut app.layout_config.inspector.masks_ai_guide_open,
+                        layout_changed: &mut layout_changed,
+                        language: cur_lang,
+                    };
+                    if is_local {
+                        sections::masks::render_local_masks(ui, &mut mask_ctx)
+                    } else {
+                        sections::masks::render_ai_masks(ui, &mut mask_ctx)
+                    }
+                });
+                if layout_changed {
+                    self.layout_config.save();
+                }
+                out
+            }
             DarkroomSection::SoftProofing => sections::soft_proofing::render(
                 ui,
                 &mut self.session.grading.soft_proof,
@@ -429,8 +456,14 @@ impl RrawApp {
         } else if out.save_sidecar {
             self.save_current_photo_sidecar();
         }
-        if section != DarkroomSection::AiSemanticMasks
-            && (out.needs_preview_update || grading_edited)
+        if out.open_models_modal {
+            self.export
+                .open_dialog(crate::controllers::export::ActiveModalDialog::Models);
+        }
+        if !matches!(
+            section,
+            DarkroomSection::LocalMasks | DarkroomSection::AiSemanticMasks
+        ) && (out.needs_preview_update || grading_edited)
         {
             self.session.grading.masks.active_brush_mask_idx = None;
             self.session.grading.masks.active_lasso_mask_idx = None;

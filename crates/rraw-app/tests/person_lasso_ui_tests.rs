@@ -76,6 +76,8 @@ fn test_headless_egui_person_lasso_panel_360px() {
     let mut active_lasso = None;
     let mut picker = None;
 
+    let mut guide_open = true;
+    let mut layout_changed = false;
     for lang in [Language::En, Language::Fr] {
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             ui.set_max_width(360.0);
@@ -91,6 +93,8 @@ fn test_headless_egui_person_lasso_panel_360px() {
                 show_lasso_mask_overlay: &mut show_lasso,
                 active_lasso_mask_idx: &mut active_lasso,
                 active_parametric_picker: &mut picker,
+                masks_ai_guide_open: &mut guide_open,
+                layout_changed: &mut layout_changed,
                 language: lang,
             };
             let res = masks::render(ui, &mut mask_ctx);

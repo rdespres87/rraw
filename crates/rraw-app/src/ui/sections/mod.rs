@@ -25,6 +25,8 @@ pub struct SectionOutput {
     pub needs_preview_update: bool,
     /// Indicates whether the photo sidecar should be saved immediately.
     pub save_sidecar: bool,
+    /// Requests opening the centralized AI Models manager modal.
+    pub open_models_modal: bool,
 }
 
 impl SectionOutput {
@@ -34,6 +36,7 @@ impl SectionOutput {
             mark_custom_preset: false,
             needs_preview_update: false,
             save_sidecar: false,
+            open_models_modal: false,
         }
     }
 
@@ -43,6 +46,7 @@ impl SectionOutput {
             mark_custom_preset: true,
             needs_preview_update: true,
             save_sidecar: false,
+            open_models_modal: false,
         }
     }
 
@@ -52,6 +56,7 @@ impl SectionOutput {
             mark_custom_preset: false,
             needs_preview_update: true,
             save_sidecar: false,
+            open_models_modal: false,
         }
     }
 }

@@ -364,6 +364,7 @@ pub enum OpticalCorrectionTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DarkroomSection {
     ExposureTone,
+    LocalMasks,
     AiSemanticMasks,
     ToneCurves,
     WhiteBalanceColor,
@@ -382,7 +383,7 @@ pub enum DarkroomSection {
 }
 
 impl DarkroomSection {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::ExposureTone,
         Self::ToneCurves,
         Self::WhiteBalanceColor,
@@ -395,6 +396,7 @@ impl DarkroomSection {
         Self::OpticalCorrections,
         Self::Effects,
         Self::Spots,
+        Self::LocalMasks,
         Self::AiSemanticMasks,
         Self::Timelapse,
     ];
@@ -414,7 +416,7 @@ impl DarkroomSection {
             Self::Crop | Self::Straighten | Self::Geometry | Self::OpticalCorrections => {
                 ToolFamily::Geometry
             }
-            Self::AiSemanticMasks | Self::Spots => ToolFamily::LocalMasks,
+            Self::LocalMasks | Self::AiSemanticMasks | Self::Spots => ToolFamily::LocalMasks,
             Self::Timelapse => ToolFamily::Timelapse,
             Self::LegacyOther => ToolFamily::All,
         }
@@ -424,6 +426,7 @@ impl DarkroomSection {
     pub fn title_lang(self, lang: Language) -> &'static str {
         match self {
             Self::ExposureTone => Key::SectionExposureTone.translate(lang),
+            Self::LocalMasks => Key::SectionLocalMasks.translate(lang),
             Self::AiSemanticMasks => Key::SectionAiSemanticMasks.translate(lang),
             Self::ToneCurves => Key::SectionToneCurves.translate(lang),
             Self::WhiteBalanceColor => Key::SectionWhiteBalanceColor.translate(lang),

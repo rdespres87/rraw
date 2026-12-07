@@ -542,6 +542,7 @@ impl eframe::App for RrawApp {
 
         // 9. Render "About" version dialog if active
         self.render_about_dialog(ui.ctx());
+        self.render_models_dialog(ui.ctx());
 
         // 9b. Render selective recipe paste dialog if active
         self.render_selective_paste_dialog(ui.ctx());

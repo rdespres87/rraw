@@ -101,27 +101,20 @@ pub fn render(
                             .color(egui::Color32::from_rgb(130, 180, 240)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (btn_key, tip_key) = if models_loaded {
-                            (
-                                Key::DetailAneOpenModelsFolder,
-                                Key::DetailAneOpenModelsFolderTooltip,
-                            )
-                        } else {
-                            (
-                                Key::DetailAneInstallModels,
-                                Key::DetailAneInstallModelsTooltip,
-                            )
-                        };
-                        if ui
-                            .small_button(t(btn_key))
-                            .on_hover_text(t(tip_key))
+                        if models_loaded {
+                            if ui
+                                .small_button(t(Key::AiModelsBadgeButton))
+                                .on_hover_text(t(Key::AiModelsBadgeTooltip))
+                                .clicked()
+                            {
+                                out.open_models_modal = true;
+                            }
+                        } else if ui
+                            .small_button(t(Key::DetailAneInstallModels))
+                            .on_hover_text(t(Key::DetailAneInstallModelsTooltip))
                             .clicked()
                         {
-                            if models_loaded {
-                                open_models_folder();
-                            } else {
-                                install_models_background(ui.ctx().clone());
-                            }
+                            install_models_background(ui.ctx().clone());
                         }
                     });
                 });
@@ -360,8 +353,13 @@ fn render_ane_sharpen_card(
                                 .to_string(),
                         ),
                     };
-                    ui.label(egui::RichText::new(t(key)).color(color).small())
-                        .on_hover_text(hover);
+                    if ui
+                        .small_button(egui::RichText::new(t(key)).color(color).small())
+                        .on_hover_text(hover)
+                        .clicked()
+                    {
+                        out.open_models_modal = true;
+                    }
                 });
             });
 
@@ -448,17 +446,6 @@ fn render_demosaic_card(
                 }
             });
         });
-}
-
-fn open_models_folder() {
-    let Some(dest) = rraw_coreml::default_user_models_dir() else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(&dest);
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(&dest).spawn();
-    }
 }
 
 fn install_models_background(ctx: egui::Context) {

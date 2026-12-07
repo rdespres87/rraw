@@ -25,6 +25,7 @@ impl RrawApp {
             && (self.export.show_shortcuts_dialog
                 || self.export.show_export_dialog
                 || self.export.show_about_dialog
+                || self.export.show_models_dialog
                 || self.library.selection.show_selective_paste_dialog
                 || !wants_keyboard)
         {

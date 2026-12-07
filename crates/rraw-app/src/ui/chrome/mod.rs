@@ -49,6 +49,19 @@ impl RrawApp {
                                 .open_dialog(crate::controllers::export::ActiveModalDialog::About);
                         }
                         ui.label(egui::RichText::new("·").weak());
+                        if ui
+                            .small_button(
+                                egui::RichText::new(self.t(Key::AiModelsBadgeButton))
+                                    .small()
+                                    .color(Color32::from_rgb(130, 195, 245)),
+                            )
+                            .on_hover_text(self.t(Key::AiModelsBadgeTooltip))
+                            .clicked()
+                        {
+                            self.export
+                                .toggle_dialog(crate::controllers::export::ActiveModalDialog::Models);
+                        }
+                        ui.label(egui::RichText::new("·").weak());
                         let (backend_label, backend_color) = match self.active_preview_backend {
                             crate::preview::PreviewBackendKind::GpuWgpu => {
                                 ("⚡ GPU", Color32::from_rgb(120, 230, 165))
