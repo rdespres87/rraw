@@ -1,3 +1,4 @@
+use crate::lcp::LcpProfile;
 use crate::lensfun::LensfunDatabase;
 use crate::model::{DistortionPoly, LateralTca, OpticalCorrectionModel, RadialVignette};
 use crate::OpticalResolutionTier;
@@ -27,6 +28,17 @@ impl OpticalResolver {
         metadata: &PhotoMetadata,
         tier: OpticalResolutionTier,
     ) -> OpticalCorrectionModel {
+        self.resolve_model_with_lcp(metadata, tier, None)
+    }
+
+    /// Resolves an optical correction model, using `lcp_profile` for `Tier3LocalAdobeLcp`.
+    #[must_use]
+    pub fn resolve_model_with_lcp(
+        &self,
+        metadata: &PhotoMetadata,
+        tier: OpticalResolutionTier,
+        lcp_profile: Option<&LcpProfile>,
+    ) -> OpticalCorrectionModel {
         match tier {
             OpticalResolutionTier::Tier1EmbeddedRawOpcodes => {
                 if let Some(dng_warp) = &metadata.dng_warp_rectilinear {
@@ -41,11 +53,9 @@ impl OpticalResolver {
             OpticalResolutionTier::Tier2LensfunXml => {
                 LensfunDatabase::global().match_metadata(metadata).model
             }
-            OpticalResolutionTier::Tier3LocalAdobeLcp => OpticalCorrectionModel {
-                distortion: DistortionPoly::default(),
-                lateral_ca: LateralTca::default(),
-                vignette: RadialVignette::default(),
-            },
+            OpticalResolutionTier::Tier3LocalAdobeLcp => lcp_profile
+                .map(|lcp| lcp.interpolate_model(metadata.focal_length_mm))
+                .unwrap_or_default(),
             OpticalResolutionTier::Tier4ManualSliders => OpticalCorrectionModel::default(),
         }
     }

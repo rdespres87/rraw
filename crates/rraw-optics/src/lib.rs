@@ -4,6 +4,7 @@
 
 pub mod db;
 pub mod defringe;
+pub mod lcp;
 pub mod lensfun;
 pub mod lut;
 pub mod model;
@@ -12,6 +13,7 @@ pub mod rl;
 
 pub use db::{CalibratedFocalPoint, LensDatabase, LensProfile, MatchedLens};
 pub use defringe::{defringe_mask_rgb, defringe_rgb, DefringeConfig};
+pub use lcp::{LcpError, LcpLensEntry, LcpProfile};
 pub use lensfun::{
     LensfunDatabase, LensfunDistortion, LensfunError, LensfunLens, LensfunTca, LensfunVignetting,
 };
