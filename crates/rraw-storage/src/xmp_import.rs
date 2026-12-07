@@ -58,12 +58,18 @@ pub fn find_xmp_sidecar(raw_path: &Path) -> Option<PathBuf> {
 /// Reads and parses an adjacent `.xmp` sidecar if present and within anti-DoS bounds.
 #[must_use]
 pub fn read_xmp_sidecar(raw_path: &Path) -> Option<XmpMetadata> {
+    use std::io::Read as _;
+
     let sidecar = find_xmp_sidecar(raw_path)?;
-    let metadata = fs::metadata(&sidecar).ok()?;
-    if metadata.len() > MAX_XMP_BYTES as u64 {
+    let file = fs::File::open(&sidecar).ok()?;
+    let mut buf = Vec::new();
+    file.take(MAX_XMP_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() > MAX_XMP_BYTES {
         return None;
     }
-    let content = fs::read_to_string(&sidecar).ok()?;
+    let content = String::from_utf8(buf).ok()?;
     parse_xmp_str(&content).ok()
 }
 

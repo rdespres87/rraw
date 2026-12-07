@@ -306,17 +306,20 @@ impl DcpProfile {
         Ok(profile)
     }
 
-    /// Loads and parses a binary `.dcp` file from disk, checking file size first.
+    /// Loads and parses a binary `.dcp` file from disk using bounded TOCTOU-safe reading.
     pub fn from_file(path: &Path) -> Result<Self, DcpError> {
-        let meta = fs::metadata(path)?;
-        let size = usize::try_from(meta.len()).unwrap_or(usize::MAX);
-        if size > MAX_DCP_BYTES {
+        use std::io::Read as _;
+
+        let file = fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_DCP_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_DCP_BYTES {
             return Err(DcpError::FileTooLarge {
-                size,
+                size: bytes.len(),
                 max: MAX_DCP_BYTES,
             });
         }
-        let bytes = fs::read(path)?;
         Self::from_bytes(&bytes)
     }
 

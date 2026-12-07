@@ -334,17 +334,21 @@ impl LcpProfile {
         })
     }
 
-    /// Loads and parses an Adobe `.lcp` file from disk, checking file size first.
+    /// Loads and parses an Adobe `.lcp` file from disk using bounded TOCTOU-safe reading.
     pub fn from_file(path: &Path) -> Result<Self, LcpError> {
-        let meta = fs::metadata(path)?;
-        let size = usize::try_from(meta.len()).unwrap_or(usize::MAX);
-        if size > MAX_LCP_BYTES {
+        use std::io::Read as _;
+
+        let file = fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        file.take(MAX_LCP_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_LCP_BYTES {
             return Err(LcpError::FileTooLarge {
-                size,
+                size: bytes.len(),
                 max: MAX_LCP_BYTES,
             });
         }
-        let xml = fs::read_to_string(path)?;
+        let xml = String::from_utf8(bytes).map_err(|e| LcpError::Xml(e.to_string()))?;
         Self::from_xml_str(&xml)
     }
 
@@ -506,5 +510,36 @@ mod tests {
             LcpProfile::from_xml_str("<rdf:RDF />"),
             Err(LcpError::EmptyProfile)
         ));
+    }
+
+    #[test]
+    fn rejects_too_many_entries_and_oversized_file() -> Result<(), Box<dyn std::error::Error>> {
+        let mut xml = String::from("<rdf:RDF>");
+        for _ in 0..=MAX_LCP_ENTRIES {
+            xml.push_str("<rdf:li stCamera:FocalLength=\"35.0\" />");
+        }
+        xml.push_str("</rdf:RDF>");
+        assert!(matches!(
+            LcpProfile::from_xml_str(&xml),
+            Err(LcpError::TooManyEntries { .. })
+        ));
+
+        let dir = std::env::temp_dir().join("rraw_lcp_test_bounds");
+        fs::create_dir_all(&dir)?;
+        let big_path = dir.join("oversized.lcp");
+        let big = vec![b' '; MAX_LCP_BYTES + 1];
+        fs::write(&big_path, &big)?;
+        let err = LcpProfile::from_file(&big_path);
+        let _ = fs::remove_file(&big_path);
+        assert!(matches!(err, Err(LcpError::FileTooLarge { .. })));
+
+        let ok_path = dir.join("valid.lcp");
+        fs::write(&ok_path, SAMPLE_LCP_XML)?;
+        let loaded = LcpProfile::from_file(&ok_path)?;
+        let _ = fs::remove_file(&ok_path);
+        let _ = fs::remove_dir(&dir);
+        assert_eq!(loaded.entries.len(), 2);
+        assert_eq!(loaded.interpolate_model(None).distortion.k1, -0.08);
+        Ok(())
     }
 }

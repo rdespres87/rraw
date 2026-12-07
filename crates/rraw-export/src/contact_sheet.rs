@@ -362,6 +362,10 @@ pub fn write_contact_sheet_pdf(
         let mut writer = BufWriter::new(file);
         writer.write_all(&pdf_bytes)?;
         writer.flush()?;
+        writer
+            .into_inner()
+            .map_err(|e| ExportError::Io(e.into_error()))?
+            .sync_all()?;
         Ok(())
     })();
     if let Err(err) = write_res {
