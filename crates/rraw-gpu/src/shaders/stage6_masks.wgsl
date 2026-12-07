@@ -312,6 +312,9 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 weight = clamp(weight * pq, 0.0, 1.0);
             }
         }
+        if (mask.mask_type == 3u && mask.param_mode.w > 0.5) {
+            weight = clamp(1.0 - weight, 0.0, 1.0);
+        }
 
         let w_eff = clamp(weight * mask.opacity, 0.0, 1.0);
         let blend_op = u32(round(mask.param_mode.z));

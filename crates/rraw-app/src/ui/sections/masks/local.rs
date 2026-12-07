@@ -60,6 +60,22 @@ fn render_local_mask_creation_buttons(ui: &mut Ui, ctx: &mut MaskUiContext<'_>) 
             *ctx.active_brush_mask_idx = Some(new_idx);
             changed = true;
         }
+        if ui
+            .button(t(Key::InspectorParamAddRangeMask))
+            .on_hover_text(t(Key::InspectorAddRangeTooltip))
+            .clicked()
+        {
+            let count = ctx.local_masks.len() + 1;
+            ctx.local_masks.push(LocalMaskLayer::new_range(format!(
+                "{} {count}",
+                t(Key::MaskRangePrefix)
+            )));
+            let new_idx = ctx.local_masks.len() - 1;
+            *ctx.show_local_mask_overlay = Some(new_idx);
+            *ctx.active_brush_mask_idx = None;
+            *ctx.active_parametric_picker = Some(new_idx);
+            changed = true;
+        }
     });
 
     changed
@@ -238,6 +254,7 @@ fn render_local_mask_kind_controls(ui: &mut Ui, kind: &mut LocalMaskKind, lang: 
             changed |=
                 render_brush_mask_controls(ui, dabs, brush_radius, brush_flow, erase_mode, lang);
         }
+        LocalMaskKind::RangeMask => {}
     }
 
     changed
@@ -266,6 +283,7 @@ fn render_local_mask_card(
                     LocalMaskKind::LinearGradient { .. } => "📏",
                     LocalMaskKind::RadialGradient { .. } => "⭕",
                     LocalMaskKind::FreehandBrush { .. } => "🖌️",
+                    LocalMaskKind::RangeMask => "🎯",
                 };
                 if ui
                     .checkbox(

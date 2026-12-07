@@ -309,6 +309,8 @@ pub enum LocalMaskKind {
         brush_flow: f32,
         erase_mode: bool,
     },
+    /// Standalone ACEScg parametric range mask (Luminance, Chroma, Hue).
+    RangeMask,
 }
 
 /// Local adjustment mask layer (Linear Gradient, Radial Gradient, Freehand Brush).
@@ -406,6 +408,32 @@ impl LocalMaskLayer {
             saturation: 0.0,
             temperature_shift: 0.0,
             parametric: rraw_core::ParametricQualifier::default(),
+            blend_op: rraw_core::MaskBlendOp::Add,
+        }
+    }
+
+    /// Creates a new standalone ACEScg parametric range mask layer.
+    pub fn new_range(name: impl Into<String>) -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        Self {
+            id: format!("lmask_range_{ts}"),
+            name: name.into(),
+            kind: LocalMaskKind::RangeMask,
+            enabled: true,
+            invert: false,
+            feather: 0.5,
+            opacity: 1.0,
+            exposure_ev: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            temperature_shift: 0.0,
+            parametric: rraw_core::ParametricQualifier {
+                enabled: true,
+                ..Default::default()
+            },
             blend_op: rraw_core::MaskBlendOp::Add,
         }
     }
@@ -569,15 +597,31 @@ impl LocalMaskLayer {
                     acc
                 }
             }
+            LocalMaskKind::RangeMask => 1.0,
         };
 
-        let w = if self.invert {
+        let w = if self.invert && !matches!(self.kind, LocalMaskKind::RangeMask) {
             (1.0 - raw_w).clamp(0.0, 1.0)
         } else {
             raw_w.clamp(0.0, 1.0)
         };
 
         w * self.opacity.clamp(0.0, 1.0)
+    }
+
+    /// Evaluates the final `[0.0, 1.0]` mask weight combining spatial `base_w` with
+    /// the ACEScg parametric qualifier and `RangeMask` inversion.
+    #[inline]
+    #[must_use]
+    pub fn effective_weight(&self, base_w: f32, rgb_acescg: [f32; 3]) -> f32 {
+        let combined =
+            self.parametric
+                .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
+        if matches!(self.kind, LocalMaskKind::RangeMask) && self.invert {
+            (base_w - combined).clamp(0.0, 1.0)
+        } else {
+            combined
+        }
     }
 }
 

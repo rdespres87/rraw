@@ -96,7 +96,9 @@ pub fn gpu_fallback_reason(
         .all(|m| {
             matches!(
                 m.kind,
-                LocalMaskKind::LinearGradient { .. } | LocalMaskKind::RadialGradient { .. }
+                LocalMaskKind::LinearGradient { .. }
+                    | LocalMaskKind::RadialGradient { .. }
+                    | LocalMaskKind::RangeMask
             )
         });
     if !local_masks_compatible {

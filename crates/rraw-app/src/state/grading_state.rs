@@ -347,6 +347,24 @@ impl DarkroomGradingState {
                         });
                     }
                 }
+                LocalMaskKind::RangeMask => {
+                    masks.push(rraw_core::GeometricMask {
+                        id: mask.id.clone(),
+                        kind: rraw_core::MaskKind::ParametricColor {
+                            luminance: None,
+                            chroma: None,
+                            hue_deg: None,
+                        },
+                        exposure_offset_ev: mask.exposure_ev,
+                        temperature_shift: mask.temperature_shift,
+                        invert: mask.invert,
+                        feather: mask.feather.clamp(0.05, 1.0),
+                        opacity: mask.opacity,
+                        enabled: mask.enabled,
+                        parametric: mask.parametric.clone(),
+                        blend_op: mask.blend_op,
+                    });
+                }
             }
         }
         for layer in &self.masks.semantic_masks {

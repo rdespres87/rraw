@@ -160,6 +160,7 @@ The resulting artifacts in `target/dist/`:
 | `I` | Darkroom Viewport | Toggle on-canvas shooting parameters & rating HUD |
 | `F9` | Darkroom Viewport | Show / hide bottom filmstrip |
 | `O` | Darkroom Viewport | Toggle colored local mask overlay |
+| `Shift + R` | Darkroom Viewport | Create standalone ACEScg Range Mask & activate eyedropper |
 | `Cmd + O` | Global | Open RAW / TIFF photo file dialog |
 | `Cmd + Shift + O` | Global | Open photo folder dialog |
 | `Cmd + E` | Global | Open Export & Timelapse dialog |

@@ -203,3 +203,37 @@ fn test_boolean_mask_blend_ops_and_invert_composition() {
         "expected 0.4 EV after Intersect, got {ev_int}"
     );
 }
+
+#[test]
+fn range_mask_parametric_and_invert_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+    let mut layer = LocalMaskLayer::new_range("Range 1");
+    assert_eq!(layer.kind, rraw_app::mask_layers::LocalMaskKind::RangeMask);
+    assert!(layer.parametric.enabled);
+    layer.exposure_ev = 1.0;
+    layer.parametric.populate_from_acescg(0.5, 0.5, 0.5);
+
+    let base_w = layer.evaluate_weight(0.25, 0.75);
+    assert!((base_w - 1.0).abs() < 1e-5);
+
+    let w_match = layer.effective_weight(base_w, [0.5, 0.5, 0.5]);
+    assert!(w_match > 0.9, "expected high match weight, got {w_match}");
+
+    let w_miss = layer.effective_weight(base_w, [0.01, 0.01, 0.01]);
+    assert!(w_miss < 0.1, "expected low miss weight, got {w_miss}");
+
+    layer.invert = true;
+    let w_inv_match = layer.effective_weight(base_w, [0.5, 0.5, 0.5]);
+    assert!(
+        (w_inv_match - (1.0 - w_match)).abs() < 1e-5,
+        "expected inverted match weight"
+    );
+
+    let json = serde_json::to_string(&layer)?;
+    let decoded: LocalMaskLayer = serde_json::from_str(&json)?;
+    assert_eq!(
+        decoded.kind,
+        rraw_app::mask_layers::LocalMaskKind::RangeMask
+    );
+    assert!(decoded.invert);
+    Ok(())
+}

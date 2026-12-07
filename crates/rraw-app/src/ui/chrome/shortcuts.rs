@@ -353,6 +353,23 @@ impl RrawApp {
                 };
                 self.set_view_mode(next);
             }
+            if self.library.grid.view_mode == AppViewMode::Develop
+                && ui.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::R))
+            {
+                let pre_edit = self.session.grading.clone();
+                let count = self.session.grading.masks.local_masks.len() + 1;
+                let prefix = crate::i18n::Key::MaskRangePrefix
+                    .translate(self.layout_config.workspace.language);
+                self.session.grading.masks.local_masks.push(
+                    crate::state::LocalMaskLayer::new_range(format!("{prefix} {count}")),
+                );
+                let new_idx = self.session.grading.masks.local_masks.len() - 1;
+                self.session.grading.masks.show_local_mask_overlay = Some(new_idx);
+                self.session.grading.masks.active_brush_mask_idx = None;
+                self.session.grading.masks.active_parametric_picker = Some(new_idx);
+                self.session.notify_grading_edited(pre_edit, false);
+                ui.ctx().request_repaint();
+            }
             if self.library.grid.view_mode == AppViewMode::Compare {
                 if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                     self.compare.cycle_active_slot(-1);

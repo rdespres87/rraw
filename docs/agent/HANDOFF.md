@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for `RangeMask` & Next Roadmap Features (`v0.7.0`+)**:
-  - **Verified Baseline**: **843 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: Inspector UI reorganization (`exposure_tone.rs`: grouped Smart Lighting card with independent Shadow Lift / Highlight Compression toggles + double-click slider reset; `detail_denoise.rs`: moved `Micro-Detail`, `Texture`, `Clarity`, `Dehaze` into a dedicated **Presence & Micro-Contrast** card with `↺` reset and `en`/`fr`/`es` i18n).
-  - **Preceding**: 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`), chroma-first luma-preserving ANE blend (`242dfa4`).
+- **Ready for `Color Wheels` & `Tone Equalizer` (`Lot 7.4`, `v0.7.0`+)**:
+  - **Verified Baseline**: **845 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: Standalone ACEScg `RangeMask` (`LocalMaskKind::RangeMask`, `effective_weight`, `stage6_masks.wgsl` `param_mode.w` invert parity, `🎯 Range Mask` button + `Shift+R` shortcut with auto-eyedropper + Undo/Redo + `en`/`fr`/`es` i18n + headless GPU/CPU tests).
+  - **Preceding**: Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`), High-Precision Demosaicing (`fc13135`).
 
 ---
 

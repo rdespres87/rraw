@@ -242,11 +242,13 @@ pub fn render_preview_from_base_profiled(
                         } else {
                             m.evaluate_weight(u_norm, v_norm)
                         };
-                        let raw_mw = m.parametric.combine_weight(
+                        let raw_mw = m.effective_weight(
                             base_w,
-                            u8_r as f32 / 255.0,
-                            u8_g as f32 / 255.0,
-                            u8_b as f32 / 255.0,
+                            [
+                                u8_r as f32 / 255.0,
+                                u8_g as f32 / 255.0,
+                                u8_b as f32 / 255.0,
+                            ],
                         );
                         let mask_w = raw_mw * 0.65;
                         if mask_w > 1e-3 {

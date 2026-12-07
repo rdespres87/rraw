@@ -417,9 +417,12 @@ fn apply_parametric_fields(mask: &rraw_core::GeometricMask, gm: &mut GpuMaskData
             rraw_core::ParametricCombineMode::And => 0.0,
             rraw_core::ParametricCombineMode::Subtract => 1.0,
         };
-        gm.param_mode = [mode_flag, 1.0, mask.blend_op.as_gpu_f32(), 0.0];
+        let invert_flag = if mask.invert { 1.0 } else { 0.0 };
+        gm.param_mode = [mode_flag, 1.0, mask.blend_op.as_gpu_f32(), invert_flag];
     } else {
+        let invert_flag = if mask.invert { 1.0 } else { 0.0 };
         gm.param_mode[2] = mask.blend_op.as_gpu_f32();
+        gm.param_mode[3] = invert_flag;
     }
 }
 

@@ -86,9 +86,7 @@ pub fn eval_all_mask_adjustments(
             continue;
         }
         let base_w = mask.evaluate_weight(u, v);
-        let w = mask
-            .parametric
-            .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
+        let w = mask.effective_weight(base_w, rgb_acescg);
         mask.blend_op.compose_adjustments(
             &mut accum_w,
             &mut totals,
@@ -271,9 +269,7 @@ pub fn eval_all_mask_adjustments_full(
         } else {
             mask.evaluate_weight(local_uv.0, local_uv.1)
         };
-        let w = mask
-            .parametric
-            .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
+        let w = mask.effective_weight(base_w, rgb_acescg);
         mask.blend_op.compose_adjustments(
             &mut accum_w,
             &mut totals,
@@ -395,9 +391,7 @@ pub fn eval_all_mask_adjustments_with_brush_grids(
         } else {
             mask.evaluate_weight(local_uv.0, local_uv.1)
         };
-        let w = mask
-            .parametric
-            .combine_weight(base_w, rgb_acescg[0], rgb_acescg[1], rgb_acescg[2]);
+        let w = mask.effective_weight(base_w, rgb_acescg);
         mask.blend_op.compose_adjustments(
             &mut accum_w,
             &mut totals,

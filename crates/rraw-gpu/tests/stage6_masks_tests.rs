@@ -689,3 +689,71 @@ fn test_stage6_workspace_reuses_buffers_and_supports_precomputed_sam_planes() {
         first.drt_rgb[0]
     );
 }
+
+#[test]
+fn test_parametric_range_mask_gpu_and_invert() {
+    let width = 8_u32;
+    let height = 8_u32;
+    let count = (width * height) as usize;
+    let mut rgb_in = vec![0.1_f32; count * 3];
+    // Right half is brighter (0.6) than left half (0.1)
+    for y in 0..height {
+        for x in (width / 2)..width {
+            let idx = ((y * width + x) * 3) as usize;
+            rgb_in[idx] = 0.6;
+            rgb_in[idx + 1] = 0.6;
+            rgb_in[idx + 2] = 0.6;
+        }
+    }
+
+    let mut parametric = rraw_core::ParametricQualifier::default();
+    parametric.populate_from_acescg(0.6, 0.6, 0.6);
+
+    let mask = GeometricMask {
+        id: "range_1".to_owned(),
+        kind: MaskKind::ParametricColor {
+            luminance: None,
+            chroma: None,
+            hue_deg: None,
+        },
+        exposure_offset_ev: 1.0,
+        temperature_shift: 0.0,
+        invert: true,
+        feather: 0.5,
+        opacity: 1.0,
+        enabled: true,
+        parametric,
+        blend_op: Default::default(),
+    };
+
+    let ctx = match GpuContext::new_headless() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let pipeline = match Stage6Pipeline::new(&ctx) {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let params = Stage6Params {
+        width,
+        height,
+        masks: Stage6MasksParams { masks: vec![mask] },
+    };
+    let Ok(out) = pipeline.execute(&ctx, &rgb_in, &params) else {
+        return;
+    };
+
+    // With invert = true, the dark left side (0.1) gets +1 EV -> ~0.2,
+    // while the bright right side (0.6) is masked out -> stays ~0.6.
+    assert!(
+        out[0] > 0.18,
+        "expected inverted range mask to brighten left pixel, got {}",
+        out[0]
+    );
+    let right_idx = ((4 * width + 6) * 3) as usize;
+    assert!(
+        (out[right_idx] - 0.6).abs() < 0.05,
+        "expected inverted range mask to leave bright pixel unchanged, got {}",
+        out[right_idx]
+    );
+}

@@ -142,6 +142,7 @@ impl RrawApp {
                                 tc(lang, "Shortcuts.Key.RightClick"),
                                 tc(lang, "Shortcuts.Brush.Erase"),
                             ),
+                            ("Shift + R", tc(lang, "Shortcuts.Brush.RangeMask")),
                         ];
 
                         render_section(
