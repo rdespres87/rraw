@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for `.lcp` & `.dcp` Profiles (`Lot 8.1`, `v0.8.0`)**:
-  - **Verified Baseline**: **860 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`).
-  - **Just Completed**: Security, FFI & ANE cache hardening (`serde_json` + `pin-project-lite` lockfile update, CoreML FFI null/stride/shape guards in `macos_ffi.rs`, `Arc<[[f32; 3]]>` `RwLock` ANE cache extracted to `ane_cache.rs` reducing `eval.rs` from 999 to 685 LOC, DNG fallback payload unit tests).
-  - **Preceding**: ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`), Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`).
+- **Ready for Read-Only `.xmp` & IPTC Keywords (`v0.8.0`)**:
+  - **Verified Baseline**: **867 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`).
+  - **Just Completed**: Pure-Rust Adobe `.lcp` & `.dcp` profile support (`rraw-optics/src/lcp.rs`, `rraw-color/src/dcp.rs`, cached GPU/CPU Stage 5 parity via `profiles.rs`, 1-click UI toggles + file pickers in `optics.rs` and `white_balance.rs`, `#[serde(default)]` sidecar persistence, `en`/`fr`/`es` i18n keys).
+  - **Preceding**: Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
 
 ---
 
