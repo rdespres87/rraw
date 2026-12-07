@@ -313,3 +313,81 @@ fn run_rgb_sharpen_boosts_blurred_edge_and_preserves_flat_field(
     assert!(engine.run_rgb_sharpen(&[], 0, 10).is_err());
     Ok(())
 }
+
+#[test]
+fn semantic_and_sam_segmentation_respect_unit_bounds_and_prompts(
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Verify fallback path (empty registry) and real ANE path (if models installed).
+    let empty_engine = CoreMlEngine::with_registry(CoreMlModelRegistry::discover_from_dirs(&[]));
+    let engines = [empty_engine, CoreMlEngine::new()];
+
+    let w = 64_usize;
+    let h = 48_usize;
+    let mut img = vec![[0.15_f32, 0.25, 0.65]; w * h];
+    for y in 12..36 {
+        for x in 20..44 {
+            img[y * w + x] = [0.85, 0.35, 0.25];
+        }
+    }
+
+    for engine in &engines {
+        let sem = engine.run_segmentation(&img, w, h)?;
+        assert_eq!(sem.width, w);
+        assert_eq!(sem.height, h);
+        for i in 0..(w * h) {
+            let s = sem.subject[i];
+            let bg = sem.background[i];
+            assert!(s.is_finite() && (0.0..=1.0).contains(&s));
+            assert!(sem.sky[i].is_finite() && (0.0..=1.0).contains(&sem.sky[i]));
+            assert!(sem.portrait[i].is_finite() && (0.0..=1.0).contains(&sem.portrait[i]));
+            assert!((s + bg - 1.0).abs() < 1e-4, "partition of unity broken");
+        }
+
+        let prompts = [
+            rraw_core::SamPointPrompt {
+                x: 0.5,
+                y: 0.5,
+                positive: true,
+            },
+            rraw_core::SamPointPrompt {
+                x: 0.1,
+                y: 0.1,
+                positive: false,
+            },
+        ];
+        let token = rraw_core::Stage0Token {
+            photo_id: rraw_core::PhotoId(1),
+            epoch: rraw_core::Stage0Epoch(1),
+        };
+        let sam = engine.run_sam_segmentation(&img, w, h, &prompts, &[], token)?;
+        assert_eq!(sam.probabilities.len(), w * h);
+        assert!(sam
+            .probabilities
+            .iter()
+            .all(|&p| p.is_finite() && (0.0..=1.0).contains(&p)));
+        let center_p = sam.probabilities[(h / 2) * w + (w / 2)];
+        let corner_p = sam.probabilities[2 * w + 2];
+        assert!(
+            center_p > corner_p,
+            "positive prompt at center ({center_p}) should exceed negative prompt at corner ({corner_p})"
+        );
+    }
+
+    // Verify real ANE SemanticSegmenter detects overcast gray sky when installed.
+    let real_engine = CoreMlEngine::new();
+    if real_engine.has_loaded_model(CoreMlModelKind::SemanticSegmenter) {
+        let mut sky_scene = vec![[0.30_f32, 0.31, 0.33]; w * h];
+        for y in (h / 2)..h {
+            for x in 0..w {
+                sky_scene[y * w + x] = [0.24, 0.17, 0.13];
+            }
+        }
+        let sem = real_engine.run_segmentation(&sky_scene, w, h)?;
+        let top_sky = sem.sky[4 * w + (w / 2)];
+        assert!(
+            top_sky > 0.75,
+            "ANE semantic_segmenter must detect overcast gray sky (got {top_sky})"
+        );
+    }
+    Ok(())
+}

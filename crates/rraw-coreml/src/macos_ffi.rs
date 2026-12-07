@@ -317,6 +317,17 @@ mod ffi_impl {
         })
     }
 
+    /// Parameters for strided CoreML tensor inference supporting distinct input and output shapes.
+    pub(crate) struct TensorPredictRequest<'a> {
+        pub path: &'a Path,
+        pub units: CoreMlComputeUnits,
+        pub input_name: &'a str,
+        pub output_name: &'a str,
+        pub input_shape: &'a [usize],
+        pub output_shape: &'a [usize],
+        pub input_data: &'a [f32],
+    }
+
     pub(crate) fn predict_f32_tensor(
         path: &Path,
         units: CoreMlComputeUnits,
@@ -325,11 +336,32 @@ mod ffi_impl {
         shape: &[usize],
         input_data: &[f32],
     ) -> Result<Vec<f32>, CoreMlError> {
+        predict_f32_tensor_shaped(&TensorPredictRequest {
+            path,
+            units,
+            input_name,
+            output_name,
+            input_shape: shape,
+            output_shape: shape,
+            input_data,
+        })
+    }
+
+    pub(crate) fn predict_f32_tensor_shaped(
+        req: &TensorPredictRequest<'_>,
+    ) -> Result<Vec<f32>, CoreMlError> {
+        let shape = req.input_shape;
+        let out_shape = req.output_shape;
+        let input_data = req.input_data;
         let expected_len = shape
             .iter()
             .try_fold(1_usize, |acc, &d| acc.checked_mul(d))
             .ok_or_else(|| CoreMlError::InvalidInput("tensor shape overflow".to_string()))?;
-        if shape.is_empty() || expected_len != input_data.len() {
+        let expected_out_len = out_shape
+            .iter()
+            .try_fold(1_usize, |acc, &d| acc.checked_mul(d))
+            .ok_or_else(|| CoreMlError::InvalidInput("output tensor shape overflow".to_string()))?;
+        if shape.is_empty() || out_shape.is_empty() || expected_len != input_data.len() {
             return Err(CoreMlError::InvalidTensorShape {
                 expected: shape.to_vec(),
                 actual: vec![input_data.len()],
@@ -337,7 +369,7 @@ mod ffi_impl {
         }
 
         autoreleasepool(|_| {
-            let model = cached_mlmodel(path, units)?;
+            let model = cached_mlmodel(req.path, req.units)?;
             let arr_cls = get_class(c"NSMutableArray")?;
             let num_cls = get_class(c"NSNumber")?;
             // SAFETY: `NSMutableArray` `alloc`/`init`/`autorelease` is valid in Foundation.
@@ -388,7 +420,7 @@ mod ffi_impl {
             let in_strides = read_strides(ma, shape.len())?;
             copy_to_strided_f32(data_ptr, input_data, shape, &in_strides);
 
-            let in_ns = nsstring(input_name)?;
+            let in_ns = nsstring(req.input_name)?;
             let dict_cls = get_class(c"NSDictionary")?;
             // SAFETY: `dictionaryWithObject:forKey:` creates an autoreleased dictionary.
             let dict: *mut AnyObject =
@@ -418,12 +450,13 @@ mod ffi_impl {
                 return Err(CoreMlError::PredictionFailed(nserror_message(err_pred)));
             }
 
-            let out_ns = nsstring(output_name)?;
+            let out_ns = nsstring(req.output_name)?;
             // SAFETY: `result` is a valid MLFeatureProvider.
             let feat: *mut AnyObject = unsafe { msg_send![result, featureValueForName: out_ns] };
             if feat.is_null() {
                 return Err(CoreMlError::PredictionFailed(format!(
-                    "output feature '{output_name}' missing"
+                    "output feature '{}' missing",
+                    req.output_name
                 )));
             }
             // SAFETY: `feat` is a non-null MLFeatureValue.
@@ -447,14 +480,14 @@ mod ffi_impl {
                 ));
             }
             let count_usize = count as usize;
-            if count_usize != expected_len || count_usize > 64 * 1024 * 1024 {
+            if count_usize != expected_out_len || count_usize > 64 * 1024 * 1024 {
                 return Err(CoreMlError::PredictionFailed(format!(
-                    "output MLMultiArray count mismatch: expected {expected_len}, got {count_usize}"
+                    "output MLMultiArray count mismatch: expected {expected_out_len}, got {count_usize}"
                 )));
             }
-            let out_strides = read_strides(out_ma, shape.len())?;
+            let out_strides = read_strides(out_ma, out_shape.len())?;
             let mut out = vec![0.0_f32; count_usize];
-            copy_from_strided(out_ptr_raw, dtype, shape, &out_strides, &mut out)?;
+            copy_from_strided(out_ptr_raw, dtype, out_shape, &out_strides, &mut out)?;
             Ok(out)
         })
     }
@@ -476,6 +509,16 @@ mod ffi_impl {
         ))
     }
 
+    pub(crate) struct TensorPredictRequest<'a> {
+        pub path: &'a Path,
+        pub units: CoreMlComputeUnits,
+        pub input_name: &'a str,
+        pub output_name: &'a str,
+        pub input_shape: &'a [usize],
+        pub output_shape: &'a [usize],
+        pub input_data: &'a [f32],
+    }
+
     pub(crate) fn predict_f32_tensor(
         _path: &Path,
         _units: CoreMlComputeUnits,
@@ -488,6 +531,16 @@ mod ffi_impl {
             "CoreML is only available on macOS".to_string(),
         ))
     }
+
+    pub(crate) fn predict_f32_tensor_shaped(
+        _req: &TensorPredictRequest<'_>,
+    ) -> Result<Vec<f32>, CoreMlError> {
+        Err(CoreMlError::PlatformUnsupported(
+            "CoreML is only available on macOS".to_string(),
+        ))
+    }
 }
 
-pub(crate) use ffi_impl::{predict_f32_tensor, verify_model_loadable};
+pub(crate) use ffi_impl::{
+    predict_f32_tensor, predict_f32_tensor_shaped, verify_model_loadable, TensorPredictRequest,
+};

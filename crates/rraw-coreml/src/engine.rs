@@ -83,7 +83,7 @@ impl Drop for AnePermit<'_> {
     }
 }
 
-fn global_ane_limiter() -> &'static AneConcurrencyLimiter {
+pub(crate) fn global_ane_limiter() -> &'static AneConcurrencyLimiter {
     static LIMITER: OnceLock<AneConcurrencyLimiter> = OnceLock::new();
     LIMITER.get_or_init(AneConcurrencyLimiter::default)
 }
@@ -398,13 +398,28 @@ impl CoreMlEngine {
         Some(merge_rgb_planes(&fr, &fg, &fb))
     }
 
-    /// Executes 4-class semantic segmentation mask inference.
+    /// Executes 4-class semantic segmentation mask inference, preferring a loaded
+    /// `semantic_segmenter.mlmodelc` on ANE with deterministic CPU fallback.
     pub fn run_segmentation(
         &self,
         rgb: &[[f32; 3]],
         width: usize,
         height: usize,
     ) -> Result<SemanticMaskSet, AiError> {
+        if let Some(model_path) = self
+            .registry
+            .loaded_path(CoreMlModelKind::SemanticSegmenter)
+        {
+            if let Some(ane_out) = crate::mask_inference::try_ane_semantic_segmentation(
+                model_path,
+                self.compute_units,
+                rgb,
+                width,
+                height,
+            ) {
+                return Ok(ane_out);
+            }
+        }
         let segmenter = CoreMlSemanticSegmenter::new();
         segmenter.segment_rgb(rgb, width, height)
     }
@@ -420,7 +435,8 @@ impl CoreMlEngine {
         segmenter.segment_person_rgb(rgb, width, height)
     }
 
-    /// Executes interactive SAM point/lasso segmentation inference.
+    /// Executes interactive SAM point/lasso segmentation inference, preferring a loaded
+    /// `sam_segmenter.mlmodelc` on ANE with deterministic CPU fallback.
     pub fn run_sam_segmentation(
         &self,
         rgb: &[[f32; 3]],
@@ -430,6 +446,23 @@ impl CoreMlEngine {
         lasso_points: &[[f32; 2]],
         token: rraw_core::Stage0Token,
     ) -> Result<SamMaskResult, AiError> {
+        if let Some(model_path) = self.registry.loaded_path(CoreMlModelKind::SamSegmenter) {
+            let req = crate::mask_inference::SamInferenceInput {
+                rgb,
+                width,
+                height,
+                prompts,
+                lasso_points,
+                token,
+            };
+            if let Some(ane_out) = crate::mask_inference::try_ane_sam_segmentation(
+                model_path,
+                self.compute_units,
+                &req,
+            ) {
+                return Ok(ane_out);
+            }
+        }
         let segmenter = CoreMlSamSegmenter::new();
         segmenter.segment_prompts(rgb, width, height, prompts, lasso_points, token)
     }

@@ -16,6 +16,7 @@ pub mod engine;
 pub mod hardware;
 pub mod inpaint;
 mod macos_ffi;
+mod mask_inference;
 pub mod person_head;
 pub mod registry;
 pub mod sam_model;

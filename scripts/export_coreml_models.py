@@ -153,7 +153,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export and compile CoreML denoisers for Rraw")
     parser.add_argument(
         "--model",
-        choices=["cfa", "rgb", "sharpen", "all"],
+        choices=["cfa", "rgb", "sharpen", "semantic", "sam", "masks", "all"],
         default="all",
         help="Which model(s) to export (default: all)",
     )
@@ -184,6 +184,16 @@ def main() -> None:
         choices=[32, 64],
         default=32,
         help="NAFNet-SIDD channel width (32 or 64, default: 32)",
+    )
+    parser.add_argument(
+        "--semantic-weights",
+        default=None,
+        help="Optional DeepLabV3-MobileNetV3 .pth checkpoint for semantic_segmenter",
+    )
+    parser.add_argument(
+        "--sam-weights",
+        default=None,
+        help="Optional DeepLabV3-MobileNetV3 .pth checkpoint for sam_segmenter",
     )
     args = parser.parse_args()
 
@@ -263,6 +273,30 @@ def main() -> None:
         else:
             sharpen_model = DefaultTileSharpener(in_channels=3)
         export_and_compile(sharpen_model, "sharpen_rgb", (1, 3, 504, 504), out_dir, manifest)
+
+    if args.model in ("semantic", "masks", "all"):
+        import sys
+
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from mask_models_coreml import PretrainedSemanticSegmenter
+
+        semantic_model = PretrainedSemanticSegmenter(weights_path=args.semantic_weights)
+        export_and_compile(
+            semantic_model, "semantic_segmenter", (1, 3, 256, 256), out_dir, manifest
+        )
+
+    if args.model in ("sam", "masks", "all"):
+        import sys
+
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from mask_models_coreml import PretrainedInteractiveSamSegmenter
+
+        sam_model = PretrainedInteractiveSamSegmenter(weights_path=args.sam_weights)
+        export_and_compile(sam_model, "sam_segmenter", (1, 5, 256, 256), out_dir, manifest)
 
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Manifest: {manifest_path}")

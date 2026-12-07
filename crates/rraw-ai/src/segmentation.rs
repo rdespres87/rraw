@@ -56,8 +56,10 @@ impl SemanticMaskSet {
             return 0.0;
         }
         let map = self.map_for(category);
-        let fx = (u.clamp(0.0, 1.0) * (self.width as f32 - 1.0)).max(0.0);
-        let fy = (v.clamp(0.0, 1.0) * (self.height as f32 - 1.0)).max(0.0);
+        let fx = (u.clamp(0.0, 1.0) * self.width as f32 - 0.5)
+            .clamp(0.0, self.width.saturating_sub(1) as f32);
+        let fy = (v.clamp(0.0, 1.0) * self.height as f32 - 0.5)
+            .clamp(0.0, self.height.saturating_sub(1) as f32);
 
         let x0 = (fx.floor() as usize).min(self.width.saturating_sub(1));
         let y0 = (fy.floor() as usize).min(self.height.saturating_sub(1));
