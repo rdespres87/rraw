@@ -5,6 +5,8 @@
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
+use std::sync::atomic::AtomicBool;
+
 use clap::Args;
 use image::ImageEncoder;
 use rayon::prelude::*;
@@ -12,8 +14,10 @@ use rraw_color::pipeline::CpuReferencePipeline;
 use rraw_core::Recipe;
 use rraw_decode::{PureRustRawDecoder, RawDecoder};
 use rraw_export::{
-    apply_watermark_rgb16, apply_watermark_rgb8, resize_rgb_bilinear, ExportFormat, ExportPreset,
-    WatermarkAnchor, WatermarkSpec,
+    apply_watermark_rgb16, apply_watermark_rgb8, execute_multi_target_for_image,
+    resize_rgb_bilinear, write_contact_sheet_pdf, ContactSheetConfig, ContactSheetItem,
+    ContactSheetPageSize, ExportFormat, ExportPreset, ExportPresetGroup, WatermarkAnchor,
+    WatermarkSpec,
 };
 
 #[derive(Args, Debug, Clone)]
@@ -27,6 +31,9 @@ pub struct BatchArgs {
     /// Export preset name (`web`, `print`, `client`).
     #[arg(short, long, default_value = "web")]
     pub preset: String,
+    /// Optional multi-target preset group (`archive_web`, `client_delivery`).
+    #[arg(long)]
+    pub group: Option<String>,
     /// Optional text watermark override.
     #[arg(long)]
     pub watermark_text: Option<String>,
@@ -98,14 +105,107 @@ fn target_dimensions(src_w: usize, src_h: usize, max_long_edge: Option<u32>) -> 
     (dst_w, dst_h)
 }
 
-fn output_extension(format: ExportFormat) -> &'static str {
-    match format {
-        ExportFormat::Jpeg | ExportFormat::Jpeg8Chroma444 => "jpg",
-        ExportFormat::Png8 | ExportFormat::Png16 => "png",
-        ExportFormat::Tiff8 | ExportFormat::Tiff16 => "tiff",
-        ExportFormat::Avif10 | ExportFormat::Avif12 => "avif",
-        ExportFormat::JpegXl10 | ExportFormat::JpegXl16 => "jxl",
+fn decode_to_linear_rgb(
+    path: &Path,
+) -> Result<(usize, usize, Vec<f32>, rraw_core::PhotoMetadata), String> {
+    let decoded = PureRustRawDecoder::new()
+        .decode_file(path)
+        .map_err(|e| format!("decode {}: {e}", path.display()))?;
+    let recipe = load_sidecar_recipe(path);
+    let (src_w, src_h, rgb) = if let Some(linear) = &decoded.linear_rgb {
+        let mut flat = Vec::with_capacity(linear.width() * linear.height() * 3);
+        for px in linear.samples() {
+            flat.extend_from_slice(px);
+        }
+        (linear.width(), linear.height(), flat)
+    } else {
+        let img = CpuReferencePipeline::new()
+            .execute(&decoded.cfa_signed, &recipe, 1.0)
+            .map_err(|e| format!("pipeline {}: {e}", path.display()))?;
+        let mut flat = Vec::with_capacity(img.width() * img.height() * 3);
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                flat.extend_from_slice(&img.pixel(x, y));
+            }
+        }
+        (img.width(), img.height(), flat)
+    };
+    Ok((src_w, src_h, rgb, decoded.metadata))
+}
+
+fn format_exif_caption(meta: &rraw_core::PhotoMetadata) -> String {
+    let mut parts = Vec::new();
+    if let Some(iso) = meta.iso.filter(|&v| v > 0) {
+        parts.push(format!("ISO {iso}"));
     }
+    if let Some(ap) = meta.aperture_f_number.filter(|&v| v > 0.0) {
+        parts.push(format!("f/{ap:.1}"));
+    }
+    if let Some(fl) = meta.focal_length_mm.filter(|&v| v > 0.0) {
+        parts.push(format!("{fl:.0}mm"));
+    }
+    if parts.is_empty() && !meta.camera_model.is_empty() {
+        parts.push(meta.camera_model.clone());
+    }
+    parts.join(" | ")
+}
+
+/// Generates a pure-Rust PDF contact sheet from a RAW file or directory.
+pub fn run_contact_sheet(
+    input: &Path,
+    output_pdf: &Path,
+    columns: usize,
+    rows: usize,
+    title: Option<&str>,
+    watermark: Option<&str>,
+) -> Result<usize, String> {
+    let files = if input.is_file() {
+        vec![input.to_path_buf()]
+    } else {
+        collect_raw_files(input, false)
+    };
+    if files.is_empty() {
+        return Err(format!("No RAW files found in {}", input.display()));
+    }
+
+    let mut items = Vec::with_capacity(files.len());
+    for path in &files {
+        let (src_w, src_h, rgb, meta) = decode_to_linear_rgb(path)?;
+        let (dst_w, dst_h) = target_dimensions(src_w, src_h, Some(320));
+        let resized = if (dst_w, dst_h) != (src_w, src_h) {
+            resize_rgb_bilinear(&rgb, src_w, src_h, dst_w, dst_h)
+        } else {
+            rgb
+        };
+        let rgb_u8: Vec<u8> = resized
+            .iter()
+            .map(|&v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect();
+        let filename = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("unknown")
+            .to_owned();
+        items.push(ContactSheetItem {
+            filename,
+            exif_caption: format_exif_caption(&meta),
+            width: dst_w,
+            height: dst_h,
+            rgb_u8,
+        });
+    }
+
+    let config = ContactSheetConfig {
+        columns,
+        rows,
+        page_size: ContactSheetPageSize::A4,
+        title: title.unwrap_or("Rraw Contact Sheet").to_owned(),
+        watermark_text: watermark.map(str::to_owned),
+        ..ContactSheetConfig::default()
+    };
+    write_contact_sheet_pdf(output_pdf, &items, &config)
+        .map_err(|e| format!("contact sheet error: {e}"))?;
+    Ok(items.len())
 }
 
 fn encode_and_write(
@@ -192,31 +292,43 @@ pub fn run_batch(args: &BatchArgs) -> Result<usize, String> {
     let files = collect_raw_files(&args.input, args.recursive);
     let wm_root = args.watermark_root.as_deref();
 
+    if let Some(group_name) = &args.group {
+        let group = ExportPresetGroup::find_group_by_name(group_name)
+            .ok_or_else(|| format!("unknown export preset group '{group_name}'"))?;
+        let cancel = AtomicBool::new(false);
+        let results: Vec<Result<(), String>> = files
+            .par_iter()
+            .map(|path| {
+                let (src_w, src_h, rgb, _meta) = decode_to_linear_rgb(path)?;
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("export");
+                execute_multi_target_for_image(
+                    stem,
+                    src_w,
+                    src_h,
+                    &rgb,
+                    &group,
+                    &args.output,
+                    &cancel,
+                )
+                .map(|_| ())
+                .map_err(|e| format!("multi-target {}: {e}", path.display()))
+            })
+            .collect();
+        let mut processed = 0_usize;
+        for res in results {
+            res?;
+            processed += 1;
+        }
+        return Ok(processed);
+    }
+
     let results: Vec<Result<(), String>> = files
         .par_iter()
         .map(|path| {
-            let decoded = PureRustRawDecoder::new()
-                .decode_file(path)
-                .map_err(|e| format!("decode {}: {e}", path.display()))?;
-            let recipe = load_sidecar_recipe(path);
-            let (src_w, src_h, mut rgb) = if let Some(linear) = &decoded.linear_rgb {
-                let mut flat = Vec::with_capacity(linear.width() * linear.height() * 3);
-                for px in linear.samples() {
-                    flat.extend_from_slice(px);
-                }
-                (linear.width(), linear.height(), flat)
-            } else {
-                let img = CpuReferencePipeline::new()
-                    .execute(&decoded.cfa_signed, &recipe, 1.0)
-                    .map_err(|e| format!("pipeline {}: {e}", path.display()))?;
-                let mut flat = Vec::with_capacity(img.width() * img.height() * 3);
-                for y in 0..img.height() {
-                    for x in 0..img.width() {
-                        flat.extend_from_slice(&img.pixel(x, y));
-                    }
-                }
-                (img.width(), img.height(), flat)
-            };
+            let (src_w, src_h, mut rgb, _meta) = decode_to_linear_rgb(path)?;
 
             let (dst_w, dst_h) = target_dimensions(src_w, src_h, preset.max_long_edge_px);
             if (dst_w, dst_h) != (src_w, src_h) {
@@ -227,7 +339,7 @@ pub fn run_batch(args: &BatchArgs) -> Result<usize, String> {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("export");
-            let file_name = format!("{stem}.{}", output_extension(preset.format));
+            let file_name = format!("{stem}.{}", preset.format.extension());
             let safe_out = ExportPreset::validate_output_path(&args.output, Path::new(&file_name))
                 .map_err(|e| format!("output path error: {e}"))?;
 
@@ -266,6 +378,7 @@ mod tests {
             input: in_dir,
             output: out_dir.clone(),
             preset: "client".to_owned(),
+            group: None,
             watermark_text: Some("RRAW".to_owned()),
             watermark_image: None,
             watermark_root: None,
@@ -288,11 +401,37 @@ mod tests {
             input: PathBuf::from("."),
             output: PathBuf::from("."),
             preset: "nonexistent".to_owned(),
+            group: None,
             watermark_text: None,
             watermark_image: None,
             watermark_root: None,
             recursive: false,
         };
         assert!(run_batch(&args).is_err());
+    }
+
+    #[test]
+    fn contact_sheet_cli_writes_pdf_from_dng_folder() -> Result<(), Box<dyn std::error::Error>> {
+        let base = std::env::temp_dir().join(format!("rraw_cli_cs_test_{}", std::process::id()));
+        let in_dir = base.join("in");
+        let pdf_path = base.join("sheet.pdf");
+        std::fs::create_dir_all(&in_dir)?;
+
+        let rgb = vec![0.4_f32; 16 * 16 * 3];
+        write_linear_acescg_dng(
+            &in_dir.join("img_01.dng"),
+            16,
+            16,
+            &rgb,
+            &LinearDngMetadata::default(),
+        )?;
+
+        let count = run_contact_sheet(&in_dir, &pdf_path, 3, 4, Some("CLI Test"), None)?;
+        assert_eq!(count, 1);
+        let bytes = std::fs::read(&pdf_path)?;
+        assert!(bytes.starts_with(b"%PDF-1.4\n"));
+
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 }

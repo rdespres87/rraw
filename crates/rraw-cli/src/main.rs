@@ -87,6 +87,22 @@ struct CliArgs {
     /// RAW demosaicing algorithm (`fast`, `rcd`, `markesteijn`).
     #[arg(long, value_enum, default_value_t = DemosaicCliArg::Fast)]
     demosaic: DemosaicCliArg,
+
+    /// Generate a PDF contact sheet from `--input` directory or file.
+    #[arg(long, value_name = "PDF_PATH")]
+    contact_sheet: Option<PathBuf>,
+
+    /// Number of columns on the PDF contact sheet grid.
+    #[arg(long, default_value_t = 3)]
+    columns: usize,
+
+    /// Number of rows on the PDF contact sheet grid.
+    #[arg(long, default_value_t = 4)]
+    rows: usize,
+
+    /// Title printed on the PDF contact sheet header.
+    #[arg(long)]
+    contact_title: Option<String>,
 }
 
 /// Runs the synthetic golden ramp reference pipeline, returning the rendered 16-bit image.
@@ -230,6 +246,28 @@ fn run() -> Result<(), DecodeError> {
         return Ok(());
     }
 
+    if let Some(pdf_path) = args.contact_sheet.as_ref() {
+        let input = args.input.as_ref().ok_or_else(|| {
+            DecodeError::MalformedMetadata(
+                "--contact-sheet requires --input <DIR_OR_FILE>".to_owned(),
+            )
+        })?;
+        let count = batch::run_contact_sheet(
+            input,
+            pdf_path,
+            args.columns,
+            args.rows,
+            args.contact_title.as_deref(),
+            None,
+        )
+        .map_err(DecodeError::MalformedMetadata)?;
+        println!(
+            "Generated PDF contact sheet ({count} photo(s)): {}",
+            pdf_path.display()
+        );
+        return Ok(());
+    }
+
     if let Some(input_path) = args.input {
         let decoder = PureRustRawDecoder::new();
         let decoded = decoder.decode_file(&input_path)?;
@@ -369,5 +407,28 @@ mod tests {
         assert!(rcd.is_ok_and(|a| a.demosaic == DemosaicCliArg::Rcd));
         let mk = CliArgs::try_parse_from(["rraw-cli", "--demosaic", "markesteijn"]);
         assert!(mk.is_ok_and(|a| a.demosaic == DemosaicCliArg::Markesteijn));
+    }
+
+    #[test]
+    fn cli_contact_sheet_flag_parses_options() {
+        let parsed = CliArgs::try_parse_from([
+            "rraw-cli",
+            "--input",
+            "photos",
+            "--contact-sheet",
+            "sheet.pdf",
+            "--columns",
+            "4",
+            "--rows",
+            "5",
+            "--contact-title",
+            "Client",
+        ]);
+        assert!(parsed.is_ok_and(|a| {
+            a.contact_sheet == Some(PathBuf::from("sheet.pdf"))
+                && a.columns == 4
+                && a.rows == 5
+                && a.contact_title.as_deref() == Some("Client")
+        }));
     }
 }
