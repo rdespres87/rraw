@@ -9,6 +9,9 @@ pub mod library_db;
 pub mod paths;
 pub mod tether;
 pub mod thumbnail;
+pub mod xmp_import;
+
+pub use xmp_import::{find_xmp_sidecar, parse_xmp_str, read_xmp_sidecar, XmpMetadata};
 
 pub use cleanup::{
     execute_cleanup_plan, is_sidecar_unmodified, scan_cleanup_targets, CleanupPlan, CleanupScope,

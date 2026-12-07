@@ -4284,6 +4284,7 @@ dependencies = [
  "crossbeam-channel",
  "notify",
  "nusb",
+ "quick-xml",
  "rraw-core",
  "rusqlite",
  "serde",

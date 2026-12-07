@@ -96,6 +96,37 @@ impl SqliteDamIndex {
         Ok(())
     }
 
+    /// Replaces all keywords associated with `path` in the DAM database without re-indexing EXIF.
+    pub fn update_photo_keywords(
+        &self,
+        path: &Path,
+        keywords: &[String],
+    ) -> Result<(), StorageError> {
+        let mut guard = self
+            .conn
+            .lock()
+            .map_err(|_| StorageError::Database("Mutex poisoned".to_owned()))?;
+        let tx = guard
+            .transaction()
+            .map_err(|e| StorageError::Database(format!("Transaction begin failed: {e}")))?;
+        let raw_path = path.to_string_lossy().to_string();
+        tx.execute(
+            "DELETE FROM keywords WHERE raw_path = ?1",
+            params![raw_path],
+        )
+        .map_err(|e| StorageError::Database(format!("Delete keywords failed: {e}")))?;
+        for kw in keywords {
+            tx.execute(
+                "INSERT OR IGNORE INTO keywords (raw_path, keyword) VALUES (?1, ?2)",
+                params![raw_path, kw],
+            )
+            .map_err(|e| StorageError::Database(format!("Insert keyword failed: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| StorageError::Database(format!("Commit failed: {e}")))?;
+        Ok(())
+    }
+
     /// Incrementally synchronizes a photo with the DAM database.
     ///
     /// Respects `.rraw.json` as the single source of truth for ratings and tags.

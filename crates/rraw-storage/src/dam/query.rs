@@ -107,7 +107,7 @@ impl SqliteDamIndex {
                      AND (?6 IS NULL OR p.iso >= ?6)
                      AND (?7 IS NULL OR p.iso <= ?7)
                      AND (?8 IS NULL OR EXISTS (
-                         SELECT 1 FROM keywords k WHERE k.raw_path = p.raw_path AND k.keyword = ?8
+                         SELECT 1 FROM keywords k WHERE k.raw_path = p.raw_path AND INSTR(LOWER(k.keyword), LOWER(?8)) > 0
                      ))
                    ORDER BY p.raw_path ASC";
 
@@ -204,6 +204,52 @@ impl SqliteDamIndex {
             .into_iter()
             .map(|r| PathBuf::from(r.raw_path))
             .collect())
+    }
+
+    /// Returns all distinct keywords indexed in the DAM database, sorted case-insensitively.
+    pub fn distinct_keywords(&self) -> Result<Vec<String>, StorageError> {
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| StorageError::Database("Mutex poisoned".to_owned()))?;
+        let mut stmt = guard
+            .prepare("SELECT DISTINCT keyword FROM keywords ORDER BY LOWER(keyword) ASC")
+            .map_err(|e| {
+                StorageError::Database(format!("Prepare distinct_keywords failed: {e}"))
+            })?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| StorageError::Database(format!("Query distinct_keywords failed: {e}")))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| StorageError::Database(format!("Row error: {e}")))?);
+        }
+        Ok(out)
+    }
+
+    /// Returns all keywords currently associated with `raw_path` in the DAM database.
+    pub fn get_photo_keywords<P: AsRef<Path>>(
+        &self,
+        raw_path: P,
+    ) -> Result<Vec<String>, StorageError> {
+        let path_str = raw_path.as_ref().to_string_lossy().to_string();
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| StorageError::Database("Mutex poisoned".to_owned()))?;
+        let mut stmt = guard
+            .prepare("SELECT keyword FROM keywords WHERE raw_path = ?1 ORDER BY rowid ASC")
+            .map_err(|e| {
+                StorageError::Database(format!("Prepare get_photo_keywords failed: {e}"))
+            })?;
+        let rows = stmt
+            .query_map(params![path_str], |row| row.get::<_, String>(0))
+            .map_err(|e| StorageError::Database(format!("Query get_photo_keywords failed: {e}")))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| StorageError::Database(format!("Row error: {e}")))?);
+        }
+        Ok(out)
     }
 }
 

@@ -10,6 +10,7 @@ description = "Async SQLite DAM cache, non-destructive .rraw.json sidecars, and 
 crossbeam-channel.workspace = true
 notify.workspace = true
 nusb.workspace = true
+quick-xml.workspace = true
 rraw-core.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
