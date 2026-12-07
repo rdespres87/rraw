@@ -12,6 +12,8 @@ pub struct ColorGradingParams {
     pub is_monochrome: bool,
     pub color_balance: rraw_core::ColorBalanceParams,
     pub hsl_color: rraw_core::HslColorGradingParams,
+    pub dcp_profile_enabled: bool,
+    pub dcp_profile_path: Option<String>,
 }
 
 impl Default for ColorGradingParams {
@@ -23,6 +25,8 @@ impl Default for ColorGradingParams {
             is_monochrome: false,
             color_balance: rraw_core::ColorBalanceParams::default(),
             hsl_color: rraw_core::HslColorGradingParams::neutral(),
+            dcp_profile_enabled: false,
+            dcp_profile_path: None,
         }
     }
 }
@@ -38,11 +42,13 @@ impl ColorGradingParams {
             is_monochrome: false,
             color_balance: rraw_core::ColorBalanceParams::default(),
             hsl_color: rraw_core::HslColorGradingParams::neutral(),
+            dcp_profile_enabled: false,
+            dcp_profile_path: None,
         }
     }
 
     /// Returns true if white balance deviates from D55 daylight, monochrome is active,
-    /// or 3-way color balance / HSL / Point Color is non-neutral.
+    /// or 3-way color balance / HSL / Point Color / DCP profile is non-neutral.
     #[must_use]
     pub fn is_active(&self) -> bool {
         (self.kelvin - 5500.0).abs() > 1e-2
@@ -50,6 +56,7 @@ impl ColorGradingParams {
             || self.is_monochrome
             || !self.color_balance.is_neutral()
             || !self.hsl_color.is_neutral()
+            || (self.dcp_profile_enabled && self.dcp_profile_path.is_some())
     }
 }
 
@@ -65,6 +72,10 @@ pub struct ColorRecipeParams {
     pub color_balance: rraw_core::ColorBalanceParams,
     #[serde(default)]
     pub hsl_color: rraw_core::HslColorGradingParams,
+    #[serde(default)]
+    pub dcp_profile_enabled: bool,
+    #[serde(default)]
+    pub dcp_profile_path: Option<String>,
 }
 
 impl From<&ColorGradingParams> for ColorRecipeParams {
@@ -79,6 +90,8 @@ impl From<&ColorGradingParams> for ColorRecipeParams {
             is_monochrome: c.is_monochrome,
             color_balance: c.color_balance,
             hsl_color: c.hsl_color,
+            dcp_profile_enabled: c.dcp_profile_enabled,
+            dcp_profile_path: c.dcp_profile_path.clone(),
         }
     }
 }
@@ -95,5 +108,7 @@ impl ColorRecipeParams {
         target.is_monochrome = self.is_monochrome;
         target.color_balance = self.color_balance;
         target.hsl_color = self.hsl_color;
+        target.dcp_profile_enabled = self.dcp_profile_enabled;
+        target.dcp_profile_path = self.dcp_profile_path.clone();
     }
 }

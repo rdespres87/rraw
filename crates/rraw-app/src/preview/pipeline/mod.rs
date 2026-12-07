@@ -14,8 +14,11 @@ pub use super::render::{
 mod ane_cache;
 mod eval;
 mod lighting;
+mod profiles;
 #[cfg(test)]
 mod tests;
+
+pub use profiles::resolve_effective_stage5_clut;
 
 use lighting::{compute_smart_lighting_map, preprocess_base_samples};
 
@@ -203,22 +206,37 @@ fn resolve_optical_distortion_and_vignette(
             if !grading.optics.lens_profile_auto {
                 return (0.0, 0.0);
             }
-            let base_kv = if let Some(override_name) = &grading.optics.lens_profile_override {
-                resolve_lens_override_kv(
-                    override_name,
-                    base.focal_length_mm.unwrap_or(50.0),
-                    base.aperture_f_number,
-                )
-                .or_else(|| {
+            let base_kv = if grading.optics.lcp_profile_enabled {
+                grading
+                    .optics
+                    .lcp_profile_path
+                    .as_deref()
+                    .and_then(profiles::load_cached_lcp)
+                    .map(|lcp| {
+                        let m = lcp.interpolate_model(base.focal_length_mm);
+                        (m.distortion.k1, m.vignette.v1)
+                    })
+            } else {
+                None
+            }
+            .or_else(|| {
+                if let Some(override_name) = &grading.optics.lens_profile_override {
+                    resolve_lens_override_kv(
+                        override_name,
+                        base.focal_length_mm.unwrap_or(50.0),
+                        base.aperture_f_number,
+                    )
+                    .or_else(|| {
+                        base.matched_lens
+                            .as_ref()
+                            .map(|m| (m.model.distortion.k1, m.model.vignette.v1))
+                    })
+                } else {
                     base.matched_lens
                         .as_ref()
                         .map(|m| (m.model.distortion.k1, m.model.vignette.v1))
-                })
-            } else {
-                base.matched_lens
-                    .as_ref()
-                    .map(|m| (m.model.distortion.k1, m.model.vignette.v1))
-            };
+                }
+            });
             if let Some((k1, v1)) = base_kv {
                 let dist_scale = (grading.optics.lens_distortion_strength / 100.0).max(0.0);
                 let vig_scale = (grading.optics.lens_vignette_strength / 100.0).max(0.0);
@@ -254,6 +272,7 @@ pub struct PreparedGradingFrame<'a> {
     uniforms: GradingUniformPayload,
     buffers: FramePrecomputedBuffers,
     person_masks: Option<std::sync::Arc<rraw_ai::PersonMaskSet>>,
+    effective_clut: Option<(std::sync::Arc<rraw_color::ColorLut3d>, f32)>,
 }
 
 impl<'a> PreparedGradingFrame<'a> {
@@ -493,6 +512,7 @@ impl<'a> PreparedGradingFrame<'a> {
                 lasso_grids,
             },
             person_masks,
+            effective_clut: resolve_effective_stage5_clut(grading),
         }
     }
 

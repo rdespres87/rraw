@@ -224,3 +224,87 @@ fn ane_luma_sharpen_blend_transfers_luma_and_preserves_chroma() {
     let nf = super::ane_cache::blend_ane_rgb_luma_sharpen([f32::NAN; 3], [f32::INFINITY; 3], 1.0);
     assert!(nf.iter().all(|c| c.is_finite()));
 }
+
+#[test]
+fn lcp_profile_resolves_optical_distortion_and_vignette() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir();
+    let path = dir.join("rraw_test_lcp_profile.lcp");
+    let xml = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:stCamera="http://ns.adobe.com/photoshop/1.0/camera-profile">
+      <rdf:li stCamera:FocalLength="35.0">
+        <stCamera:PerspectiveModel stCamera:RadialDistortParam1="-0.12" />
+        <stCamera:VignetteModel stCamera:VignetteModelParam1="-0.36" />
+      </rdf:li>
+    </rdf:RDF>"#;
+    std::fs::write(&path, xml)?;
+
+    let mut base = make_test_base(None)?;
+    base.focal_length_mm = Some(35.0);
+    let mut grading = DarkroomGradingState::default();
+    grading.optics.optical_tab = OpticalCorrectionTab::Profile;
+    grading.optics.lens_profile_auto = true;
+    grading.optics.lcp_profile_enabled = true;
+    grading.optics.lcp_profile_path = Some(path.to_string_lossy().into_owned());
+
+    let (k1, v1) = resolve_optical_distortion_and_vignette(&base, &grading);
+    let _ = std::fs::remove_file(&path);
+    assert!((k1 - (-0.12)).abs() < 1e-4, "expected k1=-0.12, got {k1}");
+    assert!((v1 - (-0.36)).abs() < 1e-4, "expected v1=-0.36, got {v1}");
+    Ok(())
+}
+
+#[test]
+fn dcp_profile_resolves_stage5_clut_and_sidecar_roundtrip() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut buf = Vec::new();
+    buf.extend_from_slice(b"II");
+    buf.extend_from_slice(&0x4352_u16.to_le_bytes());
+    buf.extend_from_slice(&8_u32.to_le_bytes());
+    buf.extend_from_slice(&2_u16.to_le_bytes());
+    let data_off = 8 + 2 + 2 * 12 + 4;
+    // Tag 50981: LookTableDims = [2, 2, 1]
+    buf.extend_from_slice(&50981_u16.to_le_bytes());
+    buf.extend_from_slice(&4_u16.to_le_bytes());
+    buf.extend_from_slice(&3_u32.to_le_bytes());
+    buf.extend_from_slice(&(data_off as u32).to_le_bytes());
+    // Tag 50982: LookTableData = 12 floats
+    buf.extend_from_slice(&50982_u16.to_le_bytes());
+    buf.extend_from_slice(&11_u16.to_le_bytes());
+    buf.extend_from_slice(&12_u32.to_le_bytes());
+    buf.extend_from_slice(&((data_off + 12) as u32).to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    for d in [2_u32, 2, 1] {
+        buf.extend_from_slice(&d.to_le_bytes());
+    }
+    for _ in 0..4 {
+        for v in [0.0_f32, 1.15, 1.0] {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+
+    let path = std::env::temp_dir().join("rraw_test_dcp_profile.dcp");
+    std::fs::write(&path, &buf)?;
+
+    let mut grading = DarkroomGradingState::default();
+    grading.color.dcp_profile_enabled = true;
+    grading.color.dcp_profile_path = Some(path.to_string_lossy().into_owned());
+
+    let clut = resolve_effective_stage5_clut(&grading);
+    assert!(clut.is_some());
+    if let Some((lut, strength)) = clut {
+        assert_eq!(lut.size(), 33);
+        assert!((strength - 1.0).abs() < 1e-6);
+    }
+
+    let recipe = crate::sidecar::SidecarRecipe::from_state(&grading, 0);
+    let json = serde_json::to_string(&recipe)?;
+    let decoded: crate::sidecar::SidecarRecipe = serde_json::from_str(&json)?;
+    assert!(decoded.color.dcp_profile_enabled);
+    assert_eq!(
+        decoded.color.dcp_profile_path,
+        grading.color.dcp_profile_path
+    );
+
+    let _ = std::fs::remove_file(&path);
+    Ok(())
+}

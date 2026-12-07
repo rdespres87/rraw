@@ -440,11 +440,9 @@ impl<'a> PreparedGradingFrame<'a> {
             (r_hsl, g_hsl, b_hsl)
         };
 
-        let (r_lut, g_lut, b_lut) = if let Some(clut) = &self.grading.custom_clut {
-            let out = clut
-                .lut
-                .sample_tetrahedral(glam::Vec3::new(r_curved, g_curved, b_curved));
-            let w = clut.strength.clamp(0.0, 1.0);
+        let (r_lut, g_lut, b_lut) = if let Some((lut, strength)) = &self.effective_clut {
+            let out = lut.sample_tetrahedral(glam::Vec3::new(r_curved, g_curved, b_curved));
+            let w = strength.clamp(0.0, 1.0);
             (
                 r_curved * (1.0 - w) + out.x * w,
                 g_curved * (1.0 - w) + out.y * w,

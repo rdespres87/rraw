@@ -81,5 +81,56 @@ pub fn render(
         ui.ctx().request_repaint();
     }
 
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .checkbox(
+                &mut color.dcp_profile_enabled,
+                t(Key::InspectorDcpProfileEnable),
+            )
+            .changed()
+        {
+            out.mark_custom_preset = true;
+            out.needs_preview_update = true;
+            ui.ctx().request_repaint();
+        }
+        if ui.small_button(t(Key::InspectorDcpProfileLoad)).clicked() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("DNG Camera Profile (*.dcp)", &["dcp"])
+                .pick_file()
+            {
+                if rraw_color::DcpProfile::from_file(&path).is_ok() {
+                    color.dcp_profile_path = Some(path.to_string_lossy().into_owned());
+                    color.dcp_profile_enabled = true;
+                    out.mark_custom_preset = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if let Some(path_str) = &color.dcp_profile_path {
+            let label = std::path::Path::new(path_str)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("profile.dcp");
+            ui.label(
+                egui::RichText::new(label)
+                    .size(10.5)
+                    .color(egui::Color32::from_rgb(140, 200, 255)),
+            );
+            if ui
+                .small_button("✖")
+                .on_hover_text(t(Key::InspectorDcpProfileClear))
+                .clicked()
+            {
+                color.dcp_profile_path = None;
+                color.dcp_profile_enabled = false;
+                out.mark_custom_preset = true;
+                out.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+        }
+    });
+
     out
 }

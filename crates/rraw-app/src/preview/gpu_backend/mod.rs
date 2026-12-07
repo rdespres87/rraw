@@ -2,8 +2,6 @@
 
 //! Live WGPU interactive preview backend (`Stage5` → `Stage6` → `Stage7`) with automatic CPU/Rayon fallback.
 
-use std::sync::Arc;
-
 use rraw_color::DisplayTransform;
 use rraw_core::{ExecutionBackend, PipelineStageId, PipelineTiming, StageTimer};
 use rraw_gpu::{
@@ -308,8 +306,9 @@ fn execute_gpu_preview_stages(
     let (linear_rgb, frame_geom) = build_pre_stage5_linear_rgb(base, grading);
     let warped_sem = super::masks::warp_semantic_masks(&base.semantic_masks, &frame_geom);
 
+    let effective_clut = super::pipeline::resolve_effective_stage5_clut(grading);
     let has_curves = !grading.tone_curves.is_identity();
-    let has_clut = grading.custom_clut.is_some();
+    let has_clut = effective_clut.is_some();
     let has_color_balance = !grading.color.color_balance.is_neutral();
     let has_hsl_color = !grading.color.hsl_color.is_neutral();
     let has_local_detail = !grading.tone.local_detail.is_neutral();
@@ -351,8 +350,8 @@ fn execute_gpu_preview_stages(
             let lut = rraw_color::curves::generate_1d_lut_1024(&grading.tone_curves);
             params = params.with_tone_curves(lut);
         }
-        if let Some(clut) = &grading.custom_clut {
-            params = params.with_clut_3d_arc(Arc::clone(&clut.lut), clut.strength);
+        if let Some((lut, strength)) = effective_clut {
+            params = params.with_clut_3d_arc(lut, strength);
         }
         Some(params)
     } else {

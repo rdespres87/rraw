@@ -129,6 +129,8 @@ fn render_profile_tab(
 
     render_lens_badge(ui, optics, lens_info, out, t);
     ui.add_space(2.0);
+    render_lcp_profile_row(ui, optics, out, t);
+    ui.add_space(2.0);
     render_lens_search(ui, optics, out, t);
     ui.add_space(2.0);
 
@@ -179,50 +181,72 @@ fn render_lens_badge(
     out: &mut SectionOutput,
     t: &dyn Fn(Key) -> &'static str,
 ) {
-    let (lens_name, extra_meta, badge_icon, badge_text, frame_color) = if let Some(info) = lens_info
-    {
-        if info.is_dng_opcode {
+    let active_lcp_name = if optics.lcp_profile_enabled {
+        optics.lcp_profile_path.as_deref().map(|p| {
+            std::path::Path::new(p)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("profile.lcp")
+                .to_owned()
+        })
+    } else {
+        None
+    };
+
+    let (lens_name, extra_meta, badge_icon, badge_text, frame_color) =
+        if let Some(lcp_name) = active_lcp_name {
             (
-                info.name,
-                info.extra_metadata,
-                "🏷️",
-                t(Key::InspectorLensProfileDngBadge),
-                Color32::from_rgb(20, 36, 44),
+                lcp_name,
+                lens_info
+                    .map(|info| info.extra_metadata)
+                    .unwrap_or_default(),
+                "📄",
+                "Adobe .lcp",
+                Color32::from_rgb(28, 44, 52),
             )
-        } else if info.is_manual_override {
-            (
-                info.name,
-                info.extra_metadata,
-                "🔍",
-                t(Key::InspectorLensProfileManualBadge),
-                Color32::from_rgb(36, 32, 48),
-            )
-        } else if info.is_exact {
-            (
-                info.name,
-                info.extra_metadata,
-                "🎯",
-                t(Key::InspectorLensProfileCalibratedBadge),
-                Color32::from_rgb(28, 36, 48),
-            )
+        } else if let Some(info) = lens_info {
+            if info.is_dng_opcode {
+                (
+                    info.name,
+                    info.extra_metadata,
+                    "🏷️",
+                    t(Key::InspectorLensProfileDngBadge),
+                    Color32::from_rgb(20, 36, 44),
+                )
+            } else if info.is_manual_override {
+                (
+                    info.name,
+                    info.extra_metadata,
+                    "🔍",
+                    t(Key::InspectorLensProfileManualBadge),
+                    Color32::from_rgb(36, 32, 48),
+                )
+            } else if info.is_exact {
+                (
+                    info.name,
+                    info.extra_metadata,
+                    "🎯",
+                    t(Key::InspectorLensProfileCalibratedBadge),
+                    Color32::from_rgb(28, 36, 48),
+                )
+            } else {
+                (
+                    info.name,
+                    info.extra_metadata,
+                    "📐",
+                    t(Key::InspectorLensProfileGeneric),
+                    Color32::from_rgb(32, 34, 38),
+                )
+            }
         } else {
             (
-                info.name,
-                info.extra_metadata,
+                t(Key::InspectorLensProfileGeneric).to_string(),
+                String::new(),
                 "📐",
                 t(Key::InspectorLensProfileGeneric),
                 Color32::from_rgb(32, 34, 38),
             )
-        }
-    } else {
-        (
-            t(Key::InspectorLensProfileGeneric).to_string(),
-            String::new(),
-            "📐",
-            t(Key::InspectorLensProfileGeneric),
-            Color32::from_rgb(32, 34, 38),
-        )
-    };
+        };
 
     egui::Frame::group(ui.style())
         .fill(frame_color)
@@ -236,13 +260,18 @@ fn render_lens_badge(
                             .strong()
                             .color(Color32::from_rgb(140, 200, 255)),
                     );
-                    if optics.lens_profile_override.is_some()
+                    if ((optics.lcp_profile_enabled && optics.lcp_profile_path.is_some())
+                        || optics.lens_profile_override.is_some())
                         && ui
                             .small_button("✖")
                             .on_hover_text(t(Key::InspectorLensProfileReset))
                             .clicked()
                     {
-                        optics.lens_profile_override = None;
+                        if optics.lcp_profile_enabled {
+                            optics.lcp_profile_enabled = false;
+                        } else {
+                            optics.lens_profile_override = None;
+                        }
                         out.needs_preview_update = true;
                         ui.ctx().request_repaint();
                     }
@@ -256,6 +285,56 @@ fn render_lens_badge(
                 }
             });
         });
+}
+
+fn render_lcp_profile_row(
+    ui: &mut Ui,
+    optics: &mut OpticsGradingParams,
+    out: &mut SectionOutput,
+    t: &dyn Fn(Key) -> &'static str,
+) {
+    ui.horizontal_wrapped(|ui| {
+        if ui.small_button(t(Key::InspectorLcpProfileLoad)).clicked() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Adobe LCP (*.lcp)", &["lcp"])
+                .pick_file()
+            {
+                if rraw_optics::LcpProfile::from_file(&path).is_ok() {
+                    optics.lcp_profile_path = Some(path.to_string_lossy().into_owned());
+                    optics.lcp_profile_enabled = true;
+                    out.needs_preview_update = true;
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+        if let Some(path_str) = &optics.lcp_profile_path {
+            let label = std::path::Path::new(path_str)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("profile.lcp");
+            let btn = egui::Button::new(egui::RichText::new(format!("📄 {label}")).size(10.5))
+                .selected(optics.lcp_profile_enabled);
+            if ui
+                .add(btn)
+                .on_hover_text(t(Key::InspectorLcpProfileEnable))
+                .clicked()
+            {
+                optics.lcp_profile_enabled = !optics.lcp_profile_enabled;
+                out.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+            if ui
+                .small_button("✖")
+                .on_hover_text(t(Key::InspectorLcpProfileClear))
+                .clicked()
+            {
+                optics.lcp_profile_path = None;
+                optics.lcp_profile_enabled = false;
+                out.needs_preview_update = true;
+                ui.ctx().request_repaint();
+            }
+        }
+    });
 }
 
 fn render_lens_search(
