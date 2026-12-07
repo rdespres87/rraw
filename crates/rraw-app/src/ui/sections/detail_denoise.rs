@@ -292,12 +292,7 @@ fn render_presence_card(
                     enabled,
                     egui::Slider::new(&mut pct, -100.0..=100.0).show_value(true),
                 );
-                if resp.double_clicked() {
-                    *field = 0.0;
-                    out.mark_custom_preset = true;
-                    out.needs_preview_update = true;
-                    ui.ctx().request_repaint();
-                } else if resp.changed() {
+                if resp.changed() {
                     *field = (pct / 100.0).clamp(-1.0, 1.0);
                     out.mark_custom_preset = true;
                     out.needs_preview_update = true;

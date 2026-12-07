@@ -112,13 +112,6 @@ pub fn render(
     };
     ui.label(status_text);
 
-    if (soft_proof.enabled || soft_proof.show_gamut_warning || soft_proof.simulate_paper_and_ink)
-        && ui.button(t(Key::InspectorResetSoftProof)).clicked()
-    {
-        *soft_proof = SoftProofConfig::default();
-        sp_changed = true;
-    }
-
     if sp_changed {
         out.needs_preview_update = true;
         ui.ctx().request_repaint();

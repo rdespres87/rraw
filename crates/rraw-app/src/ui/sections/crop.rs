@@ -92,19 +92,6 @@ pub fn render(
             *flags.is_crop_editing = true;
             ui.ctx().request_repaint();
         }
-
-        if ui.button(t(Key::InspectorResetCrop)).clicked() {
-            geometry.crop_left = 0.0;
-            geometry.crop_top = 0.0;
-            geometry.crop_right = 1.0;
-            geometry.crop_bottom = 1.0;
-            geometry.crop_aspect = CropAspectRatio::Original;
-            geometry.crop_aspect_inverted = false;
-            *flags.is_crop_editing = false;
-            out.needs_preview_update = true;
-            out.save_sidecar = true;
-            ui.ctx().request_repaint();
-        }
     });
 
     let c_grid = ui.checkbox(flags.show_grid, t(Key::InspectorShowCropGrid));

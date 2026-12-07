@@ -94,15 +94,6 @@ pub fn render(
         }
     }
 
-    ui.separator();
-
-    if ui.button(t(Key::InspectorResetOptical)).clicked() {
-        *optics = OpticsGradingParams::default();
-        out.mark_custom_preset = true;
-        out.needs_preview_update = true;
-        ui.ctx().request_repaint();
-    }
-
     out
 }
 

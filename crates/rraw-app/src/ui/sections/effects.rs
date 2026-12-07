@@ -146,14 +146,5 @@ pub fn render(
         ui.ctx().request_repaint();
     }
 
-    ui.separator();
-
-    if ui.button(t(Key::InspectorResetEffects)).clicked() {
-        *effects = EffectsGradingParams::default();
-        out.mark_custom_preset = true;
-        out.needs_preview_update = true;
-        ui.ctx().request_repaint();
-    }
-
     out
 }

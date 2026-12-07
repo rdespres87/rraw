@@ -17,20 +17,10 @@ pub fn render(
     cur_lang: Language,
 ) -> SectionOutput {
     let mut out = SectionOutput::nothing();
-    let t = |key: Key| key.translate(cur_lang);
 
     render_basic_tone_card(ui, tone, cur_lang, &mut out);
     ui.add_space(6.0);
     render_smart_lighting_card(ui, smart_lighting, cur_lang, &mut out);
-
-    ui.add_space(4.0);
-
-    if ui.button(t(Key::InspectorResetTone)).clicked() {
-        reset_tone_defaults(tone, smart_lighting);
-        out.mark_custom_preset = true;
-        out.needs_preview_update = true;
-        ui.ctx().request_repaint();
-    }
 
     out
 }
@@ -119,12 +109,7 @@ fn render_basic_tone_card(
                 ui.label(t(label_key));
                 let resp =
                     ui.add_enabled(enabled, egui::Slider::new(field, range).show_value(true));
-                if resp.double_clicked() {
-                    *field = 0.0;
-                    out.mark_custom_preset = true;
-                    out.needs_preview_update = true;
-                    ui.ctx().request_repaint();
-                } else if resp.changed() {
+                if resp.changed() {
                     out.mark_custom_preset = true;
                     out.needs_preview_update = true;
                     ui.ctx().request_repaint();
@@ -302,15 +287,7 @@ fn render_smart_lighting_custom_slider(
             .suffix(" %")
             .show_value(true),
     );
-    if resp.double_clicked() {
-        if *value > 0.0 {
-            ui.data_mut(|d| d.insert_temp(stash_id, *value));
-        }
-        *value = 0.0;
-        out.mark_custom_preset = true;
-        out.needs_preview_update = true;
-        ui.ctx().request_repaint();
-    } else if resp.changed() {
+    if resp.changed() {
         *value = (pct / 100.0).clamp(0.0, 1.0);
         out.mark_custom_preset = true;
         out.needs_preview_update = true;
@@ -319,6 +296,7 @@ fn render_smart_lighting_custom_slider(
 }
 
 /// Resets exposure/tone sliders and smart lighting to their default values.
+#[cfg(test)]
 pub(crate) fn reset_tone_defaults(
     tone: &mut ToneGradingParams,
     smart_lighting: &mut SmartLightingParams,
