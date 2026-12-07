@@ -9,6 +9,7 @@ pub mod exif;
 pub mod explorer;
 pub mod explorer_dam;
 pub mod export;
+pub mod export_contact_sheet;
 pub mod export_runner;
 pub mod filmstrip;
 pub mod grid;
