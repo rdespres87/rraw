@@ -677,3 +677,61 @@ pub(super) fn decode_uncompressed_rgb_tiff(
         orientation,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_f16_bits_to_f32() {
+        assert_eq!(f16_bits_to_f32(0x0000), 0.0_f32);
+        assert_eq!(f16_bits_to_f32(0x8000), -0.0_f32);
+        let sub = f16_bits_to_f32(0x0001);
+        assert!(sub > 0.0_f32);
+        assert_eq!(f16_bits_to_f32(0x3C00), 1.0_f32);
+        assert_eq!(f16_bits_to_f32(0xC000), -2.0_f32);
+        assert!(f16_bits_to_f32(0x7C00).is_infinite());
+        assert!(f16_bits_to_f32(0x7E00).is_nan());
+    }
+
+    #[test]
+    fn test_unpredict_f16_predictor3_to_linear() {
+        let f16: [u16; 3] = [0x3C00, 0x3800, 0x3400];
+        let mut row = vec![0_u8; 12];
+        for p in 0..2 {
+            for (c, &bits) in f16.iter().enumerate() {
+                row[p * 3 + c] = (bits >> 8) as u8;
+                row[6 + p * 3 + c] = (bits & 0xFF) as u8;
+            }
+        }
+        for k in (3..12).rev() {
+            row[k] = row[k].wrapping_sub(row[k - 3]);
+        }
+        let result = unpredict_f16_predictor3_to_linear(&row, 2, 1);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], [1.0_f32, 0.5, 0.25]);
+        assert_eq!(result[1], [1.0_f32, 0.5, 0.25]);
+    }
+
+    #[test]
+    fn test_unpredict_f32_predictor3_to_linear() {
+        let vals: [f32; 3] = [1.0, 0.5, 0.25];
+        let mut row = vec![0_u8; 24];
+        for p in 0..2 {
+            for (c, &val) in vals.iter().enumerate() {
+                let b = val.to_be_bytes();
+                row[p * 3 + c] = b[0];
+                row[6 + p * 3 + c] = b[1];
+                row[12 + p * 3 + c] = b[2];
+                row[18 + p * 3 + c] = b[3];
+            }
+        }
+        for k in (3..24).rev() {
+            row[k] = row[k].wrapping_sub(row[k - 3]);
+        }
+        let result = unpredict_f32_predictor3_to_linear(&row, 2, 1);
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], [1.0_f32, 0.5, 0.25]);
+        assert_eq!(result[1], [1.0_f32, 0.5, 0.25]);
+    }
+}
