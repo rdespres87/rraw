@@ -313,15 +313,20 @@ fn execute_gpu_preview_stages(
     let has_color_balance = !grading.color.color_balance.is_neutral();
     let has_hsl_color = !grading.color.hsl_color.is_neutral();
     let has_local_detail = !grading.tone.local_detail.is_neutral();
+    let has_tone_equalizer = !grading.tone.tone_equalizer.is_neutral();
     let has_grain_halation = !grading.effects.grain_halation.is_neutral();
     let s5_params = if has_curves
         || has_clut
         || has_color_balance
         || has_hsl_color
         || has_local_detail
+        || has_tone_equalizer
         || has_grain_halation
     {
         let mut params = Stage5Params::new(width_u32, height_u32, 0, 0, 0.0);
+        if has_tone_equalizer {
+            params = params.with_tone_equalizer(grading.tone.tone_equalizer);
+        }
         if has_color_balance {
             params = params.with_color_balance(grading.color.color_balance);
         }

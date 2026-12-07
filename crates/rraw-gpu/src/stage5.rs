@@ -38,6 +38,7 @@ pub struct Stage5Params {
     pub hsl_color: rraw_core::HslColorGradingParams,
     pub local_detail: rraw_core::LocalDetailParams,
     pub grain_halation: rraw_core::GrainHalationParams,
+    pub tone_equalizer: rraw_core::ToneEqualizerParams,
 }
 
 impl Stage5Params {
@@ -65,6 +66,7 @@ impl Stage5Params {
             hsl_color: rraw_core::HslColorGradingParams::neutral(),
             local_detail: rraw_core::LocalDetailParams::neutral(),
             grain_halation: rraw_core::GrainHalationParams::neutral(),
+            tone_equalizer: rraw_core::ToneEqualizerParams::neutral(),
         }
     }
 
@@ -136,6 +138,16 @@ impl Stage5Params {
         self.grain_halation = grain_halation;
         self
     }
+
+    /// Attaches 8-band ACEScg Tone Equalizer parameters.
+    #[must_use]
+    pub const fn with_tone_equalizer(
+        mut self,
+        tone_equalizer: rraw_core::ToneEqualizerParams,
+    ) -> Self {
+        self.tone_equalizer = tone_equalizer;
+        self
+    }
 }
 
 #[repr(C)]
@@ -171,6 +183,9 @@ struct Stage5UniformsGpu {
     _pad_gh0: u32,
     _pad_gh1: u32,
     _pad_gh2: u32,
+    tone_eq_bands_lo: [f32; 4],
+    tone_eq_bands_hi: [f32; 4],
+    tone_eq_meta: [f32; 4],
 }
 
 /// Headless GPU compute pipeline for Stage 5.
@@ -512,6 +527,28 @@ impl Stage5Pipeline {
             _pad_gh0: 0,
             _pad_gh1: 0,
             _pad_gh2: 0,
+            tone_eq_bands_lo: [
+                params.tone_equalizer.bands_ev[0],
+                params.tone_equalizer.bands_ev[1],
+                params.tone_equalizer.bands_ev[2],
+                params.tone_equalizer.bands_ev[3],
+            ],
+            tone_eq_bands_hi: [
+                params.tone_equalizer.bands_ev[4],
+                params.tone_equalizer.bands_ev[5],
+                params.tone_equalizer.bands_ev[6],
+                params.tone_equalizer.bands_ev[7],
+            ],
+            tone_eq_meta: [
+                if params.tone_equalizer.is_neutral() {
+                    0.0
+                } else {
+                    1.0
+                },
+                params.tone_equalizer.smoothing.clamp(0.0, 1.0),
+                0.0,
+                0.0,
+            ],
         };
 
         let uniform_buffer = ctx

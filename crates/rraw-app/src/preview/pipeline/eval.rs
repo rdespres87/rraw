@@ -340,6 +340,57 @@ impl<'a> PreparedGradingFrame<'a> {
         )
     }
 
+    #[inline]
+    #[must_use]
+    fn evaluate_tone_equalizer_cpu(
+        &self,
+        orig_x: f32,
+        orig_y: f32,
+        center_rgb: [f32; 3],
+    ) -> [f32; 3] {
+        let te = &self.grading.tone.tone_equalizer;
+        let ap1_luma = |rgb: [f32; 3]| -> f32 {
+            0.2722287 * rgb[0].max(0.0) + 0.6740818 * rgb[1].max(0.0) + 0.0536895 * rgb[2].max(0.0)
+        };
+        let y_center = ap1_luma(center_rgb);
+        let smoothing = te.smoothing.clamp(0.0, 1.0);
+        let guided_luma = if smoothing <= 0.01 {
+            y_center
+        } else {
+            let max_x = self.geometry.preview_w.saturating_sub(1);
+            let max_y = self.geometry.preview_h.saturating_sub(1);
+            let ix = (orig_x.round() as isize).clamp(0, max_x as isize);
+            let iy = (orig_y.round() as isize).clamp(0, max_y as isize);
+            let ev_center = y_center.max(1e-5).log2();
+            let sigma_ev = 0.75 + 1.25 * smoothing;
+            let mut sum_w = 0.0f32;
+            let mut sum_wy = 0.0f32;
+            for dy in -1..=1isize {
+                for dx in -1..=1isize {
+                    let ws = match (dx, dy) {
+                        (0, 0) => 4.0,
+                        (0, _) | (_, 0) => 2.0,
+                        _ => 1.0,
+                    };
+                    let cx = (ix + dx).clamp(0, max_x as isize) as usize;
+                    let cy = (iy + dy).clamp(0, max_y as isize) as usize;
+                    let yn = ap1_luma(self.evaluate_pre_stage5_linear(cx, cy));
+                    let d = (yn.max(1e-5).log2() - ev_center) / sigma_ev;
+                    let w = ws * (-0.5 * d * d).exp();
+                    sum_w += w;
+                    sum_wy += w * yn;
+                }
+            }
+            let y_smooth = if sum_w > 0.0 {
+                sum_wy / sum_w
+            } else {
+                y_center
+            };
+            y_center * (1.0 - smoothing) + y_smooth * smoothing
+        };
+        rraw_core::apply_tone_equalizer_acescg(center_rgb, guided_luma, te)
+    }
+
     /// Evaluates the pre-Stage-6 linear ACEScg RGB value `(r, g, b)` and normalized coordinates `(u, v)`.
     #[inline]
     #[must_use]
@@ -354,10 +405,15 @@ impl<'a> PreparedGradingFrame<'a> {
             self.sample_geometry_and_vignette(orig_x, orig_y, identity_xy);
         let base_toned = self.evaluate_pre_stage5_from_sample(sample_idx, v_mult);
         let spots_toned = self.evaluate_pre_stage5_with_spots(orig_x, orig_y, base_toned);
-        let [r_toned, g_toned, b_toned] = if !self.grading.tone.local_detail.is_neutral() {
+        let [r_detail, g_detail, b_detail] = if !self.grading.tone.local_detail.is_neutral() {
             self.evaluate_local_detail_cpu(orig_x, orig_y, spots_toned)
         } else {
             spots_toned
+        };
+        let [r_toned, g_toned, b_toned] = if !self.grading.tone.tone_equalizer.is_neutral() {
+            self.evaluate_tone_equalizer_cpu(orig_x, orig_y, [r_detail, g_detail, b_detail])
+        } else {
+            [r_detail, g_detail, b_detail]
         };
         let [r_cb, g_cb, b_cb] = if !self.grading.color.color_balance.is_neutral() {
             let [r, g, b] = rraw_core::apply_color_balance_acescg(

@@ -29,6 +29,9 @@ struct Stage5Uniforms {
     _pad_gh0: u32,
     _pad_gh1: u32,
     _pad_gh2: u32,
+    tone_eq_bands_lo: vec4<f32>,
+    tone_eq_bands_hi: vec4<f32>,
+    tone_eq_meta: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Stage5Uniforms;
@@ -92,6 +95,59 @@ fn apply_color_balance(rgb: vec3<f32>) -> vec3<f32> {
     let g = select(0.0, sign(x.g) * pow(abs_x.g, p.g), abs_x.g > 1e-7);
     let b = select(0.0, sign(x.b) * pow(abs_x.b, p.b), abs_x.b > 1e-7);
     return vec3<f32>(r, g, b);
+}
+
+fn ap1_luma(rgb: vec3<f32>) -> f32 {
+    return 0.2722287 * max(rgb.r, 0.0) + 0.6740818 * max(rgb.g, 0.0) + 0.0536895 * max(rgb.b, 0.0);
+}
+
+fn eval_guided_luma_3x3(px: i32, py: i32, current_rgb: vec3<f32>, smoothing: f32) -> f32 {
+    let y_center = ap1_luma(current_rgb);
+    if (smoothing <= 0.01) {
+        return y_center;
+    }
+    let ev_center = log2(max(y_center, 1e-5));
+    let sigma_ev = 0.75 + 1.25 * clamp(smoothing, 0.0, 1.0);
+    var sum_w = 0.0;
+    var sum_wy = 0.0;
+    for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
+        for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
+            var ws = 1.0;
+            if (dx == 0 && dy == 0) {
+                ws = 4.0;
+            } else if (dx == 0 || dy == 0) {
+                ws = 2.0;
+            }
+            let yn = ap1_luma(sample_pixel(px + dx, py + dy));
+            let ev_n = log2(max(yn, 1e-5));
+            let d = (ev_n - ev_center) / sigma_ev;
+            let wr = exp(-0.5 * d * d);
+            let w = ws * wr;
+            sum_w += w;
+            sum_wy += w * yn;
+        }
+    }
+    let y_smooth = select(y_center, sum_wy / sum_w, sum_w > 0.0);
+    return mix(y_center, y_smooth, clamp(smoothing, 0.0, 1.0));
+}
+
+fn apply_tone_equalizer(rgb: vec3<f32>, px: i32, py: i32) -> vec3<f32> {
+    let guided_luma = eval_guided_luma_3x3(px, py, rgb, uniforms.tone_eq_meta.y);
+    let ev = clamp(log2(max(guided_luma, 1e-6)), -8.0, 0.0);
+    let centers_lo = vec4<f32>(-7.5, -6.5, -5.5, -4.5);
+    let centers_hi = vec4<f32>(-3.5, -2.5, -1.5, -0.5);
+    let sigma = 0.85;
+    let d_lo = (vec4<f32>(ev) - centers_lo) / sigma;
+    let d_hi = (vec4<f32>(ev) - centers_hi) / sigma;
+    let w_lo = exp(-0.5 * d_lo * d_lo);
+    let w_hi = exp(-0.5 * d_hi * d_hi);
+    let bands_lo = clamp(uniforms.tone_eq_bands_lo, vec4<f32>(-3.0), vec4<f32>(3.0));
+    let bands_hi = clamp(uniforms.tone_eq_bands_hi, vec4<f32>(-3.0), vec4<f32>(3.0));
+    let sum_w = dot(w_lo, vec4<f32>(1.0)) + dot(w_hi, vec4<f32>(1.0));
+    let sum_wb = dot(w_lo, bands_lo) + dot(w_hi, bands_hi);
+    let delta_ev = select(0.0, sum_wb / sum_w, sum_w > 0.0);
+    let gain = exp2(clamp(delta_ev, -4.0, 4.0));
+    return max(rgb * gain, vec3<f32>(0.0));
 }
 
 fn apply_hsl_color(rgb_in: vec3<f32>) -> vec3<f32> {
@@ -289,6 +345,11 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 
         // Rescale RGB proportionally to preserve chromaticity
         current_rgb = max(current_rgb * scale, vec3<f32>(0.0));
+    }
+
+    // Stage 5a-quat: 8-band ACEScg Tone Equalizer
+    if (uniforms.tone_eq_meta.x > 0.5) {
+        current_rgb = apply_tone_equalizer(current_rgb, i32(x), i32(y));
     }
 
     // Stage 5a-bis: 3-Way Color Balance in linear ACEScg

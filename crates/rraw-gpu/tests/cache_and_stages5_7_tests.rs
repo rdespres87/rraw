@@ -113,6 +113,7 @@ fn test_scale_invariance_rmse_between_levels() {
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
         grain_halation: rraw_core::GrainHalationParams::neutral(),
+        tone_equalizer: rraw_core::ToneEqualizerParams::neutral(),
     };
 
     let params_l2 = Stage5Params {
@@ -130,6 +131,7 @@ fn test_scale_invariance_rmse_between_levels() {
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
         grain_halation: rraw_core::GrainHalationParams::neutral(),
+        tone_equalizer: rraw_core::ToneEqualizerParams::neutral(),
     };
 
     let res_l0 = pipeline.execute(&ctx, &rgb_in, &params_l0);
@@ -283,6 +285,7 @@ fn test_stage5_gpu_tone_curves_matches_cpu_reference() {
         hsl_color: rraw_core::HslColorGradingParams::neutral(),
         local_detail: rraw_core::LocalDetailParams::neutral(),
         grain_halation: rraw_core::GrainHalationParams::neutral(),
+        tone_equalizer: rraw_core::ToneEqualizerParams::neutral(),
     };
 
     let gpu_res = pipeline.execute(&ctx, &rgb_in, &params);
@@ -660,5 +663,50 @@ fn stage5_local_detail_uniform_dehaze_parity_and_perf() -> Result<(), Box<dyn st
         elapsed_ms < 50.0,
         "Stage 5 512x512 took {elapsed_ms:.2} ms (unexpected regression)"
     );
+    Ok(())
+}
+
+#[test]
+fn stage5_tone_equalizer_acescg_gpu_cpu_parity_and_nan_safety(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ctx = GpuContext::new_headless()?;
+    let pipeline = Stage5Pipeline::new(&ctx)?;
+
+    // 4x4 uniform-luma patches across the EV range from -7.5 EV to -0.5 EV.
+    let mut rgb_in = Vec::with_capacity(16 * 3);
+    for i in 0..16 {
+        let ev = -7.5 + (i as f32) * 0.5;
+        let v = ev.exp2();
+        rgb_in.extend_from_slice(&[v, v, v]);
+    }
+
+    let te = rraw_core::ToneEqualizerParams {
+        enabled: true,
+        bands_ev: [1.2, 0.8, 0.4, 0.0, -0.3, -0.6, -1.0, -1.5],
+        smoothing: 0.0,
+    };
+
+    let params = Stage5Params::new(4, 4, 0, 0, 0.0).with_tone_equalizer(te);
+    let rgb_out = pipeline.execute(&ctx, &rgb_in, &params)?;
+
+    for &v in &rgb_out {
+        assert!(v.is_finite() && v >= 0.0, "invalid Stage5 output: {v}");
+    }
+
+    for p in 0..16 {
+        let px_in = [rgb_in[p * 3], rgb_in[p * 3 + 1], rgb_in[p * 3 + 2]];
+        let luma = 0.2722287 * px_in[0] + 0.6740818 * px_in[1] + 0.0536895 * px_in[2];
+        let expected = rraw_core::apply_tone_equalizer_acescg(px_in, luma, &te);
+        for c in 0..3 {
+            let gpu = rgb_out[p * 3 + c];
+            let cpu = expected[c];
+            assert!(
+                (gpu - cpu).abs() < 1e-4,
+                "pixel {p} ch {c}: gpu={gpu} cpu={cpu} diff={}",
+                (gpu - cpu).abs()
+            );
+        }
+    }
+
     Ok(())
 }

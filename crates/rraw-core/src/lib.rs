@@ -13,6 +13,7 @@ pub mod hsl_color;
 pub mod local_detail;
 pub mod profiling;
 pub mod recipe;
+pub mod tone_equalizer;
 
 pub use build_info::*;
 pub use color_balance::*;
@@ -23,6 +24,7 @@ pub use hsl_color::*;
 pub use local_detail::*;
 pub use profiling::*;
 pub use recipe::*;
+pub use tone_equalizer::*;
 
 pub mod pipeline_types;
 #[cfg(test)]
