@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for `Color Wheels` & `Tone Equalizer` (`Lot 7.4`, `v0.7.0`+)**:
-  - **Verified Baseline**: **846 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
-  - **Just Completed**: CoreML ANE AI Mask Segmentation (`semantic_segmenter.mlmodelc` + `sam_segmenter.mlmodelc` with Rec.709 joint-bilateral edge refinement and CPU fallback), centralized `ActiveModalDialog::Models` manager with clickable status badges, persisted `"section_masks_ai_guide"` inline user guide (`en`/`fr`/`es`), and pretrained `DeepLabV3_MobileNet_V3_Large` CoreML exporter (`scripts/mask_models_coreml.py`).
-  - **Preceding**: Standalone ACEScg `RangeMask` (`4cbd5be`), Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`), ISO/EXIF Auto Denoise & Export ANE Threshold (`f940a26`), CoreML ANE Neural Sharpening (`3c2f2be`).
+- **Ready for `.lcp` & `.dcp` Profiles (`Lot 8.1`, `v0.8.0`)**:
+  - **Verified Baseline**: **853 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**.
+  - **Just Completed**: ACEScg Color Wheels & 8-Band Tone Equalizer (`rraw-core/src/tone_equalizer.rs`, `Stage5UniformsGpu` + `stage5_color_laplacian.wgsl` 3x3 guided luminance + `eval.rs` CPU parity, dedicated `DarkroomSection::{ToneEqualizer, ColorWheels}` with 1-click toggles and interactive hue/chroma wheels, `en`/`fr`/`es` i18n).
+  - **Preceding**: CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`), Inspector UI reorganization (`47e0a1a`), 120 Hz GPU Micro-Detail (`25fb37c`).
 
 ---
 
