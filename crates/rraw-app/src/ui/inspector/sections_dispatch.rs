@@ -31,14 +31,17 @@ impl RrawApp {
                         .custom_highlight_compression
                         != 0.0
             }
+            DarkroomSection::ToneEqualizer => {
+                !self.session.grading.tone.tone_equalizer.is_neutral()
+            }
             DarkroomSection::ToneCurves => !self.session.grading.tone_curves.is_identity(),
             DarkroomSection::WhiteBalanceColor => {
                 (self.session.grading.color.kelvin - 5500.0).abs() > 1.0
                     || self.session.grading.color.tint != 0.0
                     || self.session.grading.custom_clut.is_some()
                     || self.session.grading.color.is_monochrome
-                    || !self.session.grading.color.color_balance.is_neutral()
             }
+            DarkroomSection::ColorWheels => !self.session.grading.color.color_balance.is_neutral(),
             DarkroomSection::HslColor => !self.session.grading.color.hsl_color.is_neutral(),
             DarkroomSection::SoftProofing => self.session.grading.soft_proof.enabled,
             DarkroomSection::DetailDenoise => {
@@ -104,6 +107,10 @@ impl RrawApp {
                 self.session.grading.smart_lighting =
                     DarkroomGradingState::default().smart_lighting;
             }
+            DarkroomSection::ToneEqualizer => {
+                self.session.grading.tone.tone_equalizer =
+                    rraw_core::ToneEqualizerParams::neutral();
+            }
             DarkroomSection::ToneCurves => {
                 self.session.grading.tone_curves = rraw_core::curves::ToneCurvesRecipe::default();
             }
@@ -112,8 +119,10 @@ impl RrawApp {
                 self.session.grading.color.tint = 0.0;
                 self.session.grading.custom_clut = None;
                 self.session.grading.color.is_monochrome = false;
-                self.session.grading.color.color_balance = rraw_core::ColorBalanceParams::default();
                 self.session.grading.color.display_transform = rraw_color::DisplayTransform::AgX;
+            }
+            DarkroomSection::ColorWheels => {
+                self.session.grading.color.color_balance = rraw_core::ColorBalanceParams::default();
             }
             DarkroomSection::HslColor => {
                 self.session.grading.color.hsl_color = rraw_core::HslColorGradingParams::neutral();
@@ -218,6 +227,16 @@ impl RrawApp {
                 ui,
                 &mut self.session.grading.color,
                 &mut self.session.grading.tone,
+                cur_lang,
+            ),
+            DarkroomSection::ToneEqualizer => sections::tone_equalizer::render(
+                ui,
+                &mut self.session.grading.tone.tone_equalizer,
+                cur_lang,
+            ),
+            DarkroomSection::ColorWheels => sections::color_wheels::render(
+                ui,
+                &mut self.session.grading.color.color_balance,
                 cur_lang,
             ),
             DarkroomSection::HslColor => self.with_canvas_tool_reconcile(|app| {

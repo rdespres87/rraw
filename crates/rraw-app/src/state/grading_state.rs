@@ -73,9 +73,13 @@ pub struct SectionToggles {
     #[serde(default = "default_true_bool")]
     pub exposure_tone: bool,
     #[serde(default = "default_true_bool")]
+    pub tone_equalizer: bool,
+    #[serde(default = "default_true_bool")]
     pub tone_curves: bool,
     #[serde(default = "default_true_bool")]
     pub white_balance: bool,
+    #[serde(default = "default_true_bool")]
+    pub color_wheels: bool,
     #[serde(default = "default_true_bool")]
     pub hsl_color: bool,
     #[serde(default = "default_true_bool")]
@@ -96,8 +100,10 @@ impl Default for SectionToggles {
     fn default() -> Self {
         Self {
             exposure_tone: true,
+            tone_equalizer: true,
             tone_curves: true,
             white_balance: true,
+            color_wheels: true,
             hsl_color: true,
             detail_denoise: true,
             optics: true,
@@ -115,8 +121,10 @@ impl SectionToggles {
     pub const fn untouched_raw() -> Self {
         Self {
             exposure_tone: false,
+            tone_equalizer: false,
             tone_curves: false,
             white_balance: false,
+            color_wheels: false,
             hsl_color: false,
             detail_denoise: false,
             optics: false,
@@ -179,8 +187,10 @@ impl DarkroomGradingState {
     pub const fn is_section_enabled(&self, section: DarkroomSection) -> bool {
         match section {
             DarkroomSection::ExposureTone => self.section_toggles.exposure_tone,
+            DarkroomSection::ToneEqualizer => self.section_toggles.tone_equalizer,
             DarkroomSection::ToneCurves => self.section_toggles.tone_curves,
             DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance,
+            DarkroomSection::ColorWheels => self.section_toggles.color_wheels,
             DarkroomSection::HslColor => self.section_toggles.hsl_color,
             DarkroomSection::SoftProofing => self.soft_proof.enabled,
             DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise,
@@ -200,8 +210,10 @@ impl DarkroomGradingState {
     pub fn set_section_enabled(&mut self, section: DarkroomSection, enabled: bool) {
         match section {
             DarkroomSection::ExposureTone => self.section_toggles.exposure_tone = enabled,
+            DarkroomSection::ToneEqualizer => self.section_toggles.tone_equalizer = enabled,
             DarkroomSection::ToneCurves => self.section_toggles.tone_curves = enabled,
             DarkroomSection::WhiteBalanceColor => self.section_toggles.white_balance = enabled,
+            DarkroomSection::ColorWheels => self.section_toggles.color_wheels = enabled,
             DarkroomSection::HslColor => self.section_toggles.hsl_color = enabled,
             DarkroomSection::SoftProofing => self.soft_proof.enabled = enabled,
             DarkroomSection::DetailDenoise => self.section_toggles.detail_denoise = enabled,
@@ -227,17 +239,27 @@ impl DarkroomGradingState {
         let mut out = self.clone();
 
         if !self.section_toggles.exposure_tone {
+            let preserved_te = out.tone.tone_equalizer;
             out.tone = ToneGradingParams::untouched_raw();
+            out.tone.tone_equalizer = preserved_te;
             out.smart_lighting = Self::untouched_raw().smart_lighting;
+        }
+        if !self.section_toggles.tone_equalizer {
+            out.tone.tone_equalizer.enabled = false;
         }
         if !self.section_toggles.tone_curves {
             out.tone_curves = rraw_core::curves::ToneCurvesRecipe::default();
         }
         if !self.section_toggles.white_balance {
             let preserved_hsl = out.color.hsl_color;
+            let preserved_cb = out.color.color_balance;
             out.color = ColorGradingParams::untouched_raw();
             out.color.hsl_color = preserved_hsl;
+            out.color.color_balance = preserved_cb;
             out.custom_clut = None;
+        }
+        if !self.section_toggles.color_wheels {
+            out.color.color_balance = rraw_core::ColorBalanceParams::default();
         }
         if !self.section_toggles.hsl_color {
             out.color.hsl_color = rraw_core::HslColorGradingParams::neutral();

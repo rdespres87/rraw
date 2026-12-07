@@ -191,8 +191,10 @@ fn app_layout_config_serialization_roundtrips() {
 fn test_tool_family_categorization_and_palette_grouping() {
     use app::{DarkroomSection, ToolFamily};
 
-    // DarkroomSection::ALL must contain exactly 15 modules including LocalMasks, AiSemanticMasks, Spots, ToneCurves, and Effects
-    assert_eq!(DarkroomSection::ALL.len(), 15);
+    // DarkroomSection::ALL must contain exactly 17 modules including ToneEqualizer, ColorWheels, LocalMasks, AiSemanticMasks, Spots, ToneCurves, and Effects
+    assert_eq!(DarkroomSection::ALL.len(), 17);
+    assert!(DarkroomSection::ALL.contains(&DarkroomSection::ToneEqualizer));
+    assert!(DarkroomSection::ALL.contains(&DarkroomSection::ColorWheels));
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::LocalMasks));
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::ToneCurves));
     assert!(DarkroomSection::ALL.contains(&DarkroomSection::ExposureTone));
@@ -201,12 +203,14 @@ fn test_tool_family_categorization_and_palette_grouping() {
 
     // Verify family mapping
     assert_eq!(DarkroomSection::ExposureTone.family(), ToolFamily::Light);
+    assert_eq!(DarkroomSection::ToneEqualizer.family(), ToolFamily::Light);
     assert_eq!(DarkroomSection::ToneCurves.family(), ToolFamily::Light);
     assert_eq!(DarkroomSection::Effects.family(), ToolFamily::Effects);
     assert_eq!(
         DarkroomSection::WhiteBalanceColor.family(),
         ToolFamily::Color
     );
+    assert_eq!(DarkroomSection::ColorWheels.family(), ToolFamily::Color);
     assert_eq!(DarkroomSection::HslColor.family(), ToolFamily::Color);
     assert_eq!(DarkroomSection::SoftProofing.family(), ToolFamily::Color);
     assert_eq!(DarkroomSection::DetailDenoise.family(), ToolFamily::Detail);
@@ -259,7 +263,7 @@ fn test_layout_config_family_and_active_tools_persistence() -> Result<(), Box<dy
 
     assert_eq!(restored.inspector.active_tool_family, ToolFamily::Light);
     assert!(restored.inspector.active_tools_only);
-    assert_eq!(restored.inspector.section_order.len(), 15);
+    assert_eq!(restored.inspector.section_order.len(), 17);
 
     // Verify sections matching the Light family
     let light_sections: Vec<_> = restored
@@ -271,7 +275,11 @@ fn test_layout_config_family_and_active_tools_persistence() -> Result<(), Box<dy
         .collect();
     assert_eq!(
         light_sections,
-        vec![DarkroomSection::ExposureTone, DarkroomSection::ToneCurves,]
+        vec![
+            DarkroomSection::ExposureTone,
+            DarkroomSection::ToneEqualizer,
+            DarkroomSection::ToneCurves,
+        ]
     );
     let effects_sections: Vec<_> = restored
         .inspector

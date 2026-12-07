@@ -309,7 +309,7 @@ impl RrawApp {
                                 "Inspector.ActiveModuleTooltip",
                             ));
                         }
-                        ui.label(header_title);
+                        ui.add(egui::Label::new(header_title).truncate());
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if !is_last

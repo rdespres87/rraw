@@ -2,6 +2,7 @@
 
 //! Modular UI inspector sections decomposed from monolithic inspector view.
 
+pub mod color_wheels;
 pub mod crop;
 pub mod detail_denoise;
 pub mod effects;
@@ -14,6 +15,7 @@ pub mod soft_proofing;
 pub mod spots;
 pub mod straighten;
 pub mod timelapse;
+pub mod tone_equalizer;
 pub mod white_balance;
 
 /// Standard return payload for UI darkroom sections.

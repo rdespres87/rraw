@@ -364,10 +364,12 @@ pub enum OpticalCorrectionTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DarkroomSection {
     ExposureTone,
+    ToneEqualizer,
     LocalMasks,
     AiSemanticMasks,
     ToneCurves,
     WhiteBalanceColor,
+    ColorWheels,
     HslColor,
     SoftProofing,
     Timelapse,
@@ -383,10 +385,12 @@ pub enum DarkroomSection {
 }
 
 impl DarkroomSection {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::ExposureTone,
+        Self::ToneEqualizer,
         Self::ToneCurves,
         Self::WhiteBalanceColor,
+        Self::ColorWheels,
         Self::HslColor,
         Self::SoftProofing,
         Self::DetailDenoise,
@@ -409,9 +413,11 @@ impl DarkroomSection {
     #[must_use]
     pub const fn family(self) -> ToolFamily {
         match self {
-            Self::ExposureTone | Self::ToneCurves => ToolFamily::Light,
+            Self::ExposureTone | Self::ToneEqualizer | Self::ToneCurves => ToolFamily::Light,
             Self::Effects => ToolFamily::Effects,
-            Self::WhiteBalanceColor | Self::HslColor | Self::SoftProofing => ToolFamily::Color,
+            Self::WhiteBalanceColor | Self::ColorWheels | Self::HslColor | Self::SoftProofing => {
+                ToolFamily::Color
+            }
             Self::DetailDenoise => ToolFamily::Detail,
             Self::Crop | Self::Straighten | Self::Geometry | Self::OpticalCorrections => {
                 ToolFamily::Geometry
@@ -426,10 +432,12 @@ impl DarkroomSection {
     pub fn title_lang(self, lang: Language) -> &'static str {
         match self {
             Self::ExposureTone => Key::SectionExposureTone.translate(lang),
+            Self::ToneEqualizer => Key::SectionToneEqualizer.translate(lang),
             Self::LocalMasks => Key::SectionLocalMasks.translate(lang),
             Self::AiSemanticMasks => Key::SectionAiSemanticMasks.translate(lang),
             Self::ToneCurves => Key::SectionToneCurves.translate(lang),
             Self::WhiteBalanceColor => Key::SectionWhiteBalanceColor.translate(lang),
+            Self::ColorWheels => Key::SectionColorWheels.translate(lang),
             Self::HslColor => crate::i18n::tc(lang, "SectionHslColor"),
             Self::SoftProofing => Key::SectionSoftProofing.translate(lang),
             Self::Timelapse => Key::SectionTimelapse.translate(lang),

@@ -306,3 +306,40 @@ fn test_submenu_collapsing_headers_persist_across_language_switch() {
         assert!(CollapsingState::load(&ctx, id).is_some_and(|s| s.is_open()));
     }
 }
+
+#[test]
+fn test_tone_equalizer_and_color_wheels_sections_and_toggle_bypass() {
+    with_test_ui(|ui| {
+        let mut te = rraw_core::ToneEqualizerParams::neutral();
+        let te_out = rraw_app::ui::sections::tone_equalizer::render(ui, &mut te, Language::Fr);
+        assert!(!te_out.mark_custom_preset);
+        assert!(!te_out.needs_preview_update);
+
+        let mut cw = rraw_core::ColorBalanceParams::default();
+        let cw_out = rraw_app::ui::sections::color_wheels::render(ui, &mut cw, Language::En);
+        assert!(!cw_out.mark_custom_preset);
+        assert!(!cw_out.needs_preview_update);
+    });
+
+    let mut grading = rraw_app::state::DarkroomGradingState::default();
+    grading.tone.tone_equalizer.bands_ev[0] = 1.5;
+    grading.color.color_balance.shadows.chroma = 0.5;
+    assert!(!grading
+        .resolved_for_render()
+        .tone
+        .tone_equalizer
+        .is_neutral());
+    assert!(!grading
+        .resolved_for_render()
+        .color
+        .color_balance
+        .is_neutral());
+
+    grading.set_section_enabled(rraw_app::state::DarkroomSection::ToneEqualizer, false);
+    grading.set_section_enabled(rraw_app::state::DarkroomSection::ColorWheels, false);
+    let bypassed = grading.resolved_for_render();
+    assert!(bypassed.tone.tone_equalizer.is_neutral());
+    assert!(bypassed.color.color_balance.is_neutral());
+    assert!((grading.tone.tone_equalizer.bands_ev[0] - 1.5).abs() < 1e-6);
+    assert!((grading.color.color_balance.shadows.chroma - 0.5).abs() < 1e-6);
+}
