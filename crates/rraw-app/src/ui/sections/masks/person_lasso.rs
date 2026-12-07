@@ -154,6 +154,9 @@ fn render_person_masks_subsection(
                         )
                         .changed()
                     {
+                        if !layer.enabled && *ctx.show_person_mask_overlay == Some(layer.region) {
+                            *ctx.show_person_mask_overlay = None;
+                        }
                         changed = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -272,6 +275,9 @@ fn render_lasso_masks_subsection(
                         .checkbox(&mut layer.enabled, egui::RichText::new(title).strong())
                         .changed()
                     {
+                        if !layer.enabled && *ctx.show_lasso_mask_overlay == Some(idx) {
+                            *ctx.show_lasso_mask_overlay = None;
+                        }
                         changed = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

@@ -231,9 +231,9 @@ impl PrecomputedLassoGrid {
         let key = LassoCacheKey::for_layer(base, layer);
 
         let (width, height, weights) = lookup_or_compute_lasso_grid(key, || {
-            if !layer.prompts.is_empty() {
+            if !layer.prompts.is_empty() || layer.points.len() >= 3 {
                 if let Some(b) = base {
-                    let (cal_rgb, sam_w, sam_h) = build_calibrated_srgb_for_sam(b, 192);
+                    let (cal_rgb, sam_w, sam_h) = build_calibrated_srgb_for_sam(b, 512);
                     let segmenter = AneSamSegmenter::new();
                     if let Ok(sam_res) = segmenter.segment_prompts(
                         &cal_rgb,

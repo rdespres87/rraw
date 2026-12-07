@@ -30,25 +30,30 @@ pub fn infer_preview_semantic_masks(
         });
     }
 
-    let step = (width / 160).max(1);
+    let step = (width / 512).max(1);
     let sem_w = (width / step).max(1);
     let sem_h = (height / step).max(1);
     let mut cal_rgb = Vec::with_capacity(sem_w * sem_h);
 
     for sy in 0..sem_h {
-        let py = (sy * step).min(height - 1);
+        let py =
+            ((((sy as f32 + 0.5) / sem_h as f32) * height as f32).floor() as usize).min(height - 1);
         for sx in 0..sem_w {
-            let px = (sx * step).min(width - 1);
+            let px = ((((sx as f32 + 0.5) / sem_w as f32) * width as f32).floor() as usize)
+                .min(width - 1);
             let [mr, mg, mb] = samples_rgb[py * width + px];
             let r_wb = mr * as_shot_wb[0];
             let g_wb = mg * as_shot_wb[1];
             let b_wb = mb * as_shot_wb[2];
-            let r =
-                (cam_to_srgb[0] * r_wb + cam_to_srgb[1] * g_wb + cam_to_srgb[2] * b_wb).max(0.0);
-            let g =
-                (cam_to_srgb[3] * r_wb + cam_to_srgb[4] * g_wb + cam_to_srgb[5] * b_wb).max(0.0);
-            let b =
-                (cam_to_srgb[6] * r_wb + cam_to_srgb[7] * g_wb + cam_to_srgb[8] * b_wb).max(0.0);
+            let r = (cam_to_srgb[0] * r_wb + cam_to_srgb[1] * g_wb + cam_to_srgb[2] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
+            let g = (cam_to_srgb[3] * r_wb + cam_to_srgb[4] * g_wb + cam_to_srgb[5] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
+            let b = (cam_to_srgb[6] * r_wb + cam_to_srgb[7] * g_wb + cam_to_srgb[8] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
             cal_rgb.push([r, g, b]);
         }
     }
@@ -156,24 +161,29 @@ pub fn infer_preview_person_masks(
         return hit;
     }
 
-    let step = (width / 160).max(1);
+    let step = (width / 512).max(1);
     let sem_w = (width / step).max(1);
     let sem_h = (height / step).max(1);
     let mut cal_rgb = Vec::with_capacity(sem_w * sem_h);
     for sy in 0..sem_h {
-        let py = (sy * step).min(height - 1);
+        let py =
+            ((((sy as f32 + 0.5) / sem_h as f32) * height as f32).floor() as usize).min(height - 1);
         for sx in 0..sem_w {
-            let px = (sx * step).min(width - 1);
+            let px = ((((sx as f32 + 0.5) / sem_w as f32) * width as f32).floor() as usize)
+                .min(width - 1);
             let [mr, mg, mb] = samples_rgb[py * width + px];
             let r_wb = mr * as_shot_wb[0];
             let g_wb = mg * as_shot_wb[1];
             let b_wb = mb * as_shot_wb[2];
-            let r =
-                (cam_to_srgb[0] * r_wb + cam_to_srgb[1] * g_wb + cam_to_srgb[2] * b_wb).max(0.0);
-            let g =
-                (cam_to_srgb[3] * r_wb + cam_to_srgb[4] * g_wb + cam_to_srgb[5] * b_wb).max(0.0);
-            let b =
-                (cam_to_srgb[6] * r_wb + cam_to_srgb[7] * g_wb + cam_to_srgb[8] * b_wb).max(0.0);
+            let r = (cam_to_srgb[0] * r_wb + cam_to_srgb[1] * g_wb + cam_to_srgb[2] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
+            let g = (cam_to_srgb[3] * r_wb + cam_to_srgb[4] * g_wb + cam_to_srgb[5] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
+            let b = (cam_to_srgb[6] * r_wb + cam_to_srgb[7] * g_wb + cam_to_srgb[8] * b_wb)
+                .clamp(0.0, 1.0)
+                .powf(1.0 / 2.2);
             cal_rgb.push([r, g, b]);
         }
     }
