@@ -28,6 +28,8 @@ impl RrawApp {
             self.render_exif_summary_grid(ui, max_val_w);
             ui.add_space(6.0);
             self.render_exif_export_buttons(ui);
+            ui.add_space(6.0);
+            self.render_keywords_section(ui);
             self.render_exif_detailed_tags(ui, max_val_w);
         });
     }

@@ -343,6 +343,31 @@ impl RrawApp {
         self.session.virtual_copies = loaded_sidecar.virtual_copies;
         self.session.active_virtual_copy = loaded_sidecar.active_virtual_copy;
         self.session.master_recipe = loaded_sidecar.master_recipe;
+        if !loaded_sidecar.keywords.is_empty() {
+            self.library
+                .photo_keywords
+                .insert(abs_path.clone(), loaded_sidecar.keywords);
+        } else if !self.library.photo_keywords.contains_key(&abs_path) {
+            if let Some(xmp) = rraw_storage::read_xmp_sidecar(&abs_path) {
+                if !xmp.keywords.is_empty() {
+                    self.library
+                        .photo_keywords
+                        .insert(abs_path.clone(), xmp.keywords);
+                }
+                if disk_rating.is_none() {
+                    if let Some(xr) = xmp.rating {
+                        self.library.photo_ratings.insert(abs_path.clone(), xr);
+                    }
+                }
+                if loaded_sidecar.color_label == rraw_core::ColorLabel::None {
+                    if let Some(xl) = xmp.label {
+                        if xl != rraw_core::ColorLabel::None {
+                            self.library.photo_labels.insert(abs_path.clone(), xl);
+                        }
+                    }
+                }
+            }
+        }
 
         // Check if photo is already cached in memory for instantaneous 0 ms switching
         if let Some(pos) = self

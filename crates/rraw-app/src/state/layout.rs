@@ -25,6 +25,9 @@ pub struct InspectorLayoutConfig {
     /// Persisted open/collapsed state of EXIF Detailed Tags section.
     #[serde(default = "default_true")]
     pub exif_detailed_tags_open: bool,
+    /// Persisted open/collapsed state of IPTC/XMP Keywords section.
+    #[serde(default = "default_true")]
+    pub keywords_section_open: bool,
     /// Persisted open/collapsed state of the AI & Contour Masks inline user guide.
     #[serde(default = "default_true")]
     pub masks_ai_guide_open: bool,
@@ -39,6 +42,7 @@ impl Default for InspectorLayoutConfig {
             open_sections: default_open_sections(),
             family_closed_sections: Vec::new(),
             exif_detailed_tags_open: true,
+            keywords_section_open: true,
             masks_ai_guide_open: true,
         }
     }

@@ -9,6 +9,7 @@ pub mod effects;
 pub mod exposure_tone;
 pub mod geometry;
 pub mod hsl_color;
+pub mod keywords;
 pub mod masks;
 pub mod optics;
 pub mod soft_proofing;

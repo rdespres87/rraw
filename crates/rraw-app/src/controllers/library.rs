@@ -23,6 +23,7 @@ pub struct DamQueryWorkerMsg {
     pub matched_paths: Option<HashSet<PathBuf>>,
     pub cameras: Vec<String>,
     pub lenses: Vec<String>,
+    pub keywords: Vec<String>,
     pub collections: Vec<rraw_storage::SmartCollection>,
 }
 
@@ -49,6 +50,8 @@ pub struct FilterState {
     pub dam_available_cameras: Vec<String>,
     /// Distinct lens models discovered in the active DAM database.
     pub dam_available_lenses: Vec<String>,
+    /// Distinct IPTC/XMP keywords discovered in the active DAM database.
+    pub dam_available_keywords: Vec<String>,
     /// Saved smart collections loaded from the active DAM database.
     pub smart_collections: Vec<rraw_storage::SmartCollection>,
     /// Currently selected smart collection ID, if any.
@@ -85,6 +88,7 @@ impl Default for FilterState {
             dam_matched_paths: None,
             dam_available_cameras: Vec::new(),
             dam_available_lenses: Vec::new(),
+            dam_available_keywords: Vec::new(),
             smart_collections: Vec::new(),
             active_smart_collection_id: None,
             new_collection_name: String::new(),
@@ -201,6 +205,10 @@ pub struct LibraryController {
     pub photo_picks: HashMap<PathBuf, rraw_core::PickStatus>,
     /// Per-photo color label persisted by photo path.
     pub photo_labels: HashMap<PathBuf, rraw_core::ColorLabel>,
+    /// Per-photo IPTC/XMP keywords persisted by photo path.
+    pub photo_keywords: HashMap<PathBuf, Vec<String>>,
+    /// Text input buffer for adding a new keyword to the active photo.
+    pub new_keyword_input: String,
     /// Timestamp of last automatic filesystem check for new/deleted photos in `current_directory`.
     pub last_dir_poll: std::time::Instant,
     /// Centralized rebuildable SQLite library index (`library.db`).
@@ -236,6 +244,8 @@ impl LibraryController {
             photo_ratings: HashMap::new(),
             photo_picks: HashMap::new(),
             photo_labels: HashMap::new(),
+            photo_keywords: HashMap::new(),
+            new_keyword_input: String::new(),
             last_dir_poll: std::time::Instant::now(),
             global_library: None,
             custom_library_db_path: None,

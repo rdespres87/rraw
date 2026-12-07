@@ -162,6 +162,36 @@ impl RrawApp {
                     }
                 });
 
+                if !self.library.filters.dam_available_keywords.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        for kw in self
+                            .library
+                            .filters
+                            .dam_available_keywords
+                            .iter()
+                            .take(6)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                        {
+                            let selected = self.library.filters.dam_filter.keyword.as_deref()
+                                == Some(kw.as_str());
+                            if ui.selectable_label(selected, &kw).clicked() {
+                                if selected {
+                                    self.library.filters.dam_filter.keyword = None;
+                                    self.library.filters.dam_keyword_input.clear();
+                                } else {
+                                    self.library.filters.dam_filter.keyword = Some(kw.clone());
+                                    self.library.filters.dam_keyword_input = kw;
+                                }
+                                self.library.filters.active_smart_collection_id = None;
+                                dirty = true;
+                            }
+                        }
+                    });
+                }
+
                 ui.horizontal(|ui| {
                     if ui
                         .small_button(crate::i18n::tc(lang, "Explorer.DamReset"))

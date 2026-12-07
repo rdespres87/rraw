@@ -96,6 +96,8 @@ pub struct SidecarRecipe {
     pub virtual_copies: Vec<VirtualCopy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_virtual_copy: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
 }
 
 impl SidecarRecipe {
@@ -145,6 +147,7 @@ impl SidecarRecipe {
             snapshots: Vec::new(),
             virtual_copies: Vec::new(),
             active_virtual_copy: None,
+            keywords: Vec::new(),
         }
     }
 
@@ -248,10 +251,11 @@ pub struct SidecarHistoryRef<'a> {
     pub virtual_copies: &'a [VirtualCopy],
     pub active_virtual_copy: Option<usize>,
     pub master_recipe: Option<&'a SidecarRecipe>,
+    pub keywords: Option<&'a [String]>,
 }
 
 /// Persists `<photo>.rraw.json` including rating, pick status, and color label,
-/// preserving any existing snapshots and virtual copies already stored on disk.
+/// preserving any existing snapshots, virtual copies, and keywords already stored on disk.
 pub fn save_photo_sidecars_with_flags(
     photo_path: &Path,
     grading: &DarkroomGradingState,
@@ -265,6 +269,7 @@ pub fn save_photo_sidecars_with_flags(
         virtual_copies: &existing.virtual_copies,
         active_virtual_copy: existing.active_virtual_copy,
         master_recipe: existing.master_recipe.as_deref(),
+        keywords: Some(&existing.keywords),
     };
     save_photo_sidecars_with_history(
         photo_path,
@@ -327,6 +332,9 @@ pub fn save_photo_sidecars_with_history(
     recipe.active_virtual_copy = history
         .active_virtual_copy
         .filter(|&i| i < recipe.virtual_copies.len());
+    if let Some(kws) = history.keywords {
+        recipe.keywords = kws.to_vec();
+    }
 
     if let Ok(json_str) = serde_json::to_string_pretty(&recipe) {
         if let Err(err) = atomic_write_str(&sidecars.recipe_json, &json_str) {
@@ -392,6 +400,7 @@ pub struct LoadedSidecar {
     pub virtual_copies: Vec<VirtualCopy>,
     pub active_virtual_copy: Option<usize>,
     pub master_recipe: Option<Box<SidecarRecipe>>,
+    pub keywords: Vec<String>,
 }
 
 /// Attempts to load non-destructive settings from canonical `.rraw/<photo>.rraw.json`.
@@ -411,10 +420,12 @@ pub fn load_photo_sidecars_full(photo_path: &Path) -> LoadedSidecar {
     if sidecars.recipe_json.exists() {
         if let Ok(content) = std::fs::read_to_string(&sidecars.recipe_json) {
             if let Ok(mut recipe) = serde_json::from_str::<SidecarRecipe>(&content) {
-                let mut snapshots = std::mem::take(&mut recipe.snapshots);
+                let snapshots = std::mem::take(&mut recipe.snapshots);
+                let mut snapshots = snapshots;
                 snapshots.truncate(MAX_SNAPSHOTS);
                 let mut virtual_copies = std::mem::take(&mut recipe.virtual_copies);
                 virtual_copies.truncate(MAX_VIRTUAL_COPIES);
+                let keywords = std::mem::take(&mut recipe.keywords);
                 let active_virtual_copy = recipe
                     .active_virtual_copy
                     .filter(|&idx| idx < virtual_copies.len());
@@ -432,6 +443,7 @@ pub fn load_photo_sidecars_full(photo_path: &Path) -> LoadedSidecar {
                 out.snapshots = snapshots;
                 out.virtual_copies = virtual_copies;
                 out.active_virtual_copy = active_virtual_copy;
+                out.keywords = keywords;
                 out.master_recipe = Some(Box::new(recipe));
                 out.grading = Some(state);
             }
@@ -461,6 +473,17 @@ mod tests {
         assert!(parsed.virtual_copies.is_empty());
         assert_eq!(parsed.active_virtual_copy, None);
         assert_eq!(parsed.rating, 4);
+        assert!(parsed.keywords.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn sidecar_recipe_roundtrips_keywords() -> Result<(), Box<dyn std::error::Error>> {
+        let mut recipe = SidecarRecipe::from_state(&DarkroomGradingState::default(), 5);
+        recipe.keywords = vec!["Alps".to_owned(), "Nature|Mountain".to_owned()];
+        let json = serde_json::to_string(&recipe)?;
+        let parsed: SidecarRecipe = serde_json::from_str(&json)?;
+        assert_eq!(parsed.keywords, recipe.keywords);
         Ok(())
     }
 }

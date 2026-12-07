@@ -54,10 +54,16 @@ impl RrawApp {
 
         std::thread::spawn(move || {
             for path in &entries {
-                let needs_index = match dam.get_photo(path) {
+                let mut needs_index = match dam.get_photo(path) {
                     Ok(Some(existing)) => existing.camera_model.eq_ignore_ascii_case("KP"),
                     _ => true,
                 };
+                if !needs_index
+                    && rraw_storage::find_xmp_sidecar(path).is_some()
+                    && dam.get_photo_keywords(path).is_ok_and(|k| k.is_empty())
+                {
+                    needs_index = true;
+                }
                 if needs_index {
                     let meta_opt = rraw_decode::exif::probe_photo_metadata(path).or_else(|| {
                         rraw_core::NoiseProfile::new(
@@ -88,6 +94,22 @@ impl RrawApp {
                         })
                     });
                     if let Some(mut meta) = meta_opt {
+                        let loaded_sc = crate::sidecar::load_photo_sidecars_full(path);
+                        if !loaded_sc.keywords.is_empty() {
+                            meta.keywords = loaded_sc.keywords;
+                        } else if let Some(xmp) = rraw_storage::read_xmp_sidecar(path) {
+                            meta.keywords = xmp.keywords;
+                            if loaded_sc.rating.is_none() {
+                                if let Some(xr) = xmp.rating {
+                                    meta.rating = xr;
+                                }
+                            }
+                            if loaded_sc.color_label == rraw_core::ColorLabel::None {
+                                if let Some(xl) = xmp.label {
+                                    meta.label = xl;
+                                }
+                            }
+                        }
                         if let Some(&r) = ratings.get(path) {
                             meta.rating = r;
                         }
@@ -104,6 +126,7 @@ impl RrawApp {
 
             let cameras = dam.distinct_camera_models().unwrap_or_default();
             let lenses = dam.distinct_lens_models().unwrap_or_default();
+            let keywords = dam.distinct_keywords().unwrap_or_default();
             let collections = dam.list_smart_collections().unwrap_or_default();
             let matched_paths = if is_default_filter {
                 None
@@ -121,6 +144,7 @@ impl RrawApp {
                 matched_paths,
                 cameras,
                 lenses,
+                keywords,
                 collections,
             });
             if let Some(c) = ctx_opt {
@@ -153,6 +177,7 @@ impl RrawApp {
         std::thread::spawn(move || {
             let cameras = dam.distinct_camera_models().unwrap_or_default();
             let lenses = dam.distinct_lens_models().unwrap_or_default();
+            let keywords = dam.distinct_keywords().unwrap_or_default();
             let collections = dam.list_smart_collections().unwrap_or_default();
             let matched_paths = if is_default_filter {
                 None
@@ -169,6 +194,7 @@ impl RrawApp {
                 matched_paths,
                 cameras,
                 lenses,
+                keywords,
                 collections,
             });
             if let Some(c) = ctx_opt {
@@ -195,6 +221,7 @@ impl RrawApp {
                 self.library.filters.dam_matched_paths = msg.matched_paths;
                 self.library.filters.dam_available_cameras = msg.cameras;
                 self.library.filters.dam_available_lenses = msg.lenses;
+                self.library.filters.dam_available_keywords = msg.keywords;
                 self.library.filters.smart_collections = msg.collections;
                 self.library.filters.dam_query_busy = false;
 

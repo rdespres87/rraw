@@ -103,6 +103,11 @@ impl RrawApp {
                     virtual_copies: &self.session.virtual_copies,
                     active_virtual_copy: self.session.active_virtual_copy,
                     master_recipe: self.session.master_recipe.as_deref(),
+                    keywords: self
+                        .library
+                        .photo_keywords
+                        .get(&photo.path)
+                        .map(Vec::as_slice),
                 };
                 crate::sidecar::save_photo_sidecars_with_history(
                     &photo.path,
