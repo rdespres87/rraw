@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Multi-Target Export & PDF Contact Sheet (`v0.8.0`)**:
-  - **Verified Baseline**: **872 tests passing across 118 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`).
-  - **Just Completed**: Read-Only `.xmp` & IPTC Keywords (`rraw-storage/src/xmp_import.rs`, `rraw-storage/src/dam/{indexing,query}.rs`, `.rraw.json` `keywords` persistence, `ui/sections/keywords.rs` with persisted `"section_keywords_iptc"`, Explorer quick-filter keyword chips, `en`/`fr`/`es` i18n keys).
-  - **Preceding**: Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
+- **Ready for Federated Global Library & ANE Semantic Search (Next Milestone)**:
+  - **Verified Baseline**: **879 tests passing across 118 suites** (`14.76s`), **92.65% `rraw-optics` line coverage** (`lcp.rs` `87.11%`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean, `0` P0/P1 findings (`milestone-0.8.0` hardened).
+  - **Just Completed**: Multi-Target Export & Pure-Rust PDF Contact Sheet (`6343488`..`3ed2aaf`: `rraw-export/src/contact_sheet.rs`, `ExportPresetGroup`, `rraw-cli --contact-sheet` & `batch --group`, `rraw-app` `ExportTargetMode::ContactSheetPdf` preserving filmstrip order and active directory, `en`/`fr`/`es` i18n keys).
+  - **Preceding**: Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
 
 ---
 
