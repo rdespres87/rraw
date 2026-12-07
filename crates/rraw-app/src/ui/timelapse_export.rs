@@ -53,6 +53,7 @@ impl RrawApp {
             watermark: self.export.config.active_watermark_spec(),
             auto_ane_denoise_above_iso: self.export.config.auto_ane_denoise_above_iso,
             auto_ane_iso_threshold: self.export.config.auto_ane_iso_threshold,
+            preset_group: None,
         };
         let keyframe_ramping = self.export.config.timelapse.keyframe_ramping;
         let deflicker_cfg = self.export.config.timelapse.deflicker;

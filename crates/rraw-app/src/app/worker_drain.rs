@@ -155,6 +155,12 @@ impl RrawApp {
                                         .replace("{frames}", &frames.to_string())
                                         .replace("{fps}", &fps.to_string())
                                 }
+                                crate::state::ExportTargetMode::ContactSheetPdf => {
+                                    format!(
+                                        "{}{file_name}",
+                                        self.t(crate::i18n::Key::ExportSuccessSinglePrefix)
+                                    )
+                                }
                             };
                             self.status_message = status_txt.clone();
                             self.export.stats.status = Some((status_txt, true));

@@ -229,6 +229,7 @@ fn test_p2_2_iso21496_hdr_gain_map_export_wiring() -> Result<(), Box<dyn Error>>
         watermark: None,
         auto_ane_denoise_above_iso: false,
         auto_ane_iso_threshold: 3200,
+        preset_group: None,
     };
 
     RrawApp::write_exported_image_static(
@@ -301,6 +302,7 @@ fn test_rraw_app_export_runner_writes_jxl_8bit_and_16bit() -> Result<(), Box<dyn
             watermark: None,
             auto_ane_denoise_above_iso: false,
             auto_ane_iso_threshold: 3200,
+            preset_group: None,
         };
         RrawApp::write_exported_image_static(
             config,

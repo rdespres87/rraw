@@ -210,6 +210,7 @@ pub enum ExportTargetMode {
     CurrentPhoto,
     BatchSelection,
     TimelapseSequence,
+    ContactSheetPdf,
 }
 
 /// Supported export raster formats with user-selectable compression.

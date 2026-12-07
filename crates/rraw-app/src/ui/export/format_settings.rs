@@ -23,6 +23,25 @@ impl RrawApp {
                 }
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(crate::i18n::tc(lang, "Export.MultiTargetLabel"));
+            for group in rraw_export::ExportPresetGroup::builtin_groups() {
+                let selected = self
+                    .export
+                    .config
+                    .active_preset_group
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&group.name));
+                let label = group.name.replace('_', " + ").to_uppercase();
+                if ui.selectable_label(selected, label).clicked() {
+                    self.export.config.active_preset_group = if selected {
+                        None
+                    } else {
+                        Some(group.name.clone())
+                    };
+                }
+            }
+        });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.selectable_value(

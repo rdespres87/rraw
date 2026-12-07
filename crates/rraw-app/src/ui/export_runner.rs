@@ -427,6 +427,9 @@ impl RrawApp {
         if mode == ExportTargetMode::TimelapseSequence {
             return self.spawn_background_timelapse_export();
         }
+        if mode == ExportTargetMode::ContactSheetPdf {
+            return self.spawn_background_contact_sheet_export();
+        }
 
         let photos = self.collect_export_photo_paths(mode)?;
         let items = self.prepare_export_tasks(&photos)?;
@@ -442,6 +445,7 @@ impl RrawApp {
             watermark: self.export.config.active_watermark_spec(),
             auto_ane_denoise_above_iso: self.export.config.auto_ane_denoise_above_iso,
             auto_ane_iso_threshold: self.export.config.auto_ane_iso_threshold,
+            preset_group: self.export.config.active_preset_group.clone(),
         };
         let tx = self.workers.export_sender.clone();
         let cancel = self.workers.reset_export_cancel();
@@ -475,7 +479,9 @@ impl RrawApp {
                     Ok(sorted)
                 }
             }
-            ExportTargetMode::CurrentPhoto | ExportTargetMode::TimelapseSequence => {
+            ExportTargetMode::CurrentPhoto
+            | ExportTargetMode::TimelapseSequence
+            | ExportTargetMode::ContactSheetPdf => {
                 if let Some(loaded) = &self.session.loaded_photo {
                     Ok(vec![loaded.path.clone()])
                 } else {
@@ -716,6 +722,65 @@ impl RrawApp {
             None,
         ));
 
+        if let Some(group_name) = &export_config.preset_group {
+            if let Some(group) = rraw_export::ExportPresetGroup::find_group_by_name(group_name) {
+                let rgb_linear: Vec<f32> = match raster_buf {
+                    ExportRasterBuffer::U8(ref bytes) => {
+                        bytes.iter().map(|&v| f32::from(v) / 255.0).collect()
+                    }
+                    ExportRasterBuffer::U16(ref samples) => {
+                        samples.iter().map(|&v| f32::from(v) / 65535.0).collect()
+                    }
+                };
+                let Some(out_dir) = item
+                    .target_path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                else {
+                    let msg = "Invalid export target directory".to_string();
+                    let _ = tx.send((1.0, format!("Error: {msg}"), Some(Err(msg))));
+                    return ExportTaskStep::FatalError;
+                };
+                let stem = item
+                    .path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("export");
+                match rraw_export::execute_multi_target_for_image(
+                    stem,
+                    out_w,
+                    out_h,
+                    &rgb_linear,
+                    &group,
+                    out_dir,
+                    cancel,
+                ) {
+                    Ok(report) if report.cancelled => {
+                        let _ = tx.send((
+                            1.0,
+                            "Export cancelled".to_string(),
+                            Some(Err("Export cancelled by user.".to_string())),
+                        ));
+                        return ExportTaskStep::Cancelled;
+                    }
+                    Ok(report) => {
+                        let last = report.completed.last().cloned().unwrap_or(item.target_path);
+                        let _ = tx.send((
+                            base_frac + step_frac * 0.98,
+                            format!("Saved {fname} ({}/{total})", idx + 1),
+                            None,
+                        ));
+                        return ExportTaskStep::Saved(last);
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let _ = tx.send((1.0, format!("Error: {msg}"), Some(Err(msg))));
+                        return ExportTaskStep::FatalError;
+                    }
+                }
+            }
+        }
+
         let outcome = Self::write_exported_image_static(
             export_config,
             &item.target_path,
@@ -746,5 +811,147 @@ impl RrawApp {
         self.workers.cancel_export();
         self.export.stats.progress_label =
             crate::i18n::tc(self.lang(), "Export.CancellingStatus").to_owned();
+    }
+
+    fn spawn_background_contact_sheet_export(&mut self) -> Result<(), String> {
+        let visible_filmstrip: Vec<PathBuf> = self
+            .library
+            .directory_entries
+            .iter()
+            .filter(|p| self.matches_active_filter(p))
+            .cloned()
+            .collect();
+        let selected_in_filmstrip: Vec<PathBuf> = visible_filmstrip
+            .iter()
+            .filter(|p| self.library.selection.selected_photos.contains(*p))
+            .cloned()
+            .collect();
+        let mut photos = if !selected_in_filmstrip.is_empty() {
+            selected_in_filmstrip
+        } else if !visible_filmstrip.is_empty() {
+            visible_filmstrip
+        } else {
+            let mut fallback: Vec<PathBuf> = self
+                .library
+                .selection
+                .selected_photos
+                .iter()
+                .filter(|p| self.matches_active_filter(p))
+                .cloned()
+                .collect();
+            fallback.sort();
+            fallback
+        };
+        if photos.is_empty() {
+            if let Some(loaded) = &self.session.loaded_photo {
+                photos.push(loaded.path.clone());
+            } else {
+                return Err("No photos available for contact sheet.".to_string());
+            }
+        }
+
+        let base_dest = self
+            .export
+            .config
+            .custom_dir
+            .clone()
+            .or_else(|| self.library.current_directory.clone())
+            .or_else(|| {
+                self.session
+                    .loaded_photo
+                    .as_ref()
+                    .and_then(|p| p.path.parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_else(|| {
+                photos
+                    .first()
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| PathBuf::from("."))
+            });
+        let final_dest = if self.export.config.use_subfolder
+            && !self.export.config.subfolder.trim().is_empty()
+        {
+            base_dest.join(self.export.config.subfolder.trim())
+        } else {
+            base_dest
+        };
+        let _ = std::fs::create_dir_all(&final_dest);
+        let pdf_path = final_dest.join("contact_sheet.pdf");
+
+        let config = rraw_export::ContactSheetConfig {
+            columns: self.export.config.contact_sheet_columns,
+            rows: self.export.config.contact_sheet_rows,
+            page_size: rraw_export::ContactSheetPageSize::A4,
+            title: self.export.config.contact_sheet_title.clone(),
+            watermark_text: if self.export.config.watermark_enabled {
+                Some(self.export.config.watermark_text.clone())
+            } else {
+                None
+            },
+            ..rraw_export::ContactSheetConfig::default()
+        };
+        let tx = self.workers.export_sender.clone();
+        let cancel = self.workers.reset_export_cancel();
+
+        std::thread::spawn(move || {
+            let total = photos.len().max(1);
+            let mut sheet_items = Vec::with_capacity(photos.len());
+            for (idx, path) in photos.iter().enumerate() {
+                if Self::is_export_cancelled(&cancel, &tx) {
+                    return;
+                }
+                let fname = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("photo")
+                    .to_owned();
+                let _ = tx.send((
+                    (idx as f32) / (total as f32),
+                    format!("Contact sheet: {fname} ({}/{total})", idx + 1),
+                    None,
+                ));
+                if let Some(payload) = decode_photo_file_payload(path, false, 0) {
+                    let grading = load_photo_sidecars(path).0.unwrap_or_default();
+                    let base = Self::build_export_base_with_method_static(
+                        ExportScaleMode::CustomLongEdge(320),
+                        &payload.cfa,
+                        payload.linear_rgb.as_ref(),
+                        &payload.base_preview,
+                        grading.denoise_sharpen.demosaic_algorithm.to_core_method(),
+                    );
+                    let (w, h, buf) =
+                        render_export_image_with_depth(&base, &grading, 1.0, ExportBitDepth::Bits8);
+                    let pv = &payload.photo_view;
+                    let caption = format!(
+                        "ISO {} | {} | {} | {}",
+                        pv.iso, pv.aperture_str, pv.shutter_str, pv.focal_length_str
+                    );
+                    sheet_items.push(rraw_export::ContactSheetItem {
+                        filename: fname,
+                        exif_caption: caption,
+                        width: w,
+                        height: h,
+                        rgb_u8: buf.as_u8_slice().unwrap_or(&[]).to_vec(),
+                    });
+                }
+            }
+            if Self::is_export_cancelled(&cancel, &tx) {
+                return;
+            }
+            match rraw_export::write_contact_sheet_pdf(&pdf_path, &sheet_items, &config) {
+                Ok(()) => {
+                    let _ = tx.send((
+                        1.0,
+                        format!("Contact sheet PDF saved: {}", pdf_path.display()),
+                        Some(Ok(pdf_path)),
+                    ));
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let _ = tx.send((1.0, format!("Error: {msg}"), Some(Err(msg))));
+                }
+            }
+        });
+        Ok(())
     }
 }

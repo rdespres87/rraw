@@ -21,6 +21,7 @@ pub struct ExportWriteConfig {
     pub watermark: Option<rraw_export::WatermarkSpec>,
     pub auto_ane_denoise_above_iso: bool,
     pub auto_ane_iso_threshold: u32,
+    pub preset_group: Option<String>,
 }
 
 impl ExportWriteConfig {
@@ -116,6 +117,7 @@ mod tests {
             watermark: None,
             auto_ane_denoise_above_iso: auto,
             auto_ane_iso_threshold: threshold,
+            preset_group: None,
         }
     }
 

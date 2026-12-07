@@ -68,6 +68,17 @@ impl RrawApp {
                     self.export.config.subfolder = "Timelapse".to_owned();
                 }
             }
+            if ui
+                .radio_value(
+                    &mut self.export.config.target_mode,
+                    ExportTargetMode::ContactSheetPdf,
+                    crate::i18n::tc(lang, "Export.TargetContactSheet"),
+                )
+                .clicked()
+            {
+                self.export
+                    .set_target_mode(ExportTargetMode::ContactSheetPdf);
+            }
         });
 
         match self.export.config.target_mode {
@@ -88,6 +99,63 @@ impl RrawApp {
                     .inner_margin(8.0)
                     .show(ui, |ui| {
                         self.render_timelapse_controls_ui(ui, "dialog");
+                    });
+            }
+            ExportTargetMode::ContactSheetPdf => {
+                ui.add_space(4.0);
+                egui::Frame::group(ui.style())
+                    .fill(Color32::from_rgb(24, 28, 36))
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::tc(lang, "Export.ContactColumns"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.export.config.contact_sheet_columns)
+                                    .range(1..=8),
+                            );
+                            ui.label(crate::i18n::tc(lang, "Export.ContactRows"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.export.config.contact_sheet_rows)
+                                    .range(1..=10),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::tc(lang, "Export.ContactTitle"));
+                            ui.add(
+                                egui::TextEdit::singleline(
+                                    &mut self.export.config.contact_sheet_title,
+                                )
+                                .desired_width(220.0),
+                            );
+                        });
+                        let preview_base =
+                            self.export
+                                .config
+                                .custom_dir
+                                .clone()
+                                .or_else(|| self.library.current_directory.clone())
+                                .or_else(|| {
+                                    self.session.loaded_photo.as_ref().and_then(|p| {
+                                        p.path.parent().map(std::path::Path::to_path_buf)
+                                    })
+                                })
+                                .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        let preview_dir = if self.export.config.use_subfolder
+                            && !self.export.config.subfolder.trim().is_empty()
+                        {
+                            preview_base.join(self.export.config.subfolder.trim())
+                        } else {
+                            preview_base
+                        };
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "→ {}",
+                                preview_dir.join("contact_sheet.pdf").display()
+                            ))
+                            .small()
+                            .monospace()
+                            .color(Color32::LIGHT_GRAY),
+                        );
                     });
             }
         }
@@ -296,6 +364,9 @@ impl RrawApp {
                 ExportTargetMode::CurrentPhoto => t(Key::ExportBtnSingle),
                 ExportTargetMode::BatchSelection => t(Key::ExportBtnBatch),
                 ExportTargetMode::TimelapseSequence => t(Key::ExportBtnTimelapse),
+                ExportTargetMode::ContactSheetPdf => {
+                    crate::i18n::tc(lang, "Export.BtnContactSheet")
+                }
             };
             if ui
                 .add_enabled(

@@ -98,6 +98,14 @@ pub struct ExportBatchConfig {
     pub watermark_scale: f32,
     /// Watermark anchor position.
     pub watermark_anchor: rraw_export::WatermarkAnchor,
+    /// Optional multi-target preset group name (`archive_web`, `client_delivery`).
+    pub active_preset_group: Option<String>,
+    /// Number of columns for PDF contact sheet export (`1..=8`).
+    pub contact_sheet_columns: usize,
+    /// Number of rows for PDF contact sheet export (`1..=10`).
+    pub contact_sheet_rows: usize,
+    /// Header title for PDF contact sheet export.
+    pub contact_sheet_title: String,
 }
 
 impl Default for ExportBatchConfig {
@@ -126,6 +134,10 @@ impl Default for ExportBatchConfig {
             watermark_opacity: 0.4,
             watermark_scale: 0.18,
             watermark_anchor: rraw_export::WatermarkAnchor::BottomRight,
+            active_preset_group: None,
+            contact_sheet_columns: 3,
+            contact_sheet_rows: 4,
+            contact_sheet_title: "Rraw Contact Sheet".to_string(),
         }
     }
 }
@@ -167,6 +179,7 @@ impl ExportBatchConfig {
 
     /// Applies an `ExportPreset` to the current export configuration.
     pub fn apply_preset(&mut self, preset: &rraw_export::ExportPreset) {
+        self.active_preset_group = None;
         self.format = match preset.format {
             rraw_export::ExportFormat::Jpeg | rraw_export::ExportFormat::Jpeg8Chroma444 => {
                 ExportFormatChoice::Jpeg
