@@ -3,6 +3,7 @@
 //! Multi-threaded batch export specifications and ISO 21496-1 Gain Map contracts.
 
 pub mod batch;
+pub mod contact_sheet;
 pub mod dng;
 pub mod error;
 pub mod iso21496;
@@ -13,13 +14,20 @@ pub mod timelapse;
 pub mod watermark;
 
 pub use batch::{BatchExportJob, BatchExportQueue};
+pub use contact_sheet::{
+    render_contact_sheet_pdf, write_contact_sheet_pdf, ContactSheetConfig, ContactSheetItem,
+    ContactSheetPageSize,
+};
 pub use dng::{encode_linear_acescg_dng, write_linear_acescg_dng, LinearDngMetadata};
 pub use error::ExportError;
 pub use iso21496::{
     GainMapCalculator, GainMapReconstructor, Iso21496Params, Iso21496TmapBox, Iso21496XmpPacket,
 };
 pub use jxl::{encode_jxl_rgb16, encode_jxl_rgb_u16, encode_jxl_rgb_u8};
-pub use preset::{ExportPreset, ExportProfile};
+pub use preset::{
+    execute_multi_target_for_image, ExportPreset, ExportPresetGroup, ExportProfile,
+    MultiTargetReport,
+};
 pub use resize::{resize_rgb_bilinear, ExportResizeConfig};
 pub use timelapse::{
     compute_deflicker_ev_offsets, compute_frame_log_luminance, format_sequence_filename,
@@ -48,6 +56,20 @@ pub enum ExportFormat {
     Avif12,
     JpegXl10,
     JpegXl16,
+}
+
+impl ExportFormat {
+    /// Returns the canonical lowercase file extension for this export format.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Jpeg | Self::Jpeg8Chroma444 => "jpg",
+            Self::Png8 | Self::Png16 => "png",
+            Self::Tiff8 | Self::Tiff16 => "tiff",
+            Self::Avif10 | Self::Avif12 => "avif",
+            Self::JpegXl10 | Self::JpegXl16 => "jxl",
+        }
+    }
 }
 
 /// ISO 21496-1 Gain Map metadata emission mode.

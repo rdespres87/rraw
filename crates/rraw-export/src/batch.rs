@@ -129,7 +129,8 @@ impl BatchExportQueue {
         out
     }
 
-    fn process_single_job(job: &BatchExportJob) -> Result<(), ExportError> {
+    /// Executes a single export job synchronously to disk.
+    pub fn process_single_job(job: &BatchExportJob) -> Result<(), ExportError> {
         let count = job.width.saturating_mul(job.height);
         let expected = count.saturating_mul(3);
         if job.rgb_linear.len() != expected {
