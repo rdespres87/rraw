@@ -11,6 +11,7 @@
 //! `hardware.rs` (`sysctlbyname`) and `macos_ffi.rs` (`objc2` CoreML invocation).
 
 pub mod clip;
+pub mod clip_tokenizer;
 pub mod denoiser;
 pub mod descriptor;
 pub mod engine;

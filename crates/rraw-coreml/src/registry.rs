@@ -24,11 +24,12 @@ pub enum CoreMlModelKind {
     SamSegmenter,
     ContextualInpaint,
     MobileClip,
+    MobileClipText,
 }
 
 impl CoreMlModelKind {
     /// All supported model kinds.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::DenoiseCfa,
         Self::DenoiseRgb,
         Self::SharpenRgb,
@@ -36,6 +37,7 @@ impl CoreMlModelKind {
         Self::SamSegmenter,
         Self::ContextualInpaint,
         Self::MobileClip,
+        Self::MobileClipText,
     ];
 
     /// Manifest key name for SHA-256 lookup.
@@ -49,6 +51,7 @@ impl CoreMlModelKind {
             Self::SamSegmenter => "sam_segmenter",
             Self::ContextualInpaint => "contextual_inpaint",
             Self::MobileClip => "mobile_clip",
+            Self::MobileClipText => "mobile_clip_text",
         }
     }
 
@@ -63,6 +66,7 @@ impl CoreMlModelKind {
             Self::SamSegmenter => "sam_segmenter.mlmodelc",
             Self::ContextualInpaint => "contextual_inpaint.mlmodelc",
             Self::MobileClip => "mobile_clip.mlmodelc",
+            Self::MobileClipText => "mobile_clip_text.mlmodelc",
         }
     }
 }

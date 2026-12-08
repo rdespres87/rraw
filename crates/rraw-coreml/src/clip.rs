@@ -3,10 +3,13 @@
 //! Local MobileCLIP semantic embeddings, 64-bit perceptual hashing (`pHash`),
 //! and Laplacian sharpness scoring with ANE concurrency bounding and deterministic CPU fallback.
 
+use std::sync::Arc;
+
+use crate::clip_tokenizer::{WordPieceTokenizer, CLIP_MAX_SEQ_LEN};
 use crate::descriptor::CoreMlError;
 use crate::engine::{global_ane_limiter, CoreMlEngine};
 use crate::macos_ffi;
-use crate::registry::CoreMlModelKind;
+use crate::registry::{default_user_models_dir, CoreMlModelKind};
 
 /// Output dimensionality for MobileCLIP embeddings.
 pub const MOBILE_CLIP_EMBED_DIM: usize = 512;
@@ -24,21 +27,42 @@ pub const DEFAULT_DUPLICATE_HAMMING_MAX: u32 = 6;
 #[derive(Debug, Clone)]
 pub struct AneMobileClipEmbedder {
     engine: CoreMlEngine,
+    tokenizer: Option<Arc<WordPieceTokenizer>>,
 }
 
 impl AneMobileClipEmbedder {
     /// Creates a new embedder with default engine settings.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            engine: CoreMlEngine::new(),
-        }
+        Self::with_engine(CoreMlEngine::new())
     }
 
     /// Creates an embedder wrapping an explicit CoreML engine.
     #[must_use]
     pub fn with_engine(engine: CoreMlEngine) -> Self {
-        Self { engine }
+        let vocab_path = engine
+            .model_path(CoreMlModelKind::MobileClipText)
+            .and_then(|p| p.parent().map(|dir| dir.join("mobile_clip_vocab.txt")))
+            .or_else(|| default_user_models_dir().map(|dir| dir.join("mobile_clip_vocab.txt")));
+        let tokenizer = vocab_path
+            .as_deref()
+            .filter(|p| p.is_file())
+            .and_then(|p| WordPieceTokenizer::from_vocab_file(p).ok())
+            .map(Arc::new);
+        Self { engine, tokenizer }
+    }
+
+    /// Returns `true` when both image and multilingual text `.mlmodelc` bundles + vocab are loaded.
+    #[must_use]
+    pub fn is_ane_clip_active(&self) -> bool {
+        self.engine
+            .model_path(CoreMlModelKind::MobileClip)
+            .is_some()
+            && self
+                .engine
+                .model_path(CoreMlModelKind::MobileClipText)
+                .is_some()
+            && self.tokenizer.is_some()
     }
 
     /// Embeds an RGB image into an L2-normalized `MOBILE_CLIP_EMBED_DIM` vector.
@@ -76,6 +100,29 @@ impl AneMobileClipEmbedder {
     /// Embeds a text query into an L2-normalized `MOBILE_CLIP_EMBED_DIM` vector.
     #[must_use]
     pub fn embed_text(&self, query: &str) -> Vec<f32> {
+        if let (Some(path), Some(tokenizer)) = (
+            self.engine.model_path(CoreMlModelKind::MobileClipText),
+            self.tokenizer.as_ref(),
+        ) {
+            if let Some(_permit) = global_ane_limiter().try_acquire() {
+                let encoded = tokenizer.encode_padded(query, CLIP_MAX_SEQ_LEN);
+                let req = macos_ffi::TensorPredictRequest {
+                    path,
+                    units: self.engine.compute_units(),
+                    input_name: "tokens_and_mask",
+                    output_name: "embedding",
+                    input_shape: &[1, CLIP_MAX_SEQ_LEN * 2],
+                    output_shape: &[1, MOBILE_CLIP_EMBED_DIM],
+                    input_data: &encoded,
+                };
+                if let Ok(out) = macos_ffi::predict_f32_tensor_shaped(&req) {
+                    if out.len() == MOBILE_CLIP_EMBED_DIM && out.iter().all(|v| v.is_finite()) {
+                        return l2_normalize(&out);
+                    }
+                }
+            }
+        }
+
         let mut v = vec![0.0_f32; MOBILE_CLIP_EMBED_DIM];
         let q = query.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| q.contains(w));
@@ -450,13 +497,31 @@ mod tests {
 
     #[test]
     fn semantic_text_ranks_sunset_above_blue_sky() -> Result<(), Box<dyn std::error::Error>> {
-        let embedder = AneMobileClipEmbedder::new();
+        let empty_reg = crate::registry::CoreMlModelRegistry::discover_from_dirs(&[]);
+        let embedder = AneMobileClipEmbedder::with_engine(CoreMlEngine::with_registry(empty_reg));
+        assert!(!embedder.is_ane_clip_active());
         let sunset_img = [245_u8, 120, 30].repeat(16 * 16);
         let sky_img = [30_u8, 110, 240].repeat(16 * 16);
         let emb_sunset = embedder.embed_rgb_u8(&sunset_img, 16, 16)?;
         let emb_sky = embedder.embed_rgb_u8(&sky_img, 16, 16)?;
         let q = embedder.embed_text("sunset coucher de soleil");
         assert!(cosine_similarity(&q, &emb_sunset) > cosine_similarity(&q, &emb_sky));
+        Ok(())
+    }
+
+    #[test]
+    fn ane_or_fallback_produces_normalized_512d_vectors() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let embedder = AneMobileClipEmbedder::new();
+        let img = [180_u8, 120, 60].repeat(32 * 32);
+        let img_emb = embedder.embed_rgb_u8(&img, 32, 32)?;
+        let txt_emb = embedder.embed_text("coucher de soleil sur la mer");
+        assert_eq!(img_emb.len(), MOBILE_CLIP_EMBED_DIM);
+        assert_eq!(txt_emb.len(), MOBILE_CLIP_EMBED_DIM);
+        let img_norm: f32 = img_emb.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let txt_norm: f32 = txt_emb.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((img_norm - 1.0).abs() < 1e-3);
+        assert!((txt_norm - 1.0).abs() < 1e-3);
         Ok(())
     }
 }
