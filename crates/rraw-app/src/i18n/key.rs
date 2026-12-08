@@ -109,6 +109,7 @@ define_i18n_keys!(
     AiModelsModalSubtitle,
     AiModelsModalTitle,
     AiModelsRefresh,
+    AiModelsRoleClip,
     AiModelsRoleDenoise,
     AiModelsRoleSam,
     AiModelsRoleSemantic,

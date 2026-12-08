@@ -14,6 +14,7 @@
   "AiModelsRefresh": "Refresh Status",
   "AiModelsRoleDenoise": "RAW / RGB Denoising",
   "AiModelsRoleSam": "Interactive Contour Selection (SAM / Lasso)",
+  "AiModelsRoleClip": "Multilingual Semantic Search (CLIP)",
   "AiModelsRoleSemantic": "Scene Segmentation (Subject / Sky / Portrait)",
   "AiModelsRoleSharpen": "AI Sharpening",
   "AiModelsStatusAne": "⚡ ANE Active",

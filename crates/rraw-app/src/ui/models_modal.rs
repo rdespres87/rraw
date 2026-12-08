@@ -54,6 +54,15 @@ impl RrawApp {
                     s @ ModelLoadStatus::Loaded { .. } => s,
                     _ => engine.model_status(CoreMlModelKind::DenoiseCfa),
                 };
+                let clip_status = match (
+                    engine.model_status(CoreMlModelKind::MobileClip),
+                    engine.model_status(CoreMlModelKind::MobileClipText),
+                ) {
+                    (s @ ModelLoadStatus::Loaded { .. }, ModelLoadStatus::Loaded { .. }) => s,
+                    (s @ ModelLoadStatus::ValidationFailed(_), _)
+                    | (_, s @ ModelLoadStatus::ValidationFailed(_)) => s,
+                    _ => &ModelLoadStatus::NotFound,
+                };
                 let roles = [
                     (
                         Key::AiModelsRoleDenoise,
@@ -74,6 +83,11 @@ impl RrawApp {
                         Key::AiModelsRoleSam,
                         engine.model_status(CoreMlModelKind::SamSegmenter),
                         "sam_segmenter.mlmodelc",
+                    ),
+                    (
+                        Key::AiModelsRoleClip,
+                        clip_status,
+                        "mobile_clip.mlmodelc + mobile_clip_text.mlmodelc",
                     ),
                 ];
 

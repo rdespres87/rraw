@@ -14,6 +14,7 @@
   "AiModelsRefresh": "Actualizar",
   "AiModelsRoleDenoise": "Reducción de ruido RAW / RGB",
   "AiModelsRoleSam": "Selección interactiva de contornos (SAM / Lazo)",
+  "AiModelsRoleClip": "Búsqueda Semántica Multilingüe (CLIP)",
   "AiModelsRoleSemantic": "Segmentación de escena (Sujeto / Cielo / Retrato)",
   "AiModelsRoleSharpen": "Nitidez IA",
   "AiModelsStatusAne": "⚡ ANE Activo",
