@@ -414,7 +414,7 @@ Legend: `[ ]` Not started | `[/]` In progress | `[x]` Done & verified (post-Gate
 - [x] **Multi-Criteria DAM Filtering & Smart Collections (`63a6566`)**: Parameterized SQLite queries, `smart_collections` table, fixed `320.0 px` Explorer filter bar.
 - [x] **Export Presets, Watermarks & Headless Batch CLI (`7d9c1ee`, `06aa14e`)**: `ExportPreset`, confined text/PNG watermark compositing, `rraw-cli batch`.
 - [x] **Watched-Folder & USB/PTP Tethering Foundation (`f713ce7`)**: `notify` watched-folder ingestion + `nusb` PTP camera scan, bounded(64) channel, non-blocking 120 Hz auto-switch, persistent UI state (`803` tests / `116` suites).
-- [ ] **Pure-Rust USB/PTP Capture & Control Commands (`rraw-storage`, `rraw-app`)**: Bulk/interrupt PTP session transport on top of `nusb` + `PtpTransport` (shutter release, object polling/download, camera property control without C/C++ FFI).
+- [ ] **Pure-Rust USB/PTP Capture & Control Commands (`rraw-storage`, `rraw-app`) — Deferred to Post-1.0**: `nusb` USB/PTP camera discovery is active in `v1.0.0`; live bulk/interrupt shutter-capture streaming is deferred due to proprietary vendor protocols (use Watched-Folder Tethering for studio capture).
 
 ---
 

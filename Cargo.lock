@@ -4120,7 +4120,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-ai"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "rayon",
  "rraw-core",
@@ -4128,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-app"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -4157,7 +4157,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-cli"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "image",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-color"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "criterion",
  "glam",
@@ -4185,7 +4185,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-core"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "criterion",
  "rayon",
@@ -4197,7 +4197,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-coreml"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "objc2 0.6.5",
  "rayon",
@@ -4210,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-decode"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "byteorder",
  "criterion",
@@ -4223,7 +4223,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-export"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -4243,7 +4243,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-gpu"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -4258,7 +4258,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-macos-edr"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4267,7 +4267,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-optics"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "quick-xml",
@@ -4279,7 +4279,7 @@ dependencies = [
 
 [[package]]
 name = "rraw-storage"
-version = "0.6.0"
+version = "1.0.0"
 dependencies = [
  "crossbeam-channel",
  "notify",

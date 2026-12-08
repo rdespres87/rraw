@@ -2,10 +2,13 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Next `v0.9.0` Feature Milestone (Tethered Capture / Live View or `v0.9.0` Release Hardening)**:
-  - **Verified Baseline**: **892 tests passing across 120 suites** (`22.37s`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean.
-  - **Just Completed**: Multilingual Dual-Encoder CLIP (`scripts/clip_models_coreml.py`, `export_coreml_models.py --model clip`, pure-Rust `WordPieceTokenizer`, `CoreMlModelKind::MobileClipText`, ANE image+text dispatch, `AiModelsRoleClip`, `ANE CLIP`/`CPU Colors` indicator) on top of 64-bit pHash Duplicate Detection & Sharpness Indexing (`bef3f07`..`edd32bc`).
-  - **Preceding**: Federated Global Library Index & Virtualized Grid View (`6e00526`..`25a88ce`), Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
+- **`v1.0.0` Release Preparation & Pre-Release Hardening (Complete)**:
+  - **Verified Baseline**: **893 tests passing across 120 suites**, 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean.
+  - **Just Completed**:
+    - Bumped workspace version to `1.0.0` in `Cargo.toml`, updated `RELEASE_NOTES.md` for `v1.0.0`, and marked USB/PTP bulk/interrupt capture as deferred to post-1.0 (discovery-only) in `docs/agent/TASKS.md`.
+    - `dd68380` — Split `library_db.rs` and `library_grid.rs` below 700 LOC, offloaded `query_semantic_index_stats()` to `rraw-semantic-stats`, and replaced `metadata`+`read_to_string` in `clip_tokenizer.rs` with bounded `File::open` + `.take()`.
+    - `90d73ec` — Replaced $O(N^2)$ `DuplicatesOnly` pairwise Hamming scan in `library_queries.rs` with 8-band 8-bit pigeonhole bucket indexing.
+  - **Preceding**: Multilingual Dual-Encoder CLIP (`bef3f07`..`edd32bc`), Federated Global Library Index & Virtualized Grid View (`6e00526`..`25a88ce`), Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
 
 ---
 
