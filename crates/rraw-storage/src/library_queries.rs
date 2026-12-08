@@ -14,8 +14,24 @@ use super::library_db::{
     db_err, label_to_str, pick_to_str, str_to_label, str_to_pick, GlobalLibraryDb,
 };
 
+/// Quality and duplicate filter for the federated global library.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LibraryQualityFilter {
+    #[default]
+    All,
+    BlurryOnly,
+    DuplicatesOnly,
+}
+
+/// Progress counters for background semantic + pHash indexing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SemanticIndexStats {
+    pub total_photos: usize,
+    pub indexed_photos: usize,
+}
+
 /// Multi-criteria query filter for the federated global library.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LibraryQueryFilter {
     pub year: Option<String>,
     pub month: Option<String>,
@@ -34,12 +50,20 @@ pub struct LibraryQueryFilter {
     pub hide_rejected: bool,
     #[serde(default)]
     pub raw_only: Option<bool>,
+    #[serde(default)]
+    pub quality_filter: LibraryQualityFilter,
+    #[serde(skip)]
+    pub semantic_query_embedding: Option<Vec<f32>>,
+    #[serde(default)]
+    pub blur_threshold: Option<f32>,
+    #[serde(default)]
+    pub duplicate_hamming_max: Option<u32>,
     pub limit: usize,
     pub offset: usize,
 }
 
 /// Full federated photo row returned by `GlobalLibraryDb::query_library_photos`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LibraryPhotoEntry {
     pub raw_path: String,
     pub folder_key: String,
@@ -52,6 +76,10 @@ pub struct LibraryPhotoEntry {
     pub pick_status: PickStatus,
     pub color_label: ColorLabel,
     pub file_mtime: i64,
+    pub phash: Option<u64>,
+    pub sharpness: Option<f32>,
+    pub has_semantic_embedding: bool,
+    pub semantic_score: Option<f32>,
 }
 
 /// Monthly bucket inside a calendar year facet.
@@ -89,7 +117,7 @@ pub struct WatchedRootRecord {
 }
 
 /// Saved global smart collection across all watched roots.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GlobalCollectionRecord {
     pub id: String,
     pub name: String,
@@ -329,10 +357,13 @@ impl GlobalLibraryDb {
         } else {
             filter.limit
         };
+        let load_blobs = filter.semantic_query_embedding.is_some();
+        let blob_col = if load_blobs { "clip_embedding" } else { "NULL" };
         let sql = format!(
             "SELECT CASE WHEN display_path != '' THEN display_path ELSE raw_path END,
                     folder_key, root_key, camera_make, camera_model, lens_model,
-                    date_taken, rating, pick_status, color_label, file_mtime
+                    date_taken, rating, pick_status, color_label, file_mtime,
+                    phash, sharpness, clip_embedding IS NOT NULL, {blob_col}
              FROM photos{where_sql}
              ORDER BY date_taken DESC, raw_path ASC
              LIMIT ? OFFSET ?"
@@ -345,6 +376,14 @@ impl GlobalLibraryDb {
             .query_map(rusqlite::params_from_iter(values.iter()), |r| {
                 let pick: String = r.get(8)?;
                 let label: String = r.get(9)?;
+                let phash_opt: Option<i64> = r.get(11)?;
+                let sharp_opt: Option<f64> = r.get(12)?;
+                let has_emb: bool = r.get(13)?;
+                let blob_opt: Option<Vec<u8>> = r.get(14)?;
+                let semantic_score = match (&filter.semantic_query_embedding, blob_opt.as_deref()) {
+                    (Some(q), Some(bytes)) => cosine_le_blob(q, bytes),
+                    _ => None,
+                };
                 Ok(LibraryPhotoEntry {
                     raw_path: r.get(0)?,
                     folder_key: r.get(1)?,
@@ -357,6 +396,10 @@ impl GlobalLibraryDb {
                     pick_status: str_to_pick(&pick),
                     color_label: str_to_label(&label),
                     file_mtime: r.get(10)?,
+                    phash: phash_opt.map(|v| v as u64),
+                    sharpness: sharp_opt.map(|v| v as f32),
+                    has_semantic_embedding: has_emb,
+                    semantic_score,
                 })
             })
             .map_err(db_err)?;
@@ -365,7 +408,110 @@ impl GlobalLibraryDb {
         for row in rows {
             out.push(row.map_err(db_err)?);
         }
+
+        match filter.quality_filter {
+            LibraryQualityFilter::All => {}
+            LibraryQualityFilter::BlurryOnly => {
+                let threshold = filter.blur_threshold.unwrap_or(0.015);
+                out.retain(|e| e.sharpness.is_some_and(|s| s < threshold));
+            }
+            LibraryQualityFilter::DuplicatesOnly => {
+                let max_hamming = filter.duplicate_hamming_max.unwrap_or(6);
+                let hashes: Vec<Option<u64>> = out.iter().map(|e| e.phash).collect();
+                let mut is_dup = vec![false; out.len()];
+                for i in 0..hashes.len() {
+                    let Some(hi) = hashes[i] else { continue };
+                    for j in (i + 1)..hashes.len() {
+                        let Some(hj) = hashes[j] else { continue };
+                        if (hi ^ hj).count_ones() <= max_hamming {
+                            is_dup[i] = true;
+                            is_dup[j] = true;
+                        }
+                    }
+                }
+                let mut filtered = Vec::new();
+                for (entry, keep) in out.into_iter().zip(is_dup) {
+                    if keep {
+                        filtered.push(entry);
+                    }
+                }
+                filtered.sort_by_key(|e| e.phash.unwrap_or(u64::MAX));
+                out = filtered;
+            }
+        }
+
+        if filter.semantic_query_embedding.is_some() {
+            out.retain(|e| e.semantic_score.is_some_and(|s| s > 0.05));
+            out.sort_by(|a, b| {
+                b.semantic_score
+                    .unwrap_or(-1.0)
+                    .total_cmp(&a.semantic_score.unwrap_or(-1.0))
+            });
+        }
+
         Ok(out)
+    }
+
+    /// Returns up to `limit` watched-root photos needing semantic/pHash indexing.
+    pub fn query_unindexed_semantic_photos(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<(String, i64)>, StorageError> {
+        let conn = self.open_reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT CASE WHEN display_path != '' THEN display_path ELSE raw_path END,
+                        file_mtime
+                 FROM photos
+                 WHERE (clip_embedding IS NULL OR semantic_indexed_mtime < file_mtime)
+                   AND (
+                       EXISTS (SELECT 1 FROM watched_roots)
+                       AND EXISTS (
+                           SELECT 1 FROM watched_roots wr
+                           WHERE photos.root_key = wr.root_key
+                              OR photos.folder_key = wr.root_key
+                              OR instr(photos.raw_path, wr.root_key || '/') = 1
+                       )
+                   )
+                 ORDER BY file_mtime DESC
+                 LIMIT ?",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([limit.max(1) as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(db_err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_err)?);
+        }
+        Ok(out)
+    }
+
+    /// Returns total and semantically-indexed photo counts across watched roots.
+    pub fn query_semantic_index_stats(&self) -> Result<SemanticIndexStats, StorageError> {
+        let conn = self.open_reader()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT COUNT(*),
+                        SUM(CASE WHEN clip_embedding IS NOT NULL THEN 1 ELSE 0 END)
+                 FROM photos
+                 WHERE EXISTS (
+                     SELECT 1 FROM watched_roots wr
+                     WHERE photos.root_key = wr.root_key
+                        OR photos.folder_key = wr.root_key
+                        OR instr(photos.raw_path, wr.root_key || '/') = 1
+                 )",
+            )
+            .map_err(db_err)?;
+        stmt.query_row([], |r| {
+            let total: i64 = r.get(0)?;
+            let indexed: Option<i64> = r.get(1)?;
+            Ok(SemanticIndexStats {
+                total_photos: total.max(0) as usize,
+                indexed_photos: indexed.unwrap_or(0).max(0) as usize,
+            })
+        })
+        .map_err(db_err)
     }
 
     fn is_extension_placeholder(model: &str) -> bool {
@@ -527,4 +673,27 @@ impl GlobalLibraryDb {
             total_count,
         })
     }
+}
+
+fn cosine_le_blob(query: &[f32], bytes: &[u8]) -> Option<f32> {
+    if query.is_empty() || bytes.len() != query.len() * 4 {
+        return None;
+    }
+    let mut dot = 0.0_f32;
+    let mut nq = 0.0_f32;
+    let mut nb = 0.0_f32;
+    for (q, &arr) in query.iter().zip(bytes.as_chunks::<4>().0) {
+        let b = f32::from_le_bytes(arr);
+        if !b.is_finite() {
+            return None;
+        }
+        dot += q * b;
+        nq += q * q;
+        nb += b * b;
+    }
+    let denom = nq.sqrt() * nb.sqrt();
+    if denom <= 1e-8 {
+        return None;
+    }
+    Some((dot / denom).clamp(-1.0, 1.0))
 }

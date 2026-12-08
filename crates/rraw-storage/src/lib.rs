@@ -30,7 +30,8 @@ pub use library_index::{
 };
 pub use library_queries::{
     CalendarMonthCount, CalendarYearCount, GlobalCollectionRecord, LibraryFacets,
-    LibraryPhotoEntry, LibraryQueryFilter, WatchedRootRecord,
+    LibraryPhotoEntry, LibraryQualityFilter, LibraryQueryFilter, SemanticIndexStats,
+    WatchedRootRecord,
 };
 pub use paths::{
     default_ignored_folder_patterns, default_library_db_path, default_thumbnail_cache_dir,

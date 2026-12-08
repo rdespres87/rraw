@@ -78,6 +78,14 @@ enum WriterCmd {
         now: i64,
         ack: Sender<Result<(), StorageError>>,
     },
+    UpdateSemanticFeatures {
+        raw_path: String,
+        clip_embedding: Option<Vec<u8>>,
+        phash: Option<i64>,
+        sharpness: Option<f64>,
+        indexed_mtime: i64,
+        ack: Sender<Result<(), StorageError>>,
+    },
     CheckpointAndQuit(Sender<Result<(), StorageError>>),
 }
 
@@ -168,6 +176,15 @@ fn init_writer_connection(conn: &Connection) -> Result<(), StorageError> {
     ensure_column(conn, "photos", "file_mtime", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(conn, "photos", "root_key", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(conn, "photos", "display_path", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "photos", "clip_embedding", "BLOB")?;
+    ensure_column(conn, "photos", "phash", "INTEGER")?;
+    ensure_column(conn, "photos", "sharpness", "REAL")?;
+    ensure_column(
+        conn,
+        "photos",
+        "semantic_indexed_mtime",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_photos_folder ON photos(folder_key);
         CREATE INDEX IF NOT EXISTS idx_photos_rating ON photos(rating);
@@ -363,6 +380,28 @@ fn writer_loop(
                          VALUES (?1, ?2, ?3, ?4)
                          ON CONFLICT(id) DO UPDATE SET name = excluded.name, filter_json = excluded.filter_json",
                         params![id, name, filter_json, now],
+                    )
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::UpdateSemanticFeatures {
+                raw_path,
+                clip_embedding,
+                phash,
+                sharpness,
+                indexed_mtime,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "UPDATE photos
+                         SET clip_embedding = ?2,
+                             phash = ?3,
+                             sharpness = ?4,
+                             semantic_indexed_mtime = ?5
+                         WHERE raw_path = ?1",
+                        params![raw_path, clip_embedding, phash, sharpness, indexed_mtime],
                     )
                     .map(|_| ())
                     .map_err(db_err);
@@ -747,6 +786,32 @@ impl GlobalLibraryDb {
                 name: name.to_owned(),
                 filter_json,
                 now,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Persists MobileCLIP embedding, 64-bit pHash, and sharpness score for an indexed photo.
+    pub fn update_photo_semantic_features(
+        &self,
+        photo_path: &Path,
+        clip_embedding: Option<&[u8]>,
+        phash: Option<u64>,
+        sharpness: Option<f32>,
+        indexed_mtime: i64,
+    ) -> Result<(), StorageError> {
+        let raw_path = normalize_path_key(photo_path);
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::UpdateSemanticFeatures {
+                raw_path,
+                clip_embedding: clip_embedding.map(|b| b.to_vec()),
+                phash: phash.map(|h| h as i64),
+                sharpness: sharpness.map(f64::from),
+                indexed_mtime,
                 ack: ack_tx,
             })
             .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
