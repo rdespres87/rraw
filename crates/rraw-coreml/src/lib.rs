@@ -10,6 +10,7 @@
 //! strictly audited `#[allow(unsafe_code)]` and `// SAFETY:` proofs confined to
 //! `hardware.rs` (`sysctlbyname`) and `macos_ffi.rs` (`objc2` CoreML invocation).
 
+pub mod clip;
 pub mod denoiser;
 pub mod descriptor;
 pub mod engine;
@@ -22,6 +23,11 @@ pub mod registry;
 pub mod sam_model;
 pub mod segmentation;
 
+pub use clip::{
+    compute_phash_64, compute_sharpness_score, cosine_similarity, decode_embedding_le,
+    encode_embedding_le, hamming_distance, AneMobileClipEmbedder, DEFAULT_BLUR_THRESHOLD,
+    DEFAULT_DUPLICATE_HAMMING_MAX, MOBILE_CLIP_EMBED_DIM, MOBILE_CLIP_INPUT_SIZE,
+};
 pub use denoiser::AneRawDenoiser;
 pub use descriptor::{CoreMlError, CoreMlModelDescriptor};
 pub use engine::{plan_rgb_tiles, AneConcurrencyLimiter, AnePermit, CoreMlEngine};

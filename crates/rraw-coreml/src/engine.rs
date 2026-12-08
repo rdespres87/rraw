@@ -179,6 +179,14 @@ impl CoreMlEngine {
         self.registry.loaded_path(kind).is_some() || self.compiled_model_path.is_some()
     }
 
+    /// Returns the resolved `.mlmodelc` path for `kind`, preferring an explicit override.
+    #[must_use]
+    pub(crate) fn model_path(&self, kind: CoreMlModelKind) -> Option<&Path> {
+        self.compiled_model_path
+            .as_deref()
+            .or_else(|| self.registry.loaded_path(kind))
+    }
+
     /// Indicates whether execution is accelerated via Apple Neural Engine (ANE).
     #[must_use]
     pub fn is_ane_accelerated(&self) -> bool {
