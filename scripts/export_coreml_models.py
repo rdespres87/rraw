@@ -109,16 +109,26 @@ def export_and_compile(
     shape: tuple[int, ...],
     out_dir: Path,
     manifest: dict[str, dict[str, str]],
+    input_name: str = "input",
+    output_name: str = "output",
+    compute_precision: object | None = None,
+    example_input: torch.Tensor | None = None,
 ) -> None:
     model.eval()
-    example = torch.zeros(shape, dtype=torch.float32)
+    example = (
+        example_input
+        if example_input is not None
+        else torch.zeros(shape, dtype=torch.float32)
+    )
     traced = torch.jit.trace(model, example)
 
     mlmodel = ct.convert(
         traced,
-        inputs=[ct.TensorType(name="input", shape=example.shape, dtype=np.float32)],
-        outputs=[ct.TensorType(name="output", dtype=np.float32)],
-        compute_precision=ct.precision.FLOAT16,
+        inputs=[ct.TensorType(name=input_name, shape=example.shape, dtype=np.float32)],
+        outputs=[ct.TensorType(name=output_name, dtype=np.float32)],
+        compute_precision=(
+            compute_precision if compute_precision is not None else ct.precision.FLOAT16
+        ),
         compute_units=ct.ComputeUnit.CPU_AND_NE,
         minimum_deployment_target=ct.target.macOS14,
     )
@@ -153,7 +163,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export and compile CoreML denoisers for Rraw")
     parser.add_argument(
         "--model",
-        choices=["cfa", "rgb", "sharpen", "semantic", "sam", "masks", "all"],
+        choices=["cfa", "rgb", "sharpen", "semantic", "sam", "masks", "clip", "all"],
         default="all",
         help="Which model(s) to export (default: all)",
     )
@@ -297,6 +307,42 @@ def main() -> None:
 
         sam_model = PretrainedInteractiveSamSegmenter(weights_path=args.sam_weights)
         export_and_compile(sam_model, "sam_segmenter", (1, 5, 256, 256), out_dir, manifest)
+
+    if args.model in ("clip", "all"):
+        import sys
+
+        scripts_dir = str(Path(__file__).resolve().parent)
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from clip_models_coreml import build_clip_text_wrapper, build_clip_vision_wrapper
+
+        clip_vision = build_clip_vision_wrapper()
+        export_and_compile(
+            clip_vision,
+            "mobile_clip",
+            (1, 3, 256, 256),
+            out_dir,
+            manifest,
+            input_name="image",
+            output_name="embedding",
+        )
+        clip_text = build_clip_text_wrapper(out_dir)
+        text_example = torch.zeros((1, 128), dtype=torch.float32)
+        text_example[0, 0] = 101.0
+        text_example[0, 1] = 102.0
+        text_example[0, 64] = 1.0
+        text_example[0, 65] = 1.0
+        export_and_compile(
+            clip_text,
+            "mobile_clip_text",
+            (1, 128),
+            out_dir,
+            manifest,
+            input_name="tokens_and_mask",
+            output_name="embedding",
+            compute_precision=ct.precision.FLOAT32,
+            example_input=text_example,
+        )
 
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Manifest: {manifest_path}")
