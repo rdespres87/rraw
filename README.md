@@ -173,12 +173,35 @@ The resulting artifacts in `target/dist/`:
 ## CoreML / ANE AI Models & Contour Masking
 
 - **Centralized AI Models Manager (`🧠 AI Models` in the bottom status bar)**:
-  - Displays live status (`⚡ ANE Active` vs `⚙ CPU Fallback`) for all four dedicated roles: **RAW/RGB Denoising** (`denoise_cfa.mlmodelc` / `denoise_rgb.mlmodelc`), **AI Sharpening** (`sharpen_rgb.mlmodelc`), **Scene Segmentation** (`semantic_segmenter.mlmodelc`), and **Interactive Contour Selection** (`sam_segmenter.mlmodelc`).
+  - Displays live status (`⚡ ANE Active` vs `⚙ CPU Fallback`) for all five dedicated roles: **RAW/RGB Denoising** (`denoise_cfa.mlmodelc` / `denoise_rgb.mlmodelc`), **AI Sharpening** (`sharpen_rgb.mlmodelc`), **Scene Segmentation** (`semantic_segmenter.mlmodelc`), **Interactive Contour Selection** (`sam_segmenter.mlmodelc`), and **Multilingual Semantic Search (CLIP)** (`mobile_clip.mlmodelc`, `mobile_clip_text.mlmodelc`, `mobile_clip_vocab.txt`).
   - Provides a single **Open Models Folder** button (`~/Library/Application Support/rraw/models/`) and **Refresh Status**.
 - **AI & Contour Masks Workflow**:
   - **1-Click Semantic & Person Masks**: Click **Subject**, **Sky**, **Background**, **Portrait**, or granular person regions (**Face**, **Skin**, **Eyes**, **Hair**, **Clothing**) to isolate zones automatically on ANE.
   - **Interactive SAM / Freehand Lasso**: Click **+ Draw Lasso**, then draw a rough contour (`✏️`) and/or place **Left-click** (`+` green) include points and **Alt+click / Right-click** (`-` red) exclude points. The CoreML segmenter snaps the mask to object edges with joint-bilateral contour refinement.
   - **Range Mask (`Shift + R`)**: Creates an ACEScg luminance/hue/chroma qualifier with live eyedropper and ruby overlay (`O`).
+
+### Generating & Installing CoreML AI Models (No Xcode Required)
+
+Models compile directly via `coremltools` into `~/Library/Application Support/rraw/models/` with a SHA-256 `models_manifest.json`:
+
+```bash
+# 1. Create an isolated Python environment (once)
+python3 -m venv ~/.rraw-coreml-venv
+source ~/.rraw-coreml-venv/bin/activate
+pip install --upgrade pip torch coremltools transformers tokenizers timm
+
+# 2. Export & compile all models (or target a specific role)
+python3 scripts/export_coreml_models.py --model all
+
+# Targeted role examples:
+python3 scripts/export_coreml_models.py --model clip      # Multilingual CLIP (mobile_clip + mobile_clip_text + vocab)
+python3 scripts/export_coreml_models.py --model masks     # semantic_segmenter + sam_segmenter
+python3 scripts/export_coreml_models.py --model cfa       # denoise_cfa
+python3 scripts/export_coreml_models.py --model rgb       # denoise_rgb (optional: --arch nafnet-sidd)
+python3 scripts/export_coreml_models.py --model sharpen   # sharpen_rgb (optional: --arch nafnet-reds)
+```
+
+Click **Refresh Status** in the `🧠 AI Models` modal to verify `⚡ ANE Active` across all five roles.
 
 ---
 
