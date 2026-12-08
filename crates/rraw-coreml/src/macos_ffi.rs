@@ -591,8 +591,17 @@ mod ffi_impl {
     }
 
     pub(crate) fn predict_f32_tensor_shaped(
-        _req: &TensorPredictRequest<'_>,
+        req: &TensorPredictRequest<'_>,
     ) -> Result<Vec<f32>, CoreMlError> {
+        let _ = (
+            req.path,
+            req.units,
+            req.input_name,
+            req.output_name,
+            req.input_shape,
+            req.output_shape,
+            req.input_data,
+        );
         Err(CoreMlError::PlatformUnsupported(
             "CoreML is only available on macOS".to_string(),
         ))
@@ -604,6 +613,7 @@ pub(crate) use ffi_impl::{
 };
 
 /// Computes a flat element offset from per-dimension indices and strides with overflow checks.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn strided_offset(
     indices: &[usize],
     strides: &[usize],
@@ -628,6 +638,7 @@ pub(crate) fn strided_offset(
 }
 
 /// Validates that the maximum addressable strided offset fits within `buf_len`.
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn validate_strided_bounds(
     shape: &[usize],
     strides: &[usize],
