@@ -27,13 +27,27 @@ impl RrawApp {
         });
     }
 
+    fn filter_source_paths(&self) -> Vec<PathBuf> {
+        if self.library.grid.view_mode == crate::state::AppViewMode::Grid
+            && self.library.grid.federated_mode
+        {
+            self.library
+                .grid
+                .federated_entries
+                .iter()
+                .map(|e| PathBuf::from(&e.raw_path))
+                .collect()
+        } else {
+            self.library.directory_entries.clone()
+        }
+    }
+
     /// Returns the active base photo count (respecting `raw_only_filter` when enabled).
     #[must_use]
     pub(crate) fn active_base_total(&self) -> usize {
+        let src = self.filter_source_paths();
         if self.library.filters.raw_only_filter {
-            self.library
-                .directory_entries
-                .iter()
+            src.iter()
                 .filter(|p| {
                     p.extension()
                         .and_then(|s| s.to_str())
@@ -41,21 +55,19 @@ impl RrawApp {
                 })
                 .count()
         } else {
-            self.library.directory_entries.len()
+            src.len()
         }
     }
 
     fn base_entries(&self) -> Vec<PathBuf> {
-        self.library
-            .directory_entries
-            .iter()
+        self.filter_source_paths()
+            .into_iter()
             .filter(|p| {
                 !self.library.filters.raw_only_filter
                     || p.extension()
                         .and_then(|s| s.to_str())
                         .is_some_and(crate::preview::is_raw_extension)
             })
-            .cloned()
             .collect()
     }
 
@@ -69,10 +81,9 @@ impl RrawApp {
             self.library.filters.raw_only_filter,
         );
 
-        let total = self.library.directory_entries.len();
-        let raw_count = self
-            .library
-            .directory_entries
+        let source = self.filter_source_paths();
+        let total = source.len();
+        let raw_count = source
             .iter()
             .filter(|p| {
                 p.extension()
@@ -124,8 +135,7 @@ impl RrawApp {
             self.library.filters.rating_filter = RatingFilter::Unrated;
         }
 
-        if raw_count < total
-            && raw_count > 0
+        if ((raw_count < total && raw_count > 0) || self.library.filters.raw_only_filter)
             && ui
                 .selectable_label(
                     self.library.filters.raw_only_filter,

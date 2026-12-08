@@ -340,12 +340,25 @@ impl RrawApp {
                 }
             }
 
+            // `G` or `Cmd+G`: toggle Lighttable / Federated Library Grid view
             if ui.input(|i| i.key_pressed(egui::Key::G)) {
-                let next = match self.library.grid.view_mode {
-                    AppViewMode::Grid => AppViewMode::Develop,
-                    AppViewMode::Develop | AppViewMode::Compare => AppViewMode::Grid,
-                };
-                self.set_view_mode(next);
+                let is_cmd = ui.input(|i| i.modifiers.command);
+                if is_cmd {
+                    self.library.grid.federated_mode = !self.library.grid.federated_mode
+                        || self.library.grid.view_mode != AppViewMode::Grid;
+                    self.layout_config.workspace.library_grid_federated =
+                        self.library.grid.federated_mode;
+                    if self.library.grid.federated_mode {
+                        self.library.grid.federated_dirty = true;
+                    }
+                    self.set_view_mode(AppViewMode::Grid);
+                } else {
+                    let next = match self.library.grid.view_mode {
+                        AppViewMode::Grid => AppViewMode::Develop,
+                        AppViewMode::Develop | AppViewMode::Compare => AppViewMode::Grid,
+                    };
+                    self.set_view_mode(next);
+                }
             }
             if ui.input(|i| i.key_pressed(egui::Key::C)) {
                 let next = match self.library.grid.view_mode {

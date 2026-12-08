@@ -82,6 +82,18 @@ pub struct WorkspaceLayoutConfig {
     pub compare_slots: [Option<PathBuf>; 4],
     /// Persisted thumbnail card width in the Lighttable Grid.
     pub grid_thumb_size: Option<f32>,
+    /// Persisted federated watched root directories for `library.db`.
+    #[serde(default)]
+    pub watched_roots: Vec<PathBuf>,
+    /// Whether Grid view shows the federated global library (`true`) or current folder (`false`).
+    #[serde(default)]
+    pub library_grid_federated: bool,
+    /// Whether the federated library facet sidebar is open inside Grid view.
+    #[serde(default = "default_true")]
+    pub library_sidebar_open: bool,
+    /// Persisted federated library filter (calendar, camera/lens, rating, pick, color, RAW/Non-RAW).
+    #[serde(default)]
+    pub library_filter: rraw_storage::LibraryQueryFilter,
     /// Persisted main window inner width in logical points.
     pub window_width: Option<f32>,
     /// Persisted main window inner height in logical points.
@@ -103,6 +115,10 @@ impl Default for WorkspaceLayoutConfig {
             compare_layout: crate::controllers::CompareLayoutMode::default(),
             compare_slots: [None, None, None, None],
             grid_thumb_size: None,
+            watched_roots: Vec::new(),
+            library_grid_federated: false,
+            library_sidebar_open: true,
+            library_filter: rraw_storage::LibraryQueryFilter::default(),
             window_width: None,
             window_height: None,
         }

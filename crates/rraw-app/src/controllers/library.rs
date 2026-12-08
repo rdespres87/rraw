@@ -133,6 +133,20 @@ pub struct GridState {
     pub scroll_filmstrip_to_active: bool,
     /// Whether to scroll the Lighttable Grid so the active thumbnail card is brought into view.
     pub scroll_grid_to_active: bool,
+    /// Whether Grid view is currently browsing the federated global library across watched roots.
+    pub federated_mode: bool,
+    /// Cached entries returned by `GlobalLibraryDb::query_library_photos` for the virtualized grid.
+    pub federated_entries: Vec<rraw_storage::LibraryPhotoEntry>,
+    /// Cached calendar/camera/lens facets for the federated library sidebar.
+    pub federated_facets: rraw_storage::LibraryFacets,
+    /// Active multi-criteria filter applied to `GlobalLibraryDb`.
+    pub federated_filter: rraw_storage::LibraryQueryFilter,
+    /// Saved global collections loaded from `library.db`.
+    pub federated_collections: Vec<rraw_storage::GlobalCollectionRecord>,
+    /// Input buffer for naming a new global collection.
+    pub new_collection_name: String,
+    /// Marks federated library entries/facets as needing a refresh from `library.db`.
+    pub federated_dirty: bool,
 }
 
 impl Default for GridState {
@@ -143,6 +157,16 @@ impl Default for GridState {
             grid_cols: 1,
             scroll_filmstrip_to_active: false,
             scroll_grid_to_active: false,
+            federated_mode: false,
+            federated_entries: Vec::new(),
+            federated_facets: rraw_storage::LibraryFacets::default(),
+            federated_filter: rraw_storage::LibraryQueryFilter {
+                only_watched_roots: true,
+                ..Default::default()
+            },
+            federated_collections: Vec::new(),
+            new_collection_name: String::new(),
+            federated_dirty: true,
         }
     }
 }
@@ -219,6 +243,8 @@ pub struct LibraryController {
     pub session_read_only: bool,
     /// Lazy-loaded hierarchical folder tree state for the left sidebar.
     pub folder_tree: crate::controllers::folder_tree::FolderTreeState,
+    /// Background `notify` watcher synchronizing watched root directories into `library.db`.
+    pub library_watcher: Option<Arc<Mutex<rraw_storage::LibraryIndexWatcher>>>,
 }
 
 impl Default for LibraryController {
@@ -251,6 +277,7 @@ impl LibraryController {
             custom_library_db_path: None,
             session_read_only: false,
             folder_tree: crate::controllers::folder_tree::FolderTreeState::default(),
+            library_watcher: None,
         }
     }
 

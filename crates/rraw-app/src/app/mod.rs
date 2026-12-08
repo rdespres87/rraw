@@ -130,6 +130,9 @@ impl RrawApp {
         library.filters.pick_filter = layout_config.filters.pick_filter;
         library.filters.label_filter = layout_config.filters.label_filter;
         library.grid.view_mode = layout_config.workspace.view_mode;
+        library.grid.federated_mode = layout_config.workspace.library_grid_federated;
+        library.grid.federated_filter = layout_config.workspace.library_filter.clone();
+        library.grid.federated_filter.only_watched_roots = true;
         if let Some(sz) = layout_config.workspace.grid_thumb_size {
             library.grid.grid_thumb_size = sz.clamp(130.0, 280.0);
         }
@@ -563,6 +566,8 @@ impl eframe::App for RrawApp {
 
     fn on_exit(&mut self) {
         self.layout_config.workspace.view_mode = self.library.grid.view_mode;
+        self.layout_config.workspace.library_grid_federated = self.library.grid.federated_mode;
+        self.layout_config.workspace.library_filter = self.library.grid.federated_filter.clone();
         self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         if let Some(loaded) = &self.session.loaded_photo {
             self.layout_config.explorer.last_open_photo = Some(loaded.path.clone());

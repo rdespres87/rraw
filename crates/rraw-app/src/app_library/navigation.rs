@@ -105,15 +105,38 @@ impl RrawApp {
         self.navigate_relative_with_shift(delta, false);
     }
 
+    fn filtered_navigation_entries(&self) -> Vec<PathBuf> {
+        if self.library.grid.view_mode == AppViewMode::Grid && self.library.grid.federated_mode {
+            self.library
+                .grid
+                .federated_entries
+                .iter()
+                .map(|e| PathBuf::from(&e.raw_path))
+                .collect()
+        } else {
+            self.library
+                .directory_entries
+                .iter()
+                .filter(|p| self.matches_active_filter(p))
+                .cloned()
+                .collect()
+        }
+    }
+
+    fn open_nav_target(&mut self, target: &Path) {
+        if self.library.grid.view_mode == AppViewMode::Grid && self.library.grid.federated_mode {
+            if let Some(parent) = target.parent() {
+                if self.library.current_directory.as_deref() != Some(parent) {
+                    self.open_directory(parent);
+                }
+            }
+        }
+        self.open_raw_file(target);
+    }
+
     /// Navigates relative to current photo with optional Shift-range selection extension.
     pub fn navigate_relative_with_shift(&mut self, delta: isize, shift: bool) {
-        let filtered: Vec<PathBuf> = self
-            .library
-            .directory_entries
-            .iter()
-            .filter(|p| self.matches_active_filter(p))
-            .cloned()
-            .collect();
+        let filtered = self.filtered_navigation_entries();
 
         if filtered.is_empty() {
             return;
@@ -125,7 +148,12 @@ impl RrawApp {
             .last_open_photo
             .as_ref());
         let current_idx = current_path
-            .and_then(|cp| filtered.iter().position(|p| p == cp))
+            .and_then(|cp| {
+                let norm = rraw_storage::normalize_path_key(cp);
+                filtered
+                    .iter()
+                    .position(|p| p == cp || rraw_storage::normalize_path_key(p) == norm)
+            })
             .unwrap_or(0);
 
         let new_idx = (current_idx as isize + delta).rem_euclid(filtered.len() as isize) as usize;
@@ -150,18 +178,12 @@ impl RrawApp {
 
         self.library.grid.scroll_filmstrip_to_active = true;
         self.library.grid.scroll_grid_to_active = true;
-        self.open_raw_file(&target);
+        self.open_nav_target(&target);
     }
 
     /// Navigate the grid vertically by `row_delta` rows, optionally extending selection with `shift`.
     pub fn navigate_grid_vertical(&mut self, row_delta: isize, shift: bool) {
-        let filtered: Vec<PathBuf> = self
-            .library
-            .directory_entries
-            .iter()
-            .filter(|p| self.matches_active_filter(p))
-            .cloned()
-            .collect();
+        let filtered = self.filtered_navigation_entries();
         if filtered.is_empty() {
             return;
         }
@@ -172,7 +194,12 @@ impl RrawApp {
             .as_ref()
             .map(|p| &p.path)
             .or(self.layout_config.explorer.last_open_photo.as_ref())
-            .and_then(|cp| filtered.iter().position(|p| p == cp))
+            .and_then(|cp| {
+                let norm = rraw_storage::normalize_path_key(cp);
+                filtered
+                    .iter()
+                    .position(|p| p == cp || rraw_storage::normalize_path_key(p) == norm)
+            })
             .unwrap_or(0);
         let new_idx = if row_delta < 0 {
             let step = row_delta.unsigned_abs().saturating_mul(cols);
@@ -199,13 +226,7 @@ impl RrawApp {
 
     /// Navigates directly to an absolute index in the filtered filmstrip (e.g. 0 for Home, usize::MAX for End).
     pub fn navigate_to_filtered_index(&mut self, index: usize, shift: bool) {
-        let filtered: Vec<PathBuf> = self
-            .library
-            .directory_entries
-            .iter()
-            .filter(|p| self.matches_active_filter(p))
-            .cloned()
-            .collect();
+        let filtered = self.filtered_navigation_entries();
 
         if filtered.is_empty() {
             return;
@@ -221,7 +242,12 @@ impl RrawApp {
                 .last_open_photo
                 .as_ref());
             let current_idx = current_path
-                .and_then(|cp| filtered.iter().position(|p| p == cp))
+                .and_then(|cp| {
+                    let norm = rraw_storage::normalize_path_key(cp);
+                    filtered
+                        .iter()
+                        .position(|p| p == cp || rraw_storage::normalize_path_key(p) == norm)
+                })
                 .unwrap_or(0);
             let anchor = self
                 .library
@@ -240,7 +266,7 @@ impl RrawApp {
         }
 
         self.library.grid.scroll_filmstrip_to_active = true;
-        self.open_raw_file(&target);
+        self.open_nav_target(&target);
     }
 
     /// Inserts an entry into the LRU photo cache, enforcing both count and byte-budget limits.

@@ -34,36 +34,8 @@ struct GridCardParams<'a> {
 }
 
 impl RrawApp {
-    /// Renders the responsive virtualized Lighttable Grid in the central panel.
-    pub fn render_lighttable_grid(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang();
-
-        let filtered_indices: Vec<usize> = self
-            .library
-            .directory_entries
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, p)| self.matches_active_filter(p).then_some(idx))
-            .collect();
-        let base_total = self.active_base_total();
-
-        ui.horizontal_wrapped(|ui| {
-            self.render_library_filters(ui, lang);
-            ui.separator();
-            ui.add(
-                egui::Slider::new(&mut self.library.grid.grid_thumb_size, 130.0..=280.0)
-                    .show_value(false),
-            )
-            .on_hover_text(tc(lang, "Grid.ThumbSize"));
-            ui.label(
-                egui::RichText::new(format!("{}/{base_total}", filtered_indices.len()))
-                    .size(11.5)
-                    .color(Color32::from_rgb(165, 172, 188)),
-            );
-        });
-        ui.separator();
-
-        // Zoom grid thumbnails with trackpad pinch or Cmd/Ctrl/Alt + mouse wheel
+    /// Applies trackpad pinch or `Cmd`/`Ctrl`/`Alt` + mouse wheel zoom to grid thumbnail size.
+    pub(super) fn handle_grid_thumb_zoom(&mut self, ui: &egui::Ui) {
         let (pinch, mod_wheel) = ui.input(|i| {
             let pinch = i.zoom_delta();
             let wheel = if i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt {
@@ -82,6 +54,44 @@ impl RrawApp {
                 (self.library.grid.grid_thumb_size + mod_wheel * 0.4).clamp(130.0, 280.0);
             self.layout_config.workspace.grid_thumb_size = Some(self.library.grid.grid_thumb_size);
         }
+    }
+
+    /// Renders the responsive virtualized Lighttable Grid in the central panel.
+    pub fn render_lighttable_grid(&mut self, ui: &mut egui::Ui) {
+        if self.library.grid.federated_mode {
+            self.render_library_grid(ui);
+            return;
+        }
+        let lang = self.lang();
+
+        let filtered_indices: Vec<usize> = self
+            .library
+            .directory_entries
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, p)| self.matches_active_filter(p).then_some(idx))
+            .collect();
+        let base_total = self.active_base_total();
+
+        ui.horizontal_wrapped(|ui| {
+            self.render_grid_source_switch(ui, lang);
+            ui.separator();
+            self.render_library_filters(ui, lang);
+            ui.separator();
+            ui.add(
+                egui::Slider::new(&mut self.library.grid.grid_thumb_size, 130.0..=280.0)
+                    .show_value(false),
+            )
+            .on_hover_text(tc(lang, "Grid.ThumbSize"));
+            ui.label(
+                egui::RichText::new(format!("{}/{base_total}", filtered_indices.len()))
+                    .size(11.5)
+                    .color(Color32::from_rgb(165, 172, 188)),
+            );
+        });
+        ui.separator();
+
+        self.handle_grid_thumb_zoom(ui);
 
         if filtered_indices.is_empty() {
             ui.centered_and_justified(|ui| {

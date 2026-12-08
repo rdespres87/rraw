@@ -513,6 +513,15 @@ impl RrawApp {
         };
 
         let _ = std::fs::create_dir_all(&final_dest);
+        if let Some(global) = &self.library.global_library {
+            let same_as_source = photos_to_export
+                .first()
+                .and_then(|p| p.parent())
+                .is_some_and(|src_dir| src_dir == final_dest.as_path());
+            if !same_as_source {
+                let _ = global.mark_export_folder(&final_dest);
+            }
+        }
 
         let ext = self.export.config.format.extension();
         let suffix = &self.export.config.suffix;

@@ -16,6 +16,7 @@ pub mod grid;
 pub mod histogram;
 pub mod history;
 pub mod inspector;
+pub mod library_grid;
 pub mod models_modal;
 pub mod presets;
 pub mod sections;
