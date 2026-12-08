@@ -2,9 +2,9 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Federated Global Library & ANE Semantic Search (Next Milestone)**:
-  - **Verified Baseline**: **879 tests passing across 118 suites** (`14.76s`), **92.65% `rraw-optics` line coverage** (`lcp.rs` `87.11%`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean, `0` P0/P1 findings (`milestone-0.8.0` hardened).
-  - **Just Completed**: Multi-Target Export & Pure-Rust PDF Contact Sheet (`6343488`..`3ed2aaf`: `rraw-export/src/contact_sheet.rs`, `ExportPresetGroup`, `rraw-cli --contact-sheet` & `batch --group`, `rraw-app` `ExportTargetMode::ContactSheetPdf` preserving filmstrip order and active directory, `en`/`fr`/`es` i18n keys).
+- **Ready for Local ANE Semantic Search (MobileCLIP & pHash Duplicate Detection)**:
+  - **Verified Baseline**: **883 tests passing across 119 suites** (`15.05s`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean.
+  - **Just Completed**: Federated Global Library Index & Virtualized Grid View (`GlobalLibraryDb` calendar/camera/lens/collection queries, `LibraryIndexWatcher` with `500 ms` debounce + `10 events/s` rate-limit + `mtime` reconciliation preserving `.rraw.json`, `ui/library_grid.rs` virtualized 50,000+ grid, `Cmd+G` toggle, `layout.json` persistence, `en`/`fr`/`es` i18n keys).
   - **Preceding**: Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
 
 ---
