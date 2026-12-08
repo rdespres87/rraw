@@ -3,7 +3,8 @@
 //! Pure-Rust WordPiece tokenizer for multilingual DistilBERT CLIP text encoding (`#![deny(unsafe_code)]`).
 
 use std::collections::HashMap;
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use crate::descriptor::CoreMlError;
@@ -26,17 +27,23 @@ pub struct WordPieceTokenizer {
 impl WordPieceTokenizer {
     /// Loads a WordPiece `vocab.txt` file with bounded memory allocation.
     pub fn from_vocab_file(path: &Path) -> Result<Self, CoreMlError> {
-        let meta = fs::metadata(path).map_err(|e| {
-            CoreMlError::InvalidInput(format!("failed to stat vocab {}: {e}", path.display()))
+        let file = File::open(path).map_err(|e| {
+            CoreMlError::InvalidInput(format!("failed to open vocab {}: {e}", path.display()))
         })?;
-        if meta.len() > MAX_VOCAB_BYTES {
+        let mut buf = Vec::new();
+        file.take(MAX_VOCAB_BYTES + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| {
+                CoreMlError::InvalidInput(format!("failed to read vocab {}: {e}", path.display()))
+            })?;
+        if buf.len() as u64 > MAX_VOCAB_BYTES {
             return Err(CoreMlError::InvalidInput(format!(
                 "vocab file exceeds {} MiB limit",
                 MAX_VOCAB_BYTES / (1024 * 1024)
             )));
         }
-        let content = fs::read_to_string(path).map_err(|e| {
-            CoreMlError::InvalidInput(format!("failed to read vocab {}: {e}", path.display()))
+        let content = String::from_utf8(buf).map_err(|_| {
+            CoreMlError::InvalidInput(format!("vocab file {} is not valid UTF-8", path.display()))
         })?;
         Ok(Self::from_vocab_str(&content))
     }

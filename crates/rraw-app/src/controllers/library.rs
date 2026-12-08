@@ -159,6 +159,10 @@ pub struct GridState {
     pub semantic_worker_running: Arc<AtomicBool>,
     /// Timestamp of the last semantic index stats poll.
     pub semantic_worker_last_poll: Option<std::time::Instant>,
+    /// Background-computed semantic index stats waiting to be picked up by the UI thread.
+    pub semantic_stats_pending: Arc<std::sync::Mutex<Option<rraw_storage::SemanticIndexStats>>>,
+    /// Guards against spawning overlapping background semantic stats queries.
+    pub semantic_stats_in_flight: Arc<AtomicBool>,
 }
 
 impl Default for GridState {
@@ -185,6 +189,8 @@ impl Default for GridState {
             semantic_worker_cancel: Arc::new(AtomicBool::new(false)),
             semantic_worker_running: Arc::new(AtomicBool::new(false)),
             semantic_worker_last_poll: None,
+            semantic_stats_pending: Arc::new(std::sync::Mutex::new(None)),
+            semantic_stats_in_flight: Arc::new(AtomicBool::new(false)),
         }
     }
 }
