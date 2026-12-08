@@ -6,6 +6,8 @@ pub mod cleanup;
 pub mod dam;
 pub mod error;
 pub mod library_db;
+pub mod library_index;
+pub mod library_queries;
 pub mod paths;
 pub mod tether;
 pub mod thumbnail;
@@ -21,7 +23,15 @@ pub use dam::{
     SqliteDamIndex, SyncAction,
 };
 pub use error::StorageError;
-pub use library_db::GlobalLibraryDb;
+pub use library_db::{GlobalLibraryDb, IndexedPhotoInput};
+pub use library_index::{
+    file_mtime_secs, is_supported_raw_file, reconcile_raw_path, reconcile_root_sync, IndexStats,
+    LibraryIndexWatcher, MetadataProbeFn, ProbeResult, DEBOUNCE_MS, MAX_EVENTS_PER_SEC,
+};
+pub use library_queries::{
+    CalendarMonthCount, CalendarYearCount, GlobalCollectionRecord, LibraryFacets,
+    LibraryPhotoEntry, LibraryQueryFilter, WatchedRootRecord,
+};
 pub use paths::{
     default_ignored_folder_patterns, default_library_db_path, default_thumbnail_cache_dir,
     is_folder_ignored, is_path_read_only, normalize_path_key,

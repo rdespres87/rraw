@@ -72,10 +72,18 @@ pub fn normalize_path_key(path: &Path) -> String {
 /// Returns the default list of ignored folder name patterns.
 #[must_use]
 pub fn default_ignored_folder_patterns() -> Vec<String> {
-    [".git", "node_modules", "target", "Exports", "Trash"]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
+    [
+        ".git",
+        "node_modules",
+        "target",
+        "Exports",
+        "Timelapse",
+        "Timelapses",
+        "Trash",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
 }
 
 /// Returns `true` if `dir` contains a `.rrawignore` file or its name matches a pattern.

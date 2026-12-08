@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 enum WriterCmd {
     Upsert {
         raw_path: String,
+        display_path: String,
         folder_key: String,
         camera_make: String,
         camera_model: String,
@@ -29,6 +30,53 @@ enum WriterCmd {
         folder_key: String,
         prefix: String,
         ack: Sender<Result<usize, StorageError>>,
+    },
+    UpsertIndexed {
+        raw_path: String,
+        display_path: String,
+        folder_key: String,
+        root_key: String,
+        camera_make: String,
+        camera_model: String,
+        lens_model: String,
+        date_taken: String,
+        rating: u8,
+        pick_status: Option<String>,
+        color_label: Option<String>,
+        file_mtime: i64,
+        updated_at: i64,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    DeletePhoto {
+        raw_path: String,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    AddWatchedRoot {
+        root_key: String,
+        label: String,
+        now: i64,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    RemoveWatchedRoot {
+        root_key: String,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    SaveGlobalCollection {
+        id: String,
+        name: String,
+        filter_json: String,
+        now: i64,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    DeleteGlobalCollection {
+        id: String,
+        ack: Sender<Result<(), StorageError>>,
+    },
+    MarkExportFolder {
+        folder_key: String,
+        prefix: String,
+        now: i64,
+        ack: Sender<Result<(), StorageError>>,
     },
     CheckpointAndQuit(Sender<Result<(), StorageError>>),
 }
@@ -49,8 +97,32 @@ impl std::fmt::Debug for GlobalLibraryDb {
     }
 }
 
-fn db_err(err: impl std::fmt::Display) -> StorageError {
+pub(crate) fn db_err(err: impl std::fmt::Display) -> StorageError {
     StorageError::Database(err.to_string())
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    def: &str,
+) -> Result<(), StorageError> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(db_err)?;
+    let exists = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(db_err)?
+        .filter_map(Result::ok)
+        .any(|col| col == column);
+    if !exists {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {def}"),
+            [],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
 }
 
 fn init_writer_connection(conn: &Connection) -> Result<(), StorageError> {
@@ -73,10 +145,38 @@ fn init_writer_connection(conn: &Connection) -> Result<(), StorageError> {
             color_label TEXT NOT NULL,
             updated_at INTEGER NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS idx_photos_folder ON photos(folder_key);
+        CREATE TABLE IF NOT EXISTS watched_roots (
+            root_key TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            added_at INTEGER NOT NULL,
+            last_scan INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS global_collections (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            filter_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS export_folders (
+            folder_key TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL
+        );",
+    )
+    .map_err(db_err)?;
+    ensure_column(conn, "photos", "lens_model", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "photos", "date_taken", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "photos", "file_mtime", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(conn, "photos", "root_key", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(conn, "photos", "display_path", "TEXT NOT NULL DEFAULT ''")?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_photos_folder ON photos(folder_key);
         CREATE INDEX IF NOT EXISTS idx_photos_rating ON photos(rating);
         CREATE INDEX IF NOT EXISTS idx_photos_pick ON photos(pick_status);
-        CREATE INDEX IF NOT EXISTS idx_photos_label ON photos(color_label);",
+        CREATE INDEX IF NOT EXISTS idx_photos_label ON photos(color_label);
+        CREATE INDEX IF NOT EXISTS idx_photos_date ON photos(date_taken);
+        CREATE INDEX IF NOT EXISTS idx_photos_camera ON photos(camera_model);
+        CREATE INDEX IF NOT EXISTS idx_photos_lens ON photos(lens_model);
+        CREATE INDEX IF NOT EXISTS idx_photos_root ON photos(root_key);",
     )
     .map_err(db_err)?;
     Ok(())
@@ -104,6 +204,7 @@ fn writer_loop(
         match cmd {
             WriterCmd::Upsert {
                 raw_path,
+                display_path,
                 folder_key,
                 camera_make,
                 camera_model,
@@ -116,19 +217,21 @@ fn writer_loop(
                 let res = conn
                     .execute(
                         "INSERT INTO photos (
-                            raw_path, folder_key, camera_make, camera_model,
+                            raw_path, display_path, folder_key, camera_make, camera_model,
                             rating, pick_status, color_label, updated_at
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, 'unflagged'), COALESCE(?7, 'none'), ?8)
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, COALESCE(?7, 'unflagged'), COALESCE(?8, 'none'), ?9)
                         ON CONFLICT(raw_path) DO UPDATE SET
+                            display_path = CASE WHEN excluded.display_path = '' THEN photos.display_path ELSE excluded.display_path END,
                             folder_key = excluded.folder_key,
                             camera_make = CASE WHEN excluded.camera_make = '' THEN photos.camera_make ELSE excluded.camera_make END,
                             camera_model = CASE WHEN excluded.camera_model = '' THEN photos.camera_model ELSE excluded.camera_model END,
                             rating = excluded.rating,
-                            pick_status = COALESCE(?6, photos.pick_status),
-                            color_label = COALESCE(?7, photos.color_label),
+                            pick_status = COALESCE(?7, photos.pick_status),
+                            color_label = COALESCE(?8, photos.color_label),
                             updated_at = excluded.updated_at",
                         params![
                             raw_path,
+                            display_path,
                             folder_key,
                             camera_make,
                             camera_model,
@@ -155,6 +258,145 @@ fn writer_loop(
                     .map_err(db_err);
                 let _ = ack.send(res);
             }
+            WriterCmd::UpsertIndexed {
+                raw_path,
+                display_path,
+                folder_key,
+                root_key,
+                camera_make,
+                camera_model,
+                lens_model,
+                date_taken,
+                rating,
+                pick_status,
+                color_label,
+                file_mtime,
+                updated_at,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "INSERT INTO photos (
+                            raw_path, display_path, folder_key, root_key, camera_make, camera_model, lens_model,
+                            date_taken, rating, pick_status, color_label, file_mtime, updated_at
+                        ) VALUES (
+                            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                            COALESCE(?10, 'unflagged'), COALESCE(?11, 'none'), ?12, ?13
+                        )
+                        ON CONFLICT(raw_path) DO UPDATE SET
+                            display_path = CASE WHEN excluded.display_path = '' THEN photos.display_path ELSE excluded.display_path END,
+                            folder_key = excluded.folder_key,
+                            root_key = CASE WHEN excluded.root_key = '' THEN photos.root_key ELSE excluded.root_key END,
+                            camera_make = CASE WHEN excluded.camera_make = '' THEN photos.camera_make ELSE excluded.camera_make END,
+                            camera_model = CASE WHEN excluded.camera_model = '' THEN photos.camera_model ELSE excluded.camera_model END,
+                            lens_model = CASE WHEN excluded.lens_model = '' THEN photos.lens_model ELSE excluded.lens_model END,
+                            date_taken = CASE WHEN excluded.date_taken = '' THEN photos.date_taken ELSE excluded.date_taken END,
+                            rating = excluded.rating,
+                            pick_status = COALESCE(?10, photos.pick_status),
+                            color_label = COALESCE(?11, photos.color_label),
+                            file_mtime = excluded.file_mtime,
+                            updated_at = excluded.updated_at",
+                        params![
+                            raw_path,
+                            display_path,
+                            folder_key,
+                            root_key,
+                            camera_make,
+                            camera_model,
+                            lens_model,
+                            date_taken,
+                            i64::from(rating.min(5)),
+                            pick_status,
+                            color_label,
+                            file_mtime,
+                            updated_at,
+                        ],
+                    )
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::DeletePhoto { raw_path, ack } => {
+                let res = conn
+                    .execute("DELETE FROM photos WHERE raw_path = ?1", params![raw_path])
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::AddWatchedRoot {
+                root_key,
+                label,
+                now,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "INSERT INTO watched_roots (root_key, label, added_at, last_scan)
+                         VALUES (?1, ?2, ?3, ?3)
+                         ON CONFLICT(root_key) DO UPDATE SET label = excluded.label, last_scan = excluded.last_scan",
+                        params![root_key, label, now],
+                    )
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::RemoveWatchedRoot { root_key, ack } => {
+                let res = conn
+                    .execute(
+                        "DELETE FROM watched_roots WHERE root_key = ?1",
+                        params![root_key],
+                    )
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::SaveGlobalCollection {
+                id,
+                name,
+                filter_json,
+                now,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "INSERT INTO global_collections (id, name, filter_json, created_at)
+                         VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(id) DO UPDATE SET name = excluded.name, filter_json = excluded.filter_json",
+                        params![id, name, filter_json, now],
+                    )
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::DeleteGlobalCollection { id, ack } => {
+                let res = conn
+                    .execute("DELETE FROM global_collections WHERE id = ?1", params![id])
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
+            WriterCmd::MarkExportFolder {
+                folder_key,
+                prefix,
+                now,
+                ack,
+            } => {
+                let res = conn
+                    .execute(
+                        "INSERT INTO export_folders (folder_key, created_at) VALUES (?1, ?2)
+                         ON CONFLICT(folder_key) DO UPDATE SET created_at = excluded.created_at",
+                        params![folder_key, now],
+                    )
+                    .and_then(|_| {
+                        conn.execute(
+                            "DELETE FROM photos WHERE folder_key = ?1 OR folder_key LIKE ?2",
+                            params![folder_key, prefix],
+                        )
+                    })
+                    .map(|_| ())
+                    .map_err(db_err);
+                let _ = ack.send(res);
+            }
             WriterCmd::CheckpointAndQuit(ack) => {
                 let res = conn
                     .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
@@ -164,6 +406,21 @@ fn writer_loop(
             }
         }
     }
+}
+
+/// Bundled fields for a federated library photo upsert with `mtime` and EXIF facets.
+#[derive(Debug, Clone)]
+pub struct IndexedPhotoInput<'a> {
+    pub photo_path: &'a Path,
+    pub root_path: &'a Path,
+    pub camera_make: String,
+    pub camera_model: String,
+    pub lens_model: String,
+    pub date_taken: String,
+    pub rating: u8,
+    pub pick_status: Option<PickStatus>,
+    pub color_label: Option<ColorLabel>,
+    pub file_mtime: i64,
 }
 
 /// Bundled fields for a single-writer library metadata upsert command.
@@ -267,11 +524,13 @@ impl GlobalLibraryDb {
             updated_at,
         } = record;
         let raw_path = normalize_path_key(photo_path);
+        let display_path = photo_path.to_string_lossy().into_owned();
         let folder_key = normalize_path_key(photo_path.parent().unwrap_or_else(|| Path::new("")));
         let (ack_tx, ack_rx) = mpsc::channel();
         self.tx
             .send(WriterCmd::Upsert {
                 raw_path,
+                display_path,
                 folder_key,
                 camera_make,
                 camera_model,
@@ -377,6 +636,162 @@ impl GlobalLibraryDb {
         Ok(out)
     }
 
+    /// Upserts a federated photo entry with `file_mtime`, root key, lens, and capture date.
+    pub fn upsert_indexed_photo(&self, input: IndexedPhotoInput<'_>) -> Result<(), StorageError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let raw_path = normalize_path_key(input.photo_path);
+        let display_path = input.photo_path.to_string_lossy().into_owned();
+        let folder_key =
+            normalize_path_key(input.photo_path.parent().unwrap_or_else(|| Path::new("")));
+        let root_key = normalize_path_key(input.root_path);
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::UpsertIndexed {
+                raw_path,
+                display_path,
+                folder_key,
+                root_key,
+                camera_make: input.camera_make,
+                camera_model: input.camera_model,
+                lens_model: input.lens_model,
+                date_taken: input.date_taken,
+                rating: input.rating,
+                pick_status: input.pick_status.map(|p| pick_to_str(p).to_owned()),
+                color_label: input.color_label.map(|l| label_to_str(l).to_owned()),
+                file_mtime: input.file_mtime,
+                updated_at: now,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Removes a single deleted photo from `library.db`.
+    pub fn delete_photo(&self, photo_path: &Path) -> Result<(), StorageError> {
+        let raw_path = normalize_path_key(photo_path);
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::DeletePhoto {
+                raw_path,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Registers or refreshes a watched root directory in `library.db`.
+    pub fn add_watched_root(&self, root: &Path) -> Result<(), StorageError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let root_key = normalize_path_key(root);
+        let label = root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| root_key.clone());
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::AddWatchedRoot {
+                root_key,
+                label,
+                now,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Unregisters a watched root directory from `library.db`.
+    pub fn remove_watched_root(&self, root: &Path) -> Result<(), StorageError> {
+        let root_key = normalize_path_key(root);
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::RemoveWatchedRoot {
+                root_key,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Saves or updates a global smart collection filter in `library.db`.
+    pub fn save_global_collection(
+        &self,
+        id: &str,
+        name: &str,
+        filter: &crate::library_queries::LibraryQueryFilter,
+    ) -> Result<(), StorageError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let filter_json = serde_json::to_string(filter)
+            .map_err(|e| StorageError::Database(format!("Failed to serialize collection: {e}")))?;
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::SaveGlobalCollection {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                filter_json,
+                now,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Deletes a saved global collection by `id`.
+    pub fn delete_global_collection(&self, id: &str) -> Result<(), StorageError> {
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::DeleteGlobalCollection {
+                id: id.to_owned(),
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
+    /// Marks `dir` as an export output directory and purges any indexed photos inside it.
+    pub fn mark_export_folder(&self, dir: &Path) -> Result<(), StorageError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let folder_key = normalize_path_key(dir);
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        let prefix = format!("{folder_key}{sep}%");
+        let (ack_tx, ack_rx) = mpsc::channel();
+        self.tx
+            .send(WriterCmd::MarkExportFolder {
+                folder_key,
+                prefix,
+                now,
+                ack: ack_tx,
+            })
+            .map_err(|_| StorageError::Database("Library writer channel closed".to_owned()))?;
+        ack_rx
+            .recv()
+            .map_err(|_| StorageError::Database("Library writer ack dropped".to_owned()))?
+    }
+
     /// Removes all indexed photos belonging to `folder` or any of its subdirectories.
     pub fn delete_folder_tree(&self, folder: &Path) -> Result<usize, StorageError> {
         let folder_key = normalize_path_key(folder);
@@ -413,7 +828,7 @@ impl GlobalLibraryDb {
     }
 }
 
-const fn pick_to_str(pick: PickStatus) -> &'static str {
+pub(crate) const fn pick_to_str(pick: PickStatus) -> &'static str {
     match pick {
         PickStatus::Unflagged => "unflagged",
         PickStatus::Pick => "pick",
@@ -430,7 +845,7 @@ pub struct FolderPhotoFlags {
     pub color_label: ColorLabel,
 }
 
-const fn str_to_pick(s: &str) -> PickStatus {
+pub(crate) const fn str_to_pick(s: &str) -> PickStatus {
     match s.as_bytes() {
         b"pick" => PickStatus::Pick,
         b"reject" => PickStatus::Reject,
@@ -438,7 +853,7 @@ const fn str_to_pick(s: &str) -> PickStatus {
     }
 }
 
-const fn str_to_label(s: &str) -> ColorLabel {
+pub(crate) const fn str_to_label(s: &str) -> ColorLabel {
     match s.as_bytes() {
         b"red" => ColorLabel::Red,
         b"yellow" => ColorLabel::Yellow,
@@ -449,7 +864,7 @@ const fn str_to_label(s: &str) -> ColorLabel {
     }
 }
 
-const fn label_to_str(label: ColorLabel) -> &'static str {
+pub(crate) const fn label_to_str(label: ColorLabel) -> &'static str {
     match label {
         ColorLabel::None => "none",
         ColorLabel::Red => "red",
