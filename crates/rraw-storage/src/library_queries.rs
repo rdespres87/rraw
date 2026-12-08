@@ -417,26 +417,7 @@ impl GlobalLibraryDb {
             }
             LibraryQualityFilter::DuplicatesOnly => {
                 let max_hamming = filter.duplicate_hamming_max.unwrap_or(6);
-                let hashes: Vec<Option<u64>> = out.iter().map(|e| e.phash).collect();
-                let mut is_dup = vec![false; out.len()];
-                for i in 0..hashes.len() {
-                    let Some(hi) = hashes[i] else { continue };
-                    for j in (i + 1)..hashes.len() {
-                        let Some(hj) = hashes[j] else { continue };
-                        if (hi ^ hj).count_ones() <= max_hamming {
-                            is_dup[i] = true;
-                            is_dup[j] = true;
-                        }
-                    }
-                }
-                let mut filtered = Vec::new();
-                for (entry, keep) in out.into_iter().zip(is_dup) {
-                    if keep {
-                        filtered.push(entry);
-                    }
-                }
-                filtered.sort_by_key(|e| e.phash.unwrap_or(u64::MAX));
-                out = filtered;
+                out = filter_duplicate_entries(out, max_hamming);
             }
         }
 
@@ -693,6 +674,61 @@ impl GlobalLibraryDb {
     }
 }
 
+fn filter_duplicate_entries(
+    entries: Vec<LibraryPhotoEntry>,
+    max_hamming: u32,
+) -> Vec<LibraryPhotoEntry> {
+    let n = entries.len();
+    let mut is_dup = vec![false; n];
+
+    if max_hamming <= 7 {
+        for band in 0..8u32 {
+            let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); 256];
+            for (i, entry) in entries.iter().enumerate() {
+                let Some(hi) = entry.phash else { continue };
+                let byte = ((hi >> (band * 8)) & 0xff) as usize;
+                let bucket = &mut buckets[byte];
+                for &j in bucket.iter() {
+                    if is_dup[i] && is_dup[j] {
+                        continue;
+                    }
+                    if let Some(hj) = entries[j].phash {
+                        if (hi ^ hj).count_ones() <= max_hamming {
+                            is_dup[i] = true;
+                            is_dup[j] = true;
+                        }
+                    }
+                }
+                bucket.push(i);
+            }
+        }
+    } else {
+        for (i, entry) in entries.iter().enumerate() {
+            let Some(hi) = entry.phash else { continue };
+            for j in 0..i {
+                if is_dup[i] && is_dup[j] {
+                    continue;
+                }
+                if let Some(hj) = entries[j].phash {
+                    if (hi ^ hj).count_ones() <= max_hamming {
+                        is_dup[i] = true;
+                        is_dup[j] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut kept: Vec<LibraryPhotoEntry> = entries
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| is_dup[*i])
+        .map(|(_, e)| e)
+        .collect();
+    kept.sort_by_key(|e| e.phash.unwrap_or(u64::MAX));
+    kept
+}
+
 fn cosine_le_blob(query: &[f32], bytes: &[u8]) -> Option<f32> {
     if query.is_empty() || bytes.len() != query.len() * 4 {
         return None;
@@ -714,4 +750,49 @@ fn cosine_le_blob(query: &[f32], bytes: &[u8]) -> Option<f32> {
         return None;
     }
     Some((dot / denom).clamp(-1.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry_with_phash(name: &str, phash: Option<u64>) -> LibraryPhotoEntry {
+        LibraryPhotoEntry {
+            raw_path: name.to_owned(),
+            folder_key: String::new(),
+            root_key: String::new(),
+            camera_make: String::new(),
+            camera_model: String::new(),
+            lens_model: String::new(),
+            date_taken: String::new(),
+            rating: 0,
+            pick_status: PickStatus::Unflagged,
+            color_label: ColorLabel::None,
+            file_mtime: 0,
+            phash,
+            sharpness: None,
+            has_semantic_embedding: false,
+            semantic_score: None,
+        }
+    }
+
+    #[test]
+    fn duplicate_filter_matches_hamming_bands_and_fallback() {
+        let a = 0x1122_3344_5566_7788_u64;
+        // 5-bit difference across 5 different bytes -> still shares 3 identical bytes
+        let b = a ^ 0x0101_0101_0100_0000_u64;
+        let c = 0xFFFF_FFFF_FFFF_FFFF_u64 ^ a;
+        let entries = vec![
+            entry_with_phash("a", Some(a)),
+            entry_with_phash("b", Some(b)),
+            entry_with_phash("c", Some(c)),
+            entry_with_phash("none", None),
+        ];
+        let dups = filter_duplicate_entries(entries.clone(), 6);
+        let names: Vec<&str> = dups.iter().map(|e| e.raw_path.as_str()).collect();
+        assert_eq!(names, vec!["b", "a"]);
+
+        let fallback = filter_duplicate_entries(entries, 10);
+        assert_eq!(fallback.len(), 2);
+    }
 }
