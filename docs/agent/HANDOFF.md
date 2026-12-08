@@ -2,10 +2,10 @@
 
 ## Next Actionable Objective (Immediate Priority)
 
-- **Ready for Local ANE Semantic Search (MobileCLIP & pHash Duplicate Detection)**:
-  - **Verified Baseline**: **883 tests passing across 119 suites** (`15.05s`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean.
-  - **Just Completed**: Federated Global Library Index & Virtualized Grid View (`GlobalLibraryDb` calendar/camera/lens/collection queries, `LibraryIndexWatcher` with `500 ms` debounce + `10 events/s` rate-limit + `mtime` reconciliation preserving `.rraw.json`, `ui/library_grid.rs` virtualized 50,000+ grid, `Cmd+G` toggle, `layout.json` persistence, `en`/`fr`/`es` i18n keys).
-  - **Preceding**: Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
+- **Ready for Next `v0.9.0` Feature Milestone (Tethered Capture / Live View or `v0.9.0` Release Hardening)**:
+  - **Verified Baseline**: **889 tests passing across 120 suites** (`19.09s`), 0 clippy warnings (`too_many_arguments = "forbid"`), **11 of 12 crates enforcing `#![forbid(unsafe_code)]`**, `cargo audit` 0 CVEs (`serde_json 1.0.157`), `cargo deny check` clean.
+  - **Just Completed**: Local MobileCLIP Semantic Search, 64-bit pHash Duplicate Detection & Sharpness Indexing (`rraw-coreml/src/clip.rs`, `rraw-storage` WAL schema & cosine/blur/duplicate queries, `rraw-app/src/ui/library_grid.rs` offline search bar, quality filter pills, 1-click `rraw-semantic-ane` background indexer, `en`/`fr`/`es` i18n keys).
+  - **Preceding**: Federated Global Library Index & Virtualized Grid View (`6e00526`..`25a88ce`), Read-Only `.xmp` & IPTC Keywords (`8c6c8db`..`7cd754f`), Adobe `.lcp` & `.dcp` profile support (`39b2cf8`..`4c120a3`), Maturity Hardening (`437db9f`..`a9be2cb`, tag `milestone-0.7.0`), ACEScg Color Wheels & 8-Band Tone Equalizer (`5e24d48`), CoreML ANE AI Mask Segmentation (`41c2106`..`6c5f9ec`), Standalone ACEScg `RangeMask` (`4cbd5be`).
 
 ---
 
