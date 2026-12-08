@@ -441,12 +441,30 @@ impl GlobalLibraryDb {
         }
 
         if filter.semantic_query_embedding.is_some() {
-            out.retain(|e| e.semantic_score.is_some_and(|s| s > 0.05));
-            out.sort_by(|a, b| {
-                b.semantic_score
-                    .unwrap_or(-1.0)
-                    .total_cmp(&a.semantic_score.unwrap_or(-1.0))
-            });
+            out.retain(|e| e.semantic_score.is_some());
+            if !out.is_empty() {
+                let n = out.len() as f32;
+                let mean = out.iter().filter_map(|e| e.semantic_score).sum::<f32>() / n;
+                let var = out
+                    .iter()
+                    .filter_map(|e| e.semantic_score)
+                    .map(|s| (s - mean) * (s - mean))
+                    .sum::<f32>()
+                    / n;
+                let std = var.sqrt();
+                let max_score = out
+                    .iter()
+                    .filter_map(|e| e.semantic_score)
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let adaptive = (mean + 1.65 * std).min(max_score - 0.005);
+                let cutoff = adaptive.max(max_score - 0.035).max(0.22);
+                out.retain(|e| e.semantic_score.is_some_and(|s| s >= cutoff));
+                out.sort_by(|a, b| {
+                    b.semantic_score
+                        .unwrap_or(-1.0)
+                        .total_cmp(&a.semantic_score.unwrap_or(-1.0))
+                });
+            }
         }
 
         Ok(out)
