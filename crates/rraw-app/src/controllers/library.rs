@@ -147,6 +147,18 @@ pub struct GridState {
     pub new_collection_name: String,
     /// Marks federated library entries/facets as needing a refresh from `library.db`.
     pub federated_dirty: bool,
+    /// Offline MobileCLIP semantic search query text.
+    pub semantic_search_query: String,
+    /// Local MobileCLIP embedder (ANE-accelerated when model is installed, deterministic CPU fallback).
+    pub semantic_embedder: rraw_coreml::AneMobileClipEmbedder,
+    /// Latest semantic & pHash indexing progress counters across watched roots.
+    pub semantic_stats: rraw_storage::SemanticIndexStats,
+    /// Cooperative cancellation flag for the low-priority semantic/pHash indexing worker.
+    pub semantic_worker_cancel: Arc<AtomicBool>,
+    /// Indicates whether a background semantic/pHash indexing worker is currently running.
+    pub semantic_worker_running: Arc<AtomicBool>,
+    /// Timestamp of the last semantic index stats poll.
+    pub semantic_worker_last_poll: Option<std::time::Instant>,
 }
 
 impl Default for GridState {
@@ -167,6 +179,12 @@ impl Default for GridState {
             federated_collections: Vec::new(),
             new_collection_name: String::new(),
             federated_dirty: true,
+            semantic_search_query: String::new(),
+            semantic_embedder: rraw_coreml::AneMobileClipEmbedder::new(),
+            semantic_stats: rraw_storage::SemanticIndexStats::default(),
+            semantic_worker_cancel: Arc::new(AtomicBool::new(false)),
+            semantic_worker_running: Arc::new(AtomicBool::new(false)),
+            semantic_worker_last_poll: None,
         }
     }
 }

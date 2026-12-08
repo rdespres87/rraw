@@ -94,6 +94,9 @@ pub struct WorkspaceLayoutConfig {
     /// Persisted federated library filter (calendar, camera/lens, rating, pick, color, RAW/Non-RAW).
     #[serde(default)]
     pub library_filter: rraw_storage::LibraryQueryFilter,
+    /// Whether low-priority background MobileCLIP + pHash ANE indexing is active.
+    #[serde(default)]
+    pub library_semantic_indexing: bool,
     /// Persisted main window inner width in logical points.
     pub window_width: Option<f32>,
     /// Persisted main window inner height in logical points.
@@ -119,6 +122,7 @@ impl Default for WorkspaceLayoutConfig {
             library_grid_federated: false,
             library_sidebar_open: true,
             library_filter: rraw_storage::LibraryQueryFilter::default(),
+            library_semantic_indexing: false,
             window_width: None,
             window_height: None,
         }

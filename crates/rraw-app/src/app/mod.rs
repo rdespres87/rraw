@@ -565,6 +565,10 @@ impl eframe::App for RrawApp {
     }
 
     fn on_exit(&mut self) {
+        self.library
+            .grid
+            .semantic_worker_cancel
+            .store(true, std::sync::atomic::Ordering::Release);
         self.layout_config.workspace.view_mode = self.library.grid.view_mode;
         self.layout_config.workspace.library_grid_federated = self.library.grid.federated_mode;
         self.layout_config.workspace.library_filter = self.library.grid.federated_filter.clone();

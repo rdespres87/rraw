@@ -26,6 +26,10 @@ fn library_grid_virtualization_50k_entries() {
             pick_status: PickStatus::Unflagged,
             color_label: ColorLabel::None,
             file_mtime: 1_700_000_000,
+            phash: None,
+            sharpness: None,
+            has_semantic_embedding: false,
+            semantic_score: None,
         })
         .collect();
     app.library.grid.federated_facets.total_count = 50_000;

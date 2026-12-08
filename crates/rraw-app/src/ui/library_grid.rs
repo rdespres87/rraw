@@ -3,7 +3,9 @@
 //! Federated global library grid view with calendar, camera/lens, and collection facets.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use egui::{Color32, Sense, Vec2};
 
@@ -12,9 +14,12 @@ use crate::i18n::tc;
 use crate::state::AppViewMode;
 use crate::ui::filmstrip::context_menu::{self, CardContextActions, ContextMenuParams};
 use crate::ui::filmstrip::{badges, thumbnail};
+use rraw_coreml::{
+    compute_phash_64, compute_sharpness_score, encode_embedding_le, AneMobileClipEmbedder,
+};
 use rraw_storage::{
-    reconcile_root_sync, GlobalLibraryDb, LibraryIndexWatcher, LibraryQueryFilter, MetadataProbeFn,
-    ProbeResult,
+    reconcile_root_sync, GlobalLibraryDb, LibraryIndexWatcher, LibraryQualityFilter,
+    LibraryQueryFilter, MetadataProbeFn, ProbeResult,
 };
 
 fn unix_secs_to_date_str(secs: i64) -> String {
@@ -144,7 +149,87 @@ impl RrawApp {
             if let Ok(collections) = db.list_global_collections() {
                 self.library.grid.federated_collections = collections;
             }
+            if let Ok(stats) = db.query_semantic_index_stats() {
+                self.library.grid.semantic_stats = stats;
+                self.library.grid.semantic_worker_last_poll = Some(Instant::now());
+            }
             self.library.grid.federated_dirty = false;
+        }
+    }
+
+    fn poll_semantic_indexer(&mut self, ctx: &egui::Context) {
+        let Some(db) = self.library.global_library.clone() else {
+            return;
+        };
+        let due = self
+            .library
+            .grid
+            .semantic_worker_last_poll
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(1200));
+        if due {
+            if let Ok(stats) = db.query_semantic_index_stats() {
+                let prev = self.library.grid.semantic_stats.indexed_photos;
+                self.library.grid.semantic_stats = stats;
+                if stats.indexed_photos != prev
+                    && (self
+                        .library
+                        .grid
+                        .federated_filter
+                        .semantic_query_embedding
+                        .is_some()
+                        || self.library.grid.federated_filter.quality_filter
+                            != LibraryQualityFilter::All)
+                {
+                    self.library.grid.federated_dirty = true;
+                }
+            }
+            self.library.grid.semantic_worker_last_poll = Some(Instant::now());
+        }
+
+        let enabled = self.layout_config.workspace.library_semantic_indexing;
+        let stats = self.library.grid.semantic_stats;
+        if enabled && stats.indexed_photos < stats.total_photos {
+            self.start_semantic_indexer_if_idle(db);
+        }
+        if self
+            .library
+            .grid
+            .semantic_worker_running
+            .load(Ordering::Acquire)
+        {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    fn start_semantic_indexer_if_idle(&self, db: GlobalLibraryDb) {
+        if self
+            .library
+            .grid
+            .semantic_worker_running
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        self.library
+            .grid
+            .semantic_worker_cancel
+            .store(false, Ordering::Release);
+        let cancel = Arc::clone(&self.library.grid.semantic_worker_cancel);
+        let running = Arc::clone(&self.library.grid.semantic_worker_running);
+        let embedder = self.library.grid.semantic_embedder.clone();
+
+        let spawned = std::thread::Builder::new()
+            .name("rraw-semantic-ane".to_owned())
+            .spawn(move || {
+                run_semantic_index_worker(db, embedder, cancel);
+                running.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            self.library
+                .grid
+                .semantic_worker_running
+                .store(false, Ordering::Release);
         }
     }
 
@@ -268,6 +353,7 @@ impl RrawApp {
     /// Renders the federated global library grid with calendar, camera/lens, and collection facets.
     pub fn render_library_grid(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang();
+        self.poll_semantic_indexer(ui.ctx());
         if self.library.grid.federated_dirty {
             self.refresh_federated_library_data();
         }
@@ -293,11 +379,83 @@ impl RrawApp {
                 .color(Color32::from_rgb(165, 172, 188)),
             );
             if ui.button(tc(lang, "LibraryGrid.ClearFilters")).clicked() {
+                self.library.grid.semantic_search_query.clear();
                 self.library.grid.federated_filter = LibraryQueryFilter {
                     only_watched_roots: true,
                     ..Default::default()
                 };
                 self.mark_federated_filter_dirty();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let search_resp = ui.add_sized(
+                [210.0, 22.0],
+                egui::TextEdit::singleline(&mut self.library.grid.semantic_search_query)
+                    .hint_text(tc(lang, "LibraryGrid.SemanticSearchHint")),
+            );
+            if search_resp.changed() {
+                let q = self.library.grid.semantic_search_query.trim();
+                self.library.grid.federated_filter.semantic_query_embedding = if q.is_empty() {
+                    None
+                } else {
+                    Some(self.library.grid.semantic_embedder.embed_text(q))
+                };
+                self.mark_federated_filter_dirty();
+            }
+            if !self.library.grid.semantic_search_query.is_empty() && ui.small_button("x").clicked()
+            {
+                self.library.grid.semantic_search_query.clear();
+                self.library.grid.federated_filter.semantic_query_embedding = None;
+                self.mark_federated_filter_dirty();
+            }
+
+            ui.separator();
+            for (q_filter, key) in [
+                (LibraryQualityFilter::All, "LibraryGrid.QualityAll"),
+                (
+                    LibraryQualityFilter::BlurryOnly,
+                    "LibraryGrid.QualityBlurry",
+                ),
+                (
+                    LibraryQualityFilter::DuplicatesOnly,
+                    "LibraryGrid.QualityDuplicates",
+                ),
+            ] {
+                let active = self.library.grid.federated_filter.quality_filter == q_filter;
+                if ui.selectable_label(active, tc(lang, key)).clicked() && !active {
+                    self.library.grid.federated_filter.quality_filter = q_filter;
+                    self.mark_federated_filter_dirty();
+                }
+            }
+
+            ui.separator();
+            let idx_on = self.layout_config.workspace.library_semantic_indexing;
+            let stats = self.library.grid.semantic_stats;
+            let label_key = if idx_on {
+                "LibraryGrid.SemanticIndexOn"
+            } else {
+                "LibraryGrid.SemanticIndexOff"
+            };
+            let btn_text = format!(
+                "{} ({}/{})",
+                tc(lang, label_key),
+                stats.indexed_photos,
+                stats.total_photos
+            );
+            if ui.selectable_label(idx_on, btn_text).clicked() {
+                let next = !idx_on;
+                self.layout_config.workspace.library_semantic_indexing = next;
+                self.layout_config.save();
+                if next {
+                    if let Some(db) = self.library.global_library.clone() {
+                        self.start_semantic_indexer_if_idle(db);
+                    }
+                } else {
+                    self.library
+                        .grid
+                        .semantic_worker_cancel
+                        .store(true, Ordering::Release);
+                }
             }
         });
         ui.separator();
@@ -822,4 +980,55 @@ fn paint_federated_card(
         None
     };
     (action, clicked_star, clicked_chk, needs_thumb)
+}
+
+fn run_semantic_index_worker(
+    db: GlobalLibraryDb,
+    embedder: AneMobileClipEmbedder,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+) {
+    while !cancel.load(Ordering::Acquire) {
+        let Ok(batch) = db.query_unindexed_semantic_photos(8) else {
+            break;
+        };
+        if batch.is_empty() {
+            break;
+        }
+        for (raw_path, file_mtime) in batch {
+            if cancel.load(Ordering::Acquire) {
+                return;
+            }
+            let path = Path::new(&raw_path);
+            let Some(thumb) = crate::preview::decoder::generate_fast_thumbnail(path) else {
+                let _ = db.update_photo_semantic_features(path, None, None, None, file_mtime);
+                continue;
+            };
+            let w = thumb.width();
+            let h = thumb.height();
+            if w == 0 || h == 0 {
+                let _ = db.update_photo_semantic_features(path, None, None, None, file_mtime);
+                continue;
+            }
+            let mut rgb = Vec::with_capacity(w * h * 3);
+            for px in &thumb.pixels {
+                rgb.push(px.r());
+                rgb.push(px.g());
+                rgb.push(px.b());
+            }
+            let embedding_blob = embedder
+                .embed_rgb_u8(&rgb, w, h)
+                .ok()
+                .map(|v| encode_embedding_le(&v));
+            let phash = compute_phash_64(&rgb, w, h).ok();
+            let sharpness = compute_sharpness_score(&rgb, w, h).ok();
+            let _ = db.update_photo_semantic_features(
+                path,
+                embedding_blob.as_deref(),
+                phash,
+                sharpness,
+                file_mtime,
+            );
+            std::thread::yield_now();
+        }
+    }
 }
